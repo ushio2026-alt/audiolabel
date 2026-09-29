@@ -40,6 +40,8 @@ export async function packagePlatform(platform) {
     process.env.CARGO_PROFILE_TEST_DEBUG ??= "0";
     process.env.CARGO_INCREMENTAL ??= "0";
     run("npm", ["ci"]);
+    // Check the actual platform CLI before spending time compiling Rust.
+    run(process.execPath, ["scripts/desktop.mjs", "--version"]);
     if (!commonSha) run("npm", ["run", "check:common"]);
     else console.log(`Shared checks already passed for ${sha}. Running native checks on ${platform}.`);
     run("npm", ["run", "check:native"]);

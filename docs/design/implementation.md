@@ -48,6 +48,8 @@ AI provider 与 task URL 只有配置校验和接口契约；当前没有模型�
 
 浏览器测试不能证明真实音频设备或磁盘行为；自动化构建不能证明真实安装/升级/卸载。Windows、Linux、macOS Intel 的首次云端构建结果以对应 Actions 记录为准；各系统交互、设备和升级仍需实机验收。macOS 为 ad-hoc 签名，Windows 未配置发行者签名。
 
-2026-09-29 发布整理验证：公共检查通过（55 个前端测试文件、511 个测试），打包与发布脚本 26 个测试通过；Clippy 通过但有既有警告，Rust 全部 target 测试共 125 个通过，文档测试无失败。三平台快捷键生产构建、工作流 actionlint 和 macOS ARM64 Release 编译通过。待发布文件的本地 Gitleaks 扫描未发现密钥；不发布扫描原始日志、本机路径或截图。云端各平台结果和 Release 资产以对应 Actions 运行记录为准。
+2026-09-29 发布整理验证：公共检查通过（55 个前端测试文件、511 个测试），打包与发布脚本 28 个测试通过；Clippy 通过但有既有警告，Rust 全部 target 测试共 125 个通过，文档测试无失败。三平台快捷键生产构建、工作流 actionlint 和 macOS ARM64 Release 编译通过。待发布文件的本地 Gitleaks 扫描未发现密钥；不发布扫描原始日志、本机路径或截图。云端各平台结果和 Release 资产以对应 Actions 运行记录为准。
 
 首次云端公共检查通过后，核对草稿发布发现 GitHub 的按标签接口仅返回已发布版本。发布脚本改为分页查找含草稿的发布列表，新增跨页查找和空列表回归测试；首次流水线取消，修复后重新触发。
+
+首次 Windows runner 的 Clippy、125 个 Rust target 测试及文档测试通过，随后 Tauri 的 .cmd 启动路径被 cmd.exe 错误解析。入口改为直接用 Node 执行 Tauri 官方 JavaScript CLI；新增真实 CLI 启动/失败退出测试，并在 Rust 编译前检查 CLI 版本。实际 Windows 安装器生成结果以修复后的流水线为准。
