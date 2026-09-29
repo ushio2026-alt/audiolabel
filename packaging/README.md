@@ -56,7 +56,7 @@ node packaging/macos.mjs --target x86_64-apple-darwin
 
 本地前置条件：
 
-- Windows：Visual Studio Build Tools 的 Desktop development with C++、Windows SDK、MSVC Rust 工具链；实际运行桌面应用需要 WebView2。安装器使用 `currentUser`，提供简体中文/英文向导；终端缺少 WebView2 时会联网下载安装，当前不是离线安装包。
+- Windows：Visual Studio Build Tools 的 Desktop development with C++、Windows SDK、MSVC Rust 工具链；实际运行桌面应用需要 WebView2。安装器使用 `both`，提供简体中文/英文向导和“仅当前用户 / 所有用户”范围选择。安装器需要管理员权限；默认目录随范围选择，可自定义目录，安装到 `Program Files` 时选择所有用户。重装沿用原安装范围和目录；切换范围前先卸载旧应用，避免留下两份安装。安装前退出正在运行的 AudioLabel，避免可执行文件被占用；终端缺少 WebView2 时会联网下载安装，当前不是离线安装包。
 - macOS：Xcode Command Line Tools；使用系统工具生成 DMG。当前采用 ad-hoc 签名，不是 Developer ID 签名/公证发行包。
 - Linux：建议使用 Ubuntu 22.04 x64 构建，以免抬高 glibc 基线。安装以下依赖；AppImage 在目标系统仍需验证桌面、FUSE 和音频环境。
 
@@ -137,3 +137,10 @@ CI 直接使用 `target/<Rust target>/release/bundle/` 中的安装包，不复�
 GitHub artifact 下载解压后，Linux AppImage 可能需要先执行 `chmod +x AudioLabel*.AppImage` 再启动；DMG 和 Windows 安装包按各系统常规方式打开。
 
 Windows 当前未配置可信发行者签名，macOS 仅 ad-hoc；没有启用公证或应用内自动更新。公开分发前需另行接入签名凭据并完成各系统实机安装、升级、卸载与音频/文件验收。产物不会包含用户 WAV、TSV 或配置目录。
+
+
+### Windows 安装范围与权限
+
+使用 Tauri 的标准 NSIS `both` 模式，由 MultiUser 安装向导管理权限与注册表位置，不通过修改目录 ACL 绕过系统保护。旧 `currentUser` 安装重装时选择“仅当前用户”并保留旧目录；改用“所有用户”应先卸载旧范围的安装（不要勾选清除用户数据），再安装到 `Program Files` 或其他目标目录。配置、模板和日志仍按应用的用户数据路径保存，不跟随程序安装目录。
+
+`both` 的权限提示与选择步骤由 Tauri 提供；参见 [Windows 安装模式](https://v2.tauri.app/distribute/windows-installer/#install-modes)。管理员权限不保证能够写入只读介质、受其他 ACL 限制的目录或正被运行进程占用的文件。Windows runner 验证安装器构建，真实 UAC、旧版重装和自定义目录仍需 Windows 实机验收。
