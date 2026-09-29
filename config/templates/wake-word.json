@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "id": "wake-word",
+  "name": "唤醒词标注",
+  "minimumDurationMs": 1,
+  "timePrecision": 9,
+  "fields": [
+    {
+      "key": "wake_word",
+      "label": "标注词",
+      "kind": "text",
+      "required": true,
+      "default": "大头大头"
+    },
+    {
+      "key": "speaker_type",
+      "label": "说话人",
+      "kind": "select",
+      "required": true,
+      "default": "成年男",
+      "options": [
+        {
+          "value": "成年男",
+          "label": "成年男"
+        },
+        {
+          "value": "成年女",
+          "label": "成年女"
+        },
+        {
+          "value": "儿童男",
+          "label": "儿童男"
+        },
+        {
+          "value": "儿童女",
+          "label": "儿童女"
+        }
+      ]
+    },
+    {
+      "key": "acoustic_environment",
+      "label": "声音环境",
+      "kind": "select",
+      "required": true,
+      "default": "quiet",
+      "options": [
+        {
+          "value": "quiet",
+          "label": "安静"
+        },
+        {
+          "value": "noisy",
+          "label": "嘈杂"
+        },
+        {
+          "value": "reverberant",
+          "label": "混响"
+        }
+      ]
+    },
+    {
+      "key": "mixed_voice",
+      "label": "包含其他人声",
+      "kind": "boolean",
+      "required": false,
+      "default": "no"
+    },
+    {
+      "key": "tts_interrupt_wake",
+      "label": "打断 TTS 唤醒",
+      "kind": "boolean",
+      "required": false,
+      "default": "no"
+    },
+    {
+      "key": "two_people_wake",
+      "label": "双人同时唤醒",
+      "kind": "boolean",
+      "required": false,
+      "default": "no"
+    },
+    {
+      "key": "quiet_voice_low_snr",
+      "label": "小声 / 低信噪比",
+      "kind": "tristate",
+      "required": false,
+      "default": "no"
+    },
+    {
+      "key": "note",
+      "label": "备注",
+      "kind": "text",
+      "required": false,
+      "default": "",
+      "multiline": true,
+      "suggestions": [
+        "唤醒过程中背景有杂音",
+        "唤醒过程中机器运动自噪"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,188 @@
+import { useShortcut } from "../shortcuts/ShortcutContext";
+import { ShortcutKeys } from "../../components/ui/kbd";
+import type { ActionId } from "../shortcuts/actions";
+import { AudioSettings, type AudioSettingsHandle } from "./AudioSettings";
+import { t } from "../../lib/i18n";
+import { Spinner } from "../../components/ui/spinner";
+import { useNotice } from "../notifications/notifications";
+import {
+  useRef,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  useImperativeHandle,
+  type Ref,
+} from "react";
+import { Gauge, Volume2, VolumeX, AudioLines } from "lucide-react";
+import {
+  IconButton,
+  Popover,
+  Select,
+  Slider,
+  Tooltip,
+} from "../../components/ui/controls";
+import { ListeningSession } from "./listening-session";
+import type { PlaybackMix } from "../../lib/contracts";
+export type MonitoringHandle = {
+  toggleMute: () => void;
+  openSpeed: () => void;
+  openAudio: () => void;
+  rescanDevices: () => void;
+};
+export function MonitoringControls({
+  ref,
+  session,
+}: {
+  ref?: Ref<MonitoringHandle>;
+  session: ListeningSession;
+}) {
+  const audioSettings = useRef<AudioSettingsHandle>(null);
+  const [speedOpen, setSpeedOpen] = useState(false);
+  const { value, error, pending } = useSyncExternalStore(
+    session.subscribe,
+    session.getSnapshot,
+  );
+  useEffect(() => {
+    session.start();
+    return () => session.dispose();
+  }, [session]);
+  useNotice(error, "error", "monitor-error");
+  const update = (patch: Partial<PlaybackMix>) => session.update(patch);
+  useImperativeHandle(ref, () => ({
+    toggleMute: () => update({ muted: !value.muted }),
+    openSpeed: () => setSpeedOpen(true),
+    openAudio: () => audioSettings.current?.open(),
+    rescanDevices: () => audioSettings.current?.rescan(),
+  }));
+  return (
+    <div
+      className="monitoring-controls"
+      role="group"
+      aria-label={t("监听控制")}
+      aria-busy={pending}
+    >
+      <IconButton
+        label={t("静音")}
+        aria-pressed={value.muted}
+        onClick={() => update({ muted: !value.muted })}
+      >
+        {value.muted ? <VolumeX size={17} /> : <Volume2 size={17} />}
+      </IconButton>
+      <AudioSettings ref={audioSettings} />
+      <Popover
+        label={t("播放速度")}
+        open={speedOpen}
+        onOpenChange={setSpeedOpen}
+        trigger={
+          <>
+            <Gauge size={18} />
+            <span>{value.speed}×</span>
+          </>
+        }
+      >
+        <Select
+          label={t("播放速度")}
+          value={String(value.speed)}
+          onChange={(speed) => update({ speed: Number(speed) })}
+          options={[0.25, 0.5, 0.75, 1, 1.25, 1.5, 2].map((v) => ({
+            value: String(v),
+            label: `${v}×`,
+          }))}
+        />
+        <p className="muted">{t("改变速度同时改变音高。")}</p>
+      </Popover>
+      <div className="monitor-parameter">
+        <Volume2 size={13} aria-hidden="true" />
+        <Knob
+          shortcuts={["gainDown", "gainUp"]}
+          label={t("输出增益")}
+          valueText={`${value.gainDb > 0 ? "+" : ""}${value.gainDb} dB`}
+          value={value.gainDb}
+          min={-36}
+          max={12}
+          step={1}
+          onChange={(gainDb) => update({ gainDb })}
+        />
+        <output className="gain-readout">
+          {value.gainDb > 0 ? "+" : ""}
+          {value.gainDb} dB
+        </output>
+      </div>
+      <div className="monitor-parameter">
+        <AudioLines size={13} />
+        <Knob
+          shortcuts={["panLeft", "panRight"]}
+          label={t("输出声像")}
+          valueText={
+            Math.abs(value.pan) < 0.01
+              ? "C"
+              : `${value.pan < 0 ? "L" : "R"}${Math.round(Math.abs(value.pan) * 100)}`
+          }
+          value={value.pan}
+          min={-1}
+          max={1}
+          step={0.05}
+          onChange={(pan) => update({ pan })}
+        />
+        <output className="pan-readout">
+          {Math.abs(value.pan) < 0.01
+            ? "C"
+            : `${value.pan < 0 ? "L" : "R"}${Math.round(Math.abs(value.pan) * 100)}`}
+        </output>
+      </div>
+      <span className="monitor-pending" aria-live="polite">
+        {pending && <Spinner />}
+      </span>
+    </div>
+  );
+}
+function Knob({
+  shortcuts,
+  label,
+  valueText,
+  value,
+  min,
+  max,
+  step,
+  onChange,
+}: {
+  label: string;
+  valueText: string;
+  shortcuts: [ActionId, ActionId];
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <Tooltip
+      content={
+        <>
+          {label} {valueText}{" "}
+          <ShortcutKeys binding={useShortcut(shortcuts[0])} />
+          <ShortcutKeys binding={useShortcut(shortcuts[1])} />
+        </>
+      }
+    >
+      <div
+        className="knob"
+        style={
+          {
+            "--knob-angle": `${-135 + ((value - min) / (max - min)) * 270}deg`,
+          } as React.CSSProperties
+        }
+      >
+        <i />
+        <Slider
+          label={label}
+          value={[value]}
+          min={min}
+          max={max}
+          step={step}
+          onChange={(v) => onChange(v[0])}
+        />
+      </div>
+    </Tooltip>
+  );
+}

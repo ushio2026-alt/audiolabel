@@ -1,0 +1,299 @@
+use crate::{
+    database::Database,
+    extensions::{AssetDescriptor, InputLocator, InputSource},
+    AppError, Result,
+};
+use serde::Serialize;
+use std::{
+    collections::{BTreeSet, HashMap},
+    path::PathBuf,
+};
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileItem {
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    pub source_id: String,
+    pub summary: Option<FileSummary>,
+}
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileSummary {
+    pub rows: usize,
+    pub duration: Option<f64>,
+    pub error: Option<String>,
+}
+#[derive(Default)]
+pub struct Project {
+    files: HashMap<String, PathBuf>,
+}
+pub struct LocalSource;
+impl LocalSource {
+    pub fn paths(locator: &InputLocator) -> Result<Vec<PathBuf>> {
+        let InputLocator::Local { paths } = locator else {
+            return Err(AppError::new(
+                "UnsupportedSource",
+                "该版本尚未启用任务服务器适配器",
+            ));
+        };
+        let mut found = BTreeSet::new();
+        for raw in paths {
+            let path = PathBuf::from(raw).canonicalize()?;
+            if path.is_dir() {
+                for entry in walkdir::WalkDir::new(&path).follow_links(false) {
+                    let entry = entry
+                        .map_err(|_| AppError::new("SourceRead", "目录扫描失败，请检查访问权限"))?;
+                    if entry.file_type().is_file() && is_wav(entry.path()) {
+                        found.insert(entry.path().canonicalize()?);
+                    }
+                }
+            } else if is_wav(&path) {
+                found.insert(path);
+            } else {
+                return Err(AppError::new("UnsupportedAudio", "当前版本仅支持 WAV 文件"));
+            }
+        }
+        if found.is_empty() {
+            return Err(AppError::new("EmptySource", "未找到 WAV 文件"));
+        }
+        Ok(found.into_iter().collect())
+    }
+}
+fn is_wav(path: &std::path::Path) -> bool {
+    path.extension()
+        .is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case("wav"))
+}
+impl InputSource for LocalSource {
+    fn resolve(&self, locator: &InputLocator) -> Result<Vec<AssetDescriptor>> {
+        Ok(Self::paths(locator)?
+            .into_iter()
+            .map(|p| AssetDescriptor {
+                source_id: "local".into(),
+                external_task_id: None,
+                display_name: p.file_name().unwrap_or_default().to_string_lossy().into(),
+                media_type: "audio/wav".into(),
+                local_path: p,
+            })
+            .collect())
+    }
+}
+impl Project {
+    pub fn import(&mut self, paths: Vec<String>, db: &Database) -> Result<Vec<FileItem>> {
+        let assets = LocalSource.resolve(&InputLocator::Local { paths })?;
+        let assets: Vec<_> = assets
+            .into_iter()
+            .map(|asset| (asset.local_path, asset.display_name))
+            .collect();
+        let ids = db.register_batch(&assets)?;
+        let mut next = self.files.clone();
+        for (id, (path, _)) in ids.into_iter().zip(assets) {
+            next.insert(id, path);
+        }
+        self.files = next;
+        Ok(self.items())
+    }
+    /// Publish a completed import and return only this batch's catalog. Existing authorization survives failure.
+    pub fn import_catalog(
+        &mut self,
+        paths: Vec<String>,
+        db: &Database,
+        template: &crate::config::Template,
+    ) -> Result<Vec<FileItem>> {
+        let mut batch = Self::default();
+        batch.import(paths, db)?;
+        let catalog = batch.catalog(template);
+        self.files.extend(batch.files);
+        Ok(catalog)
+    }
+    pub fn retain(&mut self, ids: &std::collections::HashSet<String>) {
+        self.files.retain(|id, _| ids.contains(id));
+    }
+    pub fn contains_path(&self, path: &std::path::Path) -> bool {
+        self.files.values().any(|p| p == path)
+    }
+    pub fn items(&self) -> Vec<FileItem> {
+        let mut items: Vec<_> = self
+            .files
+            .iter()
+            .map(|(id, path)| FileItem {
+                id: id.clone(),
+                name: path
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into(),
+                path: path.to_string_lossy().into(),
+                source_id: "local".into(),
+                summary: None,
+            })
+            .collect();
+        items.sort_by(|a, b| a.path.cmp(&b.path));
+        items
+    }
+    /// Header/TSV-only catalog: no decoded PCM retained, one bounded document at a time.
+    pub fn catalog(&self, template: &crate::config::Template) -> Vec<FileItem> {
+        self.items()
+            .into_iter()
+            .map(|mut item| {
+                let path = std::path::Path::new(&item.path);
+                let header = hound::WavReader::open(path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| {
+                        if r.spec().sample_rate == 0 || r.spec().channels == 0 || r.duration() == 0
+                        {
+                            Err("WAV 采样率、声道或时长无效".into())
+                        } else {
+                            Ok(r.duration() as f64 / r.spec().sample_rate as f64)
+                        }
+                    });
+                let doc = crate::document::read_limited(path, template, 4 * 1024 * 1024);
+                item.summary = Some(FileSummary {
+                    rows: doc.as_ref().map(|d| d.rows.len()).unwrap_or(0),
+                    duration: header.as_ref().ok().copied(),
+                    error: header.err().or_else(|| doc.err().map(|e| e.message)),
+                });
+                item
+            })
+            .collect()
+    }
+    pub fn remove(&mut self, id: &str) -> Result<Vec<FileItem>> {
+        self.path(id)?;
+        self.files.remove(id);
+        Ok(self.items())
+    }
+    pub fn path(&self, id: &str) -> Result<PathBuf> {
+        self.files
+            .get(id)
+            .cloned()
+            .ok_or_else(|| AppError::new("UnknownAsset", "请先导入此文件"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn failed_batch_does_not_leave_partial_database_identities() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("index.sqlite3");
+        let db = Database::open(&path).unwrap();
+        let inspect = rusqlite::Connection::open(&path).unwrap();
+        inspect.execute_batch("CREATE TRIGGER reject_b BEFORE INSERT ON assets WHEN NEW.display_name='b.wav' BEGIN SELECT RAISE(ABORT, 'test failure'); END;").unwrap();
+        let a = dir.path().join("a.wav");
+        let b = dir.path().join("b.wav");
+        std::fs::write(&a, b"a").unwrap();
+        std::fs::write(&b, b"b").unwrap();
+        let mut project = Project::default();
+        assert!(project
+            .import(vec![a.display().to_string(), b.display().to_string()], &db)
+            .is_err());
+        assert!(project.items().is_empty());
+        let count: usize = inspect
+            .query_row("SELECT COUNT(*) FROM assets", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(
+            count, 0,
+            "failed import must roll back database identities as well as project state"
+        );
+    }
+    #[test]
+    fn catalog_import_returns_only_new_batch_and_owns_authorization() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("index.sqlite3")).unwrap();
+        let t = serde_json::from_str(crate::config::DEFAULT_TEMPLATE).unwrap();
+        let a = dir.path().join("a.wav");
+        let b = dir.path().join("b.wav");
+        std::fs::write(&a, b"bad audio").unwrap();
+        std::fs::write(&b, b"bad audio").unwrap();
+        let mut p = Project::default();
+        let first = p
+            .import_catalog(vec![a.display().to_string()], &db, &t)
+            .unwrap();
+        let second = p
+            .import_catalog(vec![b.display().to_string()], &db, &t)
+            .unwrap();
+        assert_eq!(second.len(), 1);
+        assert!(second[0].summary.as_ref().unwrap().error.is_some());
+        assert_eq!(p.items().len(), 2);
+        assert!(p
+            .import_catalog(
+                vec![dir.path().join("missing.wav").display().to_string()],
+                &db,
+                &t
+            )
+            .is_err());
+        assert_eq!(p.items().len(), 2);
+        p.retain(&[first[0].id.clone()].into_iter().collect());
+        assert!(p.path(&second[0].id).is_err());
+        assert!(p.contains_path(&a.canonicalize().unwrap()));
+        assert!(!p.contains_path(&b.canonicalize().unwrap()));
+        assert!(b.exists());
+    }
+    #[test]
+    fn additions_are_atomic_and_removal_keeps_sources() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("index.sqlite3")).unwrap();
+        let a = dir.path().join("a.wav");
+        let b = dir.path().join("b.wav");
+        std::fs::write(&a, b"fixture-a").unwrap();
+        std::fs::write(&b, b"fixture-b").unwrap();
+        let mut project = Project::default();
+        let first = project.import(vec![a.display().to_string()], &db).unwrap()[0]
+            .id
+            .clone();
+        assert_eq!(
+            project
+                .import(vec![b.display().to_string()], &db)
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(project
+            .import(
+                vec![dir.path().join("missing.wav").display().to_string()],
+                &db
+            )
+            .is_err());
+        assert_eq!(project.items().len(), 2);
+        assert_eq!(project.remove(&first).unwrap().len(), 1);
+        assert_eq!(std::fs::read(a).unwrap(), b"fixture-a");
+        assert!(project.path(&first).is_err());
+    }
+    #[test]
+    fn catalog_reads_headers_and_distinguishes_valid_and_broken_labels() {
+        let dir = tempfile::tempdir().unwrap();
+        let template: crate::config::Template =
+            serde_json::from_str(crate::config::DEFAULT_TEMPLATE).unwrap();
+        let mut project = Project::default();
+        for name in ["a", "b", "c"] {
+            let path = dir.path().join(format!("{name}.wav"));
+            let mut writer = hound::WavWriter::create(
+                &path,
+                hound::WavSpec {
+                    channels: 1,
+                    sample_rate: 16000,
+                    bits_per_sample: 16,
+                    sample_format: hound::SampleFormat::Int,
+                },
+            )
+            .unwrap();
+            for _ in 0..1600 {
+                writer.write_sample(0_i16).unwrap();
+            }
+            writer.finalize().unwrap();
+            project.files.insert(name.into(), path);
+        }
+        std::fs::write(
+            crate::document::label_path(&project.files["c"]),
+            b"invalid\tcolumns\n",
+        )
+        .unwrap();
+        let catalog = project.catalog(&template);
+        assert_eq!(catalog[0].summary.as_ref().unwrap().duration, Some(0.1));
+        assert_eq!(catalog[0].summary.as_ref().unwrap().rows, 0);
+        assert!(catalog[0].summary.as_ref().unwrap().error.is_none());
+        assert!(catalog[2].summary.as_ref().unwrap().error.is_some());
+    }
+}

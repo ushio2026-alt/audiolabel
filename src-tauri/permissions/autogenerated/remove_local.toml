@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remove-local"
+description = "Enables the remove_local command without any pre-configured scope."
+commands.allow = ["remove_local"]
+
+[[permission]]
+identifier = "deny-remove-local"
+description = "Denies the remove_local command without any pre-configured scope."
+commands.deny = ["remove_local"]

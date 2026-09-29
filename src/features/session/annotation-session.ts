@@ -1,0 +1,580 @@
+import { shortcutError } from "../shortcuts/shortcuts";
+import { defaults, makeRow } from "../../lib/annotation";
+import type {
+  AppConfig,
+  Boot,
+  DesktopClient,
+  FileItem,
+  Opened,
+  Row,
+} from "../../lib/contracts";
+import validateConfig from "../../lib/generated/config-validator.js";
+
+export type Failure = { code: string; message: string };
+export type Outcome = { ok: true } | { ok: false; error: Failure };
+export type Draft = {
+  index: number | null;
+  row: Row;
+  start: number;
+  end: number;
+  changed: boolean;
+};
+export type SessionSnapshot = {
+  boot?: Boot;
+  files: FileItem[];
+  active?: FileItem;
+  opened?: Opened;
+  phase: "booting" | "idle" | "loading" | "saving";
+  selection: [number, number];
+  selected: number | null;
+  draft?: Draft;
+  error?: Failure;
+  configuring: boolean;
+  notice: string;
+  lastAction: string;
+  counts: Record<string, number>;
+  durations: Record<string, number>;
+  fileErrors: Record<string, string | undefined>;
+  history: { label: string; applied: boolean }[];
+  canUndo: boolean;
+  canRedo: boolean;
+  documentVersion: number;
+};
+type Edit = { before: Row[]; after: Row[]; label: string; bytes: number };
+const MAX_HISTORY_BYTES = 4 * 1024 * 1024;
+const MAX_HISTORY = 20;
+const success: Outcome = { ok: true };
+
+function failure(error: unknown): Failure {
+  if (error && typeof error === "object" && "message" in error)
+    return {
+      code: "code" in error ? String(error.code) : "OperationFailed",
+      message: String(error.message),
+    };
+  return { code: "OperationFailed", message: String(error) };
+}
+
+/** A single document session owns all mutating workflow and revision bookkeeping. */
+export class AnnotationSession {
+  private state: SessionSnapshot = {
+    phase: "booting",
+    files: [],
+    selection: [0, 0],
+    selected: null,
+    configuring: false,
+    notice: "",
+    lastAction: "就绪",
+    counts: {},
+    durations: {},
+    fileErrors: {},
+    history: [],
+    canUndo: false,
+    canRedo: false,
+    documentVersion: 0,
+  };
+  private listeners = new Set<() => void>();
+  private edits: Edit[] = [];
+  private cursor = 0;
+  private configBusy = false;
+  private initializing?: Promise<Outcome>;
+  constructor(private client: DesktopClient) {}
+  getSnapshot = () => this.state;
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+  private patch(patch: Partial<SessionSnapshot>) {
+    this.state = { ...this.state, ...patch };
+    this.listeners.forEach((fn) => fn());
+  }
+  private fail(error: unknown): Outcome {
+    const value = failure(error);
+    this.patch({ error: value });
+    return { ok: false, error: value };
+  }
+  dismissError = () => this.patch({ error: undefined });
+  private available(draftAllowed = false): boolean {
+    if (this.state.phase !== "idle") {
+      this.fail(new Error("请等待当前操作完成"));
+      return false;
+    }
+    if (!draftAllowed && this.state.draft) {
+      this.fail(new Error("请先保存或取消当前标注编辑"));
+      return false;
+    }
+    return true;
+  }
+  private historyState() {
+    return {
+      history: this.edits.map((edit, i) => ({
+        label: edit.label,
+        applied: i < this.cursor,
+      })),
+      canUndo: this.cursor > 0,
+      canRedo: this.cursor < this.edits.length,
+    };
+  }
+  initialize(): Promise<Outcome> {
+    if (this.initializing) return this.initializing;
+    this.initializing = this.client
+      .bootstrap()
+      .then((boot) => {
+        this.patch({
+          boot,
+          phase: "idle",
+          error: undefined,
+          notice: boot.warnings.join("；"),
+        });
+        return success;
+      })
+      .catch((e) => {
+        this.patch({ phase: "idle" });
+        return this.fail(e);
+      })
+      .finally(() => {
+        this.initializing = undefined;
+      });
+    return this.initializing;
+  }
+  async activateFiles(files: FileItem[], targetId?: string): Promise<Outcome> {
+    if (!this.available()) return { ok: false, error: this.state.error! };
+    const target = files.find((f) => f.id === targetId);
+    if (target) {
+      const result = await this.open(target);
+      if (!result.ok) return result;
+    } else {
+      const result = await this.closeAudio();
+      if (!result.ok) return result;
+    }
+    this.patch({
+      files,
+      counts: Object.fromEntries(
+        files.map((f) => [
+          f.id,
+          f.id === this.state.active?.id
+            ? (this.state.opened?.document?.rows.length ?? 0)
+            : (f.summary?.rows ?? 0),
+        ]),
+      ),
+      durations: Object.fromEntries(
+        files.flatMap((f) => {
+          const duration =
+            f.id === this.state.active?.id
+              ? this.state.opened?.audio.duration
+              : f.summary?.duration;
+          return duration != null ? [[f.id, duration]] : [];
+        }),
+      ),
+      fileErrors: Object.fromEntries(
+        files.map((f) => [
+          f.id,
+          f.id === this.state.active?.id
+            ? this.state.fileErrors[f.id]
+            : (f.summary?.error ?? undefined),
+        ]),
+      ),
+    });
+    return success;
+  }
+  async closeAudio(): Promise<Outcome> {
+    if (!this.available()) return { ok: false, error: this.state.error! };
+    try {
+      await this.client.stop();
+    } catch (e) {
+      return this.fail(e);
+    }
+    this.edits = [];
+    this.cursor = 0;
+    this.patch({
+      active: undefined,
+      opened: undefined,
+      selected: null,
+      selection: [0, 0],
+      ...this.historyState(),
+      lastAction: "已关闭音频",
+    });
+    return success;
+  }
+  async import(paths: string[]): Promise<Outcome> {
+    if (!this.available()) return { ok: false, error: this.state.error! };
+    this.patch({ phase: "loading", error: undefined });
+    try {
+      const files = await this.client.importLocal(paths);
+      this.patch({
+        files,
+        counts: Object.fromEntries(
+          files.map((f) => [
+            f.id,
+            f.summary?.rows ?? this.state.counts[f.id] ?? 0,
+          ]),
+        ),
+        durations: Object.fromEntries(
+          files.flatMap((f) =>
+            f.summary?.duration != null ? [[f.id, f.summary.duration]] : [],
+          ),
+        ),
+        fileErrors: Object.fromEntries(
+          files.map((f) => [f.id, f.summary?.error ?? undefined]),
+        ),
+        documentVersion: this.state.documentVersion + 1,
+        phase: "idle",
+      });
+      return !this.state.active && files[0]
+        ? await this.open(files[0])
+        : success;
+    } catch (e) {
+      this.patch({ phase: "idle" });
+      return this.fail(e);
+    }
+  }
+  async removeFile(): Promise<Outcome> {
+    if (!this.available() || !this.state.active)
+      return {
+        ok: false,
+        error: this.state.error ?? { code: "NoFile", message: "没有选中文件" },
+      };
+    const id = this.state.active.id;
+    this.patch({ phase: "loading", error: undefined });
+    try {
+      const files = await this.client.removeLocal(id);
+      const counts = { ...this.state.counts },
+        durations = { ...this.state.durations };
+      delete counts[id];
+      delete durations[id];
+      this.edits = [];
+      this.cursor = 0;
+      this.patch({
+        files,
+        active: undefined,
+        opened: undefined,
+        selection: [0, 0],
+        selected: null,
+        ...this.historyState(),
+        phase: "idle",
+        documentVersion: this.state.documentVersion + 1,
+        counts,
+        durations,
+        notice: "已从列表移除；源音频和标注文件保留",
+        lastAction: "移除",
+      });
+      return files[0] ? await this.open(files[0]) : success;
+    } catch (e) {
+      this.patch({ phase: "idle" });
+      return this.fail(e);
+    }
+  }
+  async open(file: FileItem): Promise<Outcome> {
+    if (!this.available()) return { ok: false, error: this.state.error! };
+    this.patch({ phase: "loading", error: undefined });
+    try {
+      const opened = await this.client.openAudio(file.id);
+      this.edits = [];
+      this.cursor = 0;
+      this.patch({
+        opened,
+        active: file,
+        phase: "idle",
+        selected: null,
+        selection: [0, 0],
+        ...this.historyState(),
+        counts: {
+          ...this.state.counts,
+          ...(opened.document
+            ? { [file.id]: opened.document.rows.length }
+            : {}),
+        },
+        durations: {
+          ...this.state.durations,
+          [file.id]: opened.audio.duration,
+        },
+        fileErrors: {
+          ...this.state.fileErrors,
+          [file.id]: opened.documentError ?? undefined,
+        },
+        notice: "打开",
+        lastAction: "打开",
+        error: opened.documentError
+          ? { code: "InvalidDocument", message: opened.documentError }
+          : undefined,
+      });
+      return success;
+    } catch (e) {
+      this.patch({
+        phase: "idle",
+        fileErrors: { ...this.state.fileErrors, [file.id]: failure(e).message },
+      });
+      return this.fail(e);
+    }
+  }
+  select(index: number) {
+    const row = this.state.opened?.document?.rows[index];
+    if (!row || !this.available()) return;
+    this.patch({
+      selected: index,
+      selection: [Number(row.start_sec), Number(row.end_sec)],
+    });
+  }
+  setSelection(value: [number, number]) {
+    const duration = this.state.opened?.audio.duration;
+    if (
+      duration === undefined ||
+      !value.every(Number.isFinite) ||
+      this.state.draft
+    )
+      return;
+    if (
+      value[0] === this.state.selection[0] &&
+      value[1] === this.state.selection[1]
+    )
+      return;
+    value = [Math.min(...value), Math.max(...value)];
+    this.patch({
+      selection: [
+        Math.max(0, Math.min(duration, value[0])),
+        Math.max(0, Math.min(duration, value[1])),
+      ],
+      selected: null,
+    });
+  }
+  beginEdit(index: number | null = null) {
+    if (index === null && !(this.state.selection[1] > this.state.selection[0])) return;
+    if (this.state.opened && this.state.opened.audio.channels !== 1) {
+      this.fail(
+        new Error("多通道文件仅支持查看和试听；标注仅支持单通道文件。"),
+      );
+      return;
+    }
+    if (!this.available() || !this.state.opened?.document || !this.state.boot)
+      return;
+    const row =
+      index === null
+        ? defaults(this.state.boot.template)
+        : this.state.opened.document.rows[index];
+    if (!row) return;
+    const [start, end] =
+      index === null
+        ? this.state.selection
+        : [Number(row.start_sec), Number(row.end_sec)];
+    this.patch({
+      draft: { index, row: { ...row }, start, end, changed: false },
+      selected: index,
+      error: undefined,
+    });
+  }
+  updateDraft(
+    change: Partial<Pick<Draft, "start" | "end">> & {
+      field?: string;
+      value?: string;
+    },
+  ) {
+    const draft = this.state.draft;
+    if (!draft || this.state.phase !== "idle") return;
+    this.patch({
+      draft: {
+        ...draft,
+        ...(change.start !== undefined ? { start: change.start } : {}),
+        ...(change.end !== undefined ? { end: change.end } : {}),
+        row: change.field
+          ? { ...draft.row, [change.field]: change.value ?? "" }
+          : draft.row,
+        changed: true,
+      },
+    });
+  }
+  cancelDraft() {
+    if (this.state.phase === "idle")
+      this.patch({ draft: undefined, error: undefined });
+  }
+  async submit(): Promise<Outcome> {
+    if (!this.available(true)) return { ok: false, error: this.state.error! };
+    const { draft, opened, boot } = this.state;
+    if (!draft || !opened?.document || !boot)
+      return this.fail(new Error("没有可保存的标注"));
+    try {
+      const row = makeRow(
+        boot.template,
+        draft.row,
+        draft.start,
+        draft.end,
+        opened.audio.duration,
+        opened.audio.sampleRate,
+      );
+      const rows = [...opened.document.rows];
+      if (draft.index === null) rows.push(row);
+      else rows[draft.index] = row;
+      const result = await this.commit(
+        rows,
+        draft.index === null ? "新增标注" : `修改标注 ${draft.index + 1}`,
+      );
+      if (
+        result.ok &&
+        draft.index === null &&
+        boot.config.workspace.autoAdvance
+      ) {
+        const next =
+          this.state.files[
+            this.state.files.findIndex((f) => f.id === this.state.active?.id) +
+              1
+          ];
+        if (next) return await this.open(next);
+      }
+      return result;
+    } catch (e) {
+      return this.fail(e);
+    }
+  }
+  async removeSelected(): Promise<Outcome> {
+    if (!this.available()) return { ok: false, error: this.state.error! };
+    const { selected, opened } = this.state;
+    if (selected === null || !opened?.document)
+      return this.fail(new Error("请先选择标注记录"));
+    return this.commit(
+      opened.document.rows.filter((_, i) => i !== selected),
+      `删除标注 ${selected + 1}`,
+    );
+  }
+  async duplicateSelected(): Promise<Outcome> {
+    if (!this.available()) return { ok: false, error: this.state.error! };
+    const { selected, opened } = this.state;
+    if (selected === null || !opened?.document)
+      return this.fail(new Error("请先选择标注记录"));
+    return this.commit(
+      [...opened.document.rows, { ...opened.document.rows[selected] }],
+      "复制标注",
+    );
+  }
+  async splitSelected(position: number): Promise<Outcome> {
+    if (!this.available()) return { ok: false, error: this.state.error! };
+    const { selected, opened, boot } = this.state;
+    if (selected === null || !opened?.document || !boot)
+      return this.fail(new Error("请先选择标注记录"));
+    const row = opened.document.rows[selected];
+    try {
+      const left = makeRow(
+        boot.template,
+        row,
+        Number(row.start_sec),
+        position,
+        opened.audio.duration,
+        opened.audio.sampleRate,
+      );
+      const right = makeRow(
+        boot.template,
+        row,
+        position,
+        Number(row.end_sec),
+        opened.audio.duration,
+        opened.audio.sampleRate,
+      );
+      const rows = [...opened.document.rows];
+      rows.splice(selected, 1, left, right);
+      return this.commit(rows, "按播放头拆分标注");
+    } catch (e) {
+      return this.fail(e);
+    }
+  }
+  async undo(): Promise<Outcome> {
+    if (!this.available()) return { ok: false, error: this.state.error! };
+    if (!this.cursor) return success;
+    return this.commit(this.edits[this.cursor - 1].before, "撤销", -1);
+  }
+  async redo(): Promise<Outcome> {
+    if (!this.available()) return { ok: false, error: this.state.error! };
+    if (this.cursor >= this.edits.length) return success;
+    return this.commit(this.edits[this.cursor].after, "重做", 1);
+  }
+  private async commit(
+    rows: Row[],
+    label: string,
+    historyDirection: -1 | 0 | 1 = 0,
+  ): Promise<Outcome> {
+    const { active, opened } = this.state;
+    if (opened && opened.audio.channels !== 1)
+      return this.fail(
+        new Error("多通道文件仅支持查看和试听；标注仅支持单通道文件。"),
+      );
+    if (!active || !opened?.document)
+      return this.fail(new Error("当前文档不可写"));
+    this.patch({ phase: "saving", error: undefined });
+    try {
+      const before = opened.document.rows;
+      const result = await this.client.saveLabels(
+        active.id,
+        opened.document.revision,
+        rows,
+      );
+      let historyNotice = "";
+      if (historyDirection) this.cursor += historyDirection;
+      else {
+        this.edits = this.edits.slice(0, this.cursor);
+        const bytes =
+          (JSON.stringify(before).length +
+            JSON.stringify(result.document.rows).length) *
+          2;
+        if (bytes <= MAX_HISTORY_BYTES) {
+          this.edits.push({
+            before,
+            after: result.document.rows,
+            label,
+            bytes,
+          });
+          while (
+            this.edits.length > MAX_HISTORY ||
+            this.edits.reduce((sum, edit) => sum + edit.bytes, 0) >
+              MAX_HISTORY_BYTES
+          )
+            this.edits.shift();
+        } else {
+          this.edits = [];
+          historyNotice = "；本次文档超过历史容量，历史已清空";
+        }
+        this.cursor = this.edits.length;
+      }
+      this.patch({
+        phase: "idle",
+        opened: { ...opened, document: result.document },
+        draft: undefined,
+        selected: null,
+        counts: {
+          ...this.state.counts,
+          [active.id]: result.document.rows.length,
+        },
+        ...this.historyState(),
+        documentVersion: this.state.documentVersion + 1,
+        fileErrors: { ...this.state.fileErrors, [active.id]: undefined },
+        lastAction: `${label}已保存`,
+        notice:
+          (result.warnings.join("；") || `${label}已保存`) + historyNotice,
+      });
+      return success;
+    } catch (e) {
+      this.patch({ phase: "idle" });
+      return this.fail(e);
+    }
+  }
+  async configure(config: AppConfig): Promise<Outcome> {
+    if (this.configBusy) return this.fail(new Error("配置正在保存"));
+    this.configBusy = true;
+    this.patch({ configuring: true });
+    try {
+      if (!validateConfig(config))
+        throw new Error(
+          `配置不符合 schema：${validateConfig.errors?.map((e) => e.instancePath || "/").join(", ")}`,
+        );
+      const bindingError = shortcutError(config.shortcuts);
+      if (bindingError) throw new Error(bindingError);
+      await this.client.saveConfig(config);
+      this.patch({
+        boot: this.state.boot ? { ...this.state.boot, config } : undefined,
+      });
+      return success;
+    } catch (e) {
+      return this.fail(e);
+    } finally {
+      this.configBusy = false;
+      this.patch({ configuring: false });
+    }
+  }
+}

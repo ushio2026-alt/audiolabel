@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "logging": {
+    "level": "INFO",
+    "retainedFiles": 7
+  },
+  "audio": {
+    "maxDecodedMiB": 128,
+    "waveformBins": 2048
+  },
+  "workspace": {
+    "theme": "dark",
+    "leftWidth": 256,
+    "rightWidth": 240,
+    "autoAdvance": false
+  },
+  "shortcuts": {},
+  "providers": [],
+  "sources": [
+    {
+      "id": "local",
+      "kind": "local",
+      "enabled": true
+    },
+    {
+      "id": "task-server",
+      "kind": "task-url",
+      "enabled": false,
+      "allowedOrigins": []
+    }
+  ]
+}

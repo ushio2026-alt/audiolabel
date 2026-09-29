@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-clear-recent-sources"
+description = "Enables the clear_recent_sources command without any pre-configured scope."
+commands.allow = ["clear_recent_sources"]
+
+[[permission]]
+identifier = "deny-clear-recent-sources"
+description = "Denies the clear_recent_sources command without any pre-configured scope."
+commands.deny = ["clear_recent_sources"]

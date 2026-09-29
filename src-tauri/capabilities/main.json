@@ -1,0 +1,38 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Local annotation window commands",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "core:window:allow-destroy",
+    "dialog:allow-open",
+    "allow-bootstrap",
+    "allow-new-window",
+    "allow-import-local",
+    "allow-remove-local",
+    "allow-open-audio",
+    "allow-recent-sources",
+    "allow-record-recent-directory",
+    "allow-clear-recent-sources",
+    "allow-save-labels",
+    "allow-export-labels",
+    "allow-export-logs",
+    "dialog:allow-save",
+    "allow-play-audio",
+    "allow-stop-audio",
+    "allow-playback-status",
+    "allow-configure-playback",
+    "allow-save-configuration",
+    "allow-analyze-audio",
+    "allow-retain-local",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging",
+    "allow-audio-devices",
+    "allow-select-audio-device"
+  ]
+}

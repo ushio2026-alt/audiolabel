@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-import-local"
+description = "Enables the import_local command without any pre-configured scope."
+commands.allow = ["import_local"]
+
+[[permission]]
+identifier = "deny-import-local"
+description = "Denies the import_local command without any pre-configured scope."
+commands.deny = ["import_local"]

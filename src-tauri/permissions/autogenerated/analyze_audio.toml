@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-analyze-audio"
+description = "Enables the analyze_audio command without any pre-configured scope."
+commands.allow = ["analyze_audio"]
+
+[[permission]]
+identifier = "deny-analyze-audio"
+description = "Denies the analyze_audio command without any pre-configured scope."
+commands.deny = ["analyze_audio"]

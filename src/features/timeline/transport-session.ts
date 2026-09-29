@@ -1,0 +1,185 @@
+import type { DesktopClient, Playback } from "../../lib/contracts";
+import { errorText } from "../../lib/desktop";
+import type { Range } from "./model";
+
+const deviceCommands = new WeakMap<object, Promise<unknown>>();
+const emptyMeter = { channels: 0, peaks: [0, 0], levels: [0, 0] };
+/** Owns playback origin, serialized device commands, polling and stale responses. */
+export class TransportSession {
+  private state = {
+    position: 0,
+    playing: false,
+    starting: false,
+    error: "",
+    meter: emptyMeter,
+  };
+  private origin = 0;
+  private generation = 0;
+  private disposed = false;
+  private timer?: ReturnType<typeof setTimeout>;
+  private stopping?: Promise<void>;
+  private listeners = new Set<() => void>();
+  loop = false;
+  constructor(
+    private client: Pick<DesktopClient, "play" | "stop" | "playback">,
+    private fileId: string,
+    private duration: number,
+  ) {}
+  activate() {
+    this.disposed = false;
+  }
+  getSnapshot = () => this.state;
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  };
+  private publish(patch: Partial<typeof this.state>) {
+    if (this.disposed) return;
+    this.state = { ...this.state, ...patch };
+    this.listeners.forEach((fn) => fn());
+  }
+  private command(run: () => Promise<void>) {
+    const previous = deviceCommands.get(this.client) ?? Promise.resolve();
+    const next = previous.then(run, run);
+    deviceCommands.set(
+      this.client,
+      next.catch(() => {}),
+    );
+    return next;
+  }
+  private invalidate() {
+    clearTimeout(this.timer);
+    return ++this.generation;
+  }
+  async stop(rewind = true) {
+    const version = this.invalidate();
+    this.publish({
+      playing: false,
+      starting: false,
+      meter: emptyMeter,
+      ...(rewind ? { position: this.origin } : {}),
+    });
+    try {
+      if (!this.stopping) {
+        const pending = this.command(() => this.client.stop());
+        this.stopping = pending;
+        void pending
+          .finally(() => {
+            if (this.stopping === pending) this.stopping = undefined;
+          })
+          .catch(() => {});
+      }
+      await this.stopping;
+    } catch (e) {
+      if (version === this.generation) this.publish({ error: errorText(e) });
+    }
+  }
+  seek(position: number) {
+    void this.stop(false);
+    this.origin = Math.max(0, Math.min(this.duration, position));
+    this.publish({ position: this.origin });
+  }
+  async toggle(selection: Range, channels?: number[]) {
+    if (this.state.playing || this.state.starting) return this.stop();
+    return this.play(selection, channels);
+  }
+  async play(selection: Range, channels?: number[]) {
+    if (this.disposed || this.state.playing || this.state.starting) return;
+    const ranged = selection[1] > selection[0];
+    const position = this.state.position;
+    const start = ranged
+      ? position >= selection[0] && position < selection[1]
+        ? position
+        : selection[0]
+      : position >= this.duration
+        ? 0
+        : position;
+    const end = ranged ? selection[1] : this.duration;
+    this.origin = start;
+    const version = this.invalidate();
+    this.publish({ starting: true, error: "", meter: emptyMeter });
+    try {
+      this.stopping = undefined;
+      await this.command(async () => {
+        if (version === this.generation && !this.disposed)
+          await (channels
+            ? this.client.play(this.fileId, start, end, channels)
+            : this.client.play(this.fileId, start, end));
+      });
+      if (version !== this.generation || this.disposed) return;
+      this.publish({ playing: true, starting: false });
+      const poll = async () => {
+        try {
+          const status: Playback = await this.client.playback();
+          if (version !== this.generation || this.disposed) return;
+          this.publish({
+            position: status.position,
+            meter: {
+              channels: status.outputChannels ?? 0,
+              peaks: status.channelPeaks ?? [0, 0],
+              levels: status.channelRms ?? [0, 0],
+            },
+          });
+          if (status.error) {
+            this.publish({ error: status.error });
+            await this.stop(false);
+            return;
+          }
+          if (!status.playing) {
+            if (this.loop) {
+              await this.command(() =>
+                version === this.generation && !this.disposed
+                  ? this.client.play(
+                      this.fileId,
+                      ranged ? selection[0] : start,
+                      end,
+                      channels,
+                    )
+                  : Promise.resolve(),
+              );
+              if (version !== this.generation || this.disposed) return;
+            } else {
+              // A short clip may finish before the first poll. Keep its final meter frame visible.
+              this.publish({ playing: false, position: this.origin });
+              await this.command(() => this.client.stop());
+              if (version === this.generation && !this.disposed)
+                this.timer = setTimeout(() => {
+                  if (version === this.generation)
+                    this.publish({ meter: emptyMeter });
+                }, 150);
+              return;
+            }
+          }
+          this.timer = setTimeout(poll, 60);
+        } catch (e) {
+          if (version === this.generation) {
+            this.publish({ error: errorText(e) });
+            await this.stop(false);
+          }
+        }
+      };
+      this.timer = setTimeout(poll, 60);
+    } catch (e) {
+      if (version === this.generation)
+        this.publish({
+          error: errorText(e),
+          starting: false,
+          playing: false,
+          meter: emptyMeter,
+        });
+    }
+  }
+  dispose() {
+    this.disposed = true;
+    void this.stop(false);
+    this.state = {
+      ...this.state,
+      playing: false,
+      starting: false,
+      meter: emptyMeter,
+    };
+    this.listeners.clear();
+  }
+}

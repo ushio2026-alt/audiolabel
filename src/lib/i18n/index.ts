@@ -1,0 +1,93 @@
+import { useSyncExternalStore } from "react";
+import { english } from "./en";
+export type Locale = "zh-CN" | "en";
+const listeners = new Set<() => void>();
+let locale: Locale = "zh-CN";
+try {
+  if (
+    typeof window !== "undefined" &&
+    window.localStorage.getItem("audiolabel.locale") === "en"
+  )
+    locale = "en";
+} catch {
+  /* Storage is optional in restricted WebViews. */
+}
+if (typeof document !== "undefined") document.documentElement.lang = locale;
+export const getLocale = () => locale;
+export function setLocale(next: Locale) {
+  if (next !== "en" && next !== "zh-CN") return;
+  locale = next;
+  try {
+    if (typeof window !== "undefined")
+      window.localStorage.setItem("audiolabel.locale", next);
+  } catch {
+    /* Keep the session preference. */
+  }
+  if (typeof document !== "undefined") document.documentElement.lang = next;
+  listeners.forEach((fn) => fn());
+}
+export function useLocale() {
+  return useSyncExternalStore(
+    (fn) => {
+      listeners.add(fn);
+      return () => {
+        listeners.delete(fn);
+      };
+    },
+    getLocale,
+    getLocale,
+  );
+}
+export function translate(
+  message: string,
+  language: Locale,
+  values: unknown[] = [],
+): string {
+  let translated = message;
+  if (language === "en") {
+    translated = english[message] ?? message;
+    if (!english[message]) {
+      const rules: [RegExp, (parts: RegExpMatchArray) => string][] = [
+        [
+          /^选区至少 (.+)ms，且必须在音频范围内$/,
+          (m) =>
+            `Selection must be at least ${m[1]} ms and within the audio range.`,
+        ],
+        [/^请填写(.+)$/, (m) => `Enter ${translate(m[1], language)}.`],
+        [
+          /^请选择有效的(.+)$/,
+          (m) => `Select a valid ${translate(m[1], language)}.`,
+        ],
+        [
+          /^请检查(?:字段：)?(.+)$/,
+          (m) => `Check ${translate(m[1], language)}.`,
+        ],
+        [
+          /^配置不符合 schema：(.+)$/,
+          (m) => `Settings do not match the schema: ${m[1]}`,
+        ],
+        [/^修改标注 (\d+)$/, (m) => `Edit annotation ${m[1]}`],
+        [/^删除标注 (\d+)$/, (m) => `Delete annotation ${m[1]}`],
+        [/^(.+)已保存$/, (m) => `${translate(m[1], language)} saved`],
+      ];
+      for (const [pattern, format] of rules) {
+        const match = message.match(pattern);
+        if (match) {
+          translated = format(match);
+          break;
+        }
+      }
+      if (translated === message && message.includes("；"))
+        translated = message
+          .split("；")
+          .map((part) => translate(part, language))
+          .join("; ");
+    }
+  }
+  return translated.replace(/\{(\d+)\}/g, (match, index) =>
+    index in values ? String(values[index]) : match,
+  );
+}
+
+export const t = (message: string, values?: unknown[]) =>
+  translate(message, locale, values);

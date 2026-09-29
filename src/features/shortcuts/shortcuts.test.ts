@@ -1,0 +1,42 @@
+import { expect, it } from "vitest";
+import {
+  captureBinding,
+  normalizeBinding,
+  resolveBindings,
+  shortcutError,
+} from "./shortcuts";
+import { targetPlatform } from "../../../scripts/target-platform.mjs";
+it("merges legacy overrides, supports clearing, and detects conflicts with platform defaults", () => {
+  expect(resolveBindings({ play: "KeyP" }).play).toBe("KeyP");
+  expect(resolveBindings({ play: "" }).play).toBe("");
+  expect(shortcutError({ play: "KeyB" })).toContain("冲突");
+  expect(
+    shortcutError({ play: "Control+Meta+KeyP", annotate: "Meta+Control+KeyP" }),
+  ).toContain("冲突");
+  expect(shortcutError({ play: "Bogus" })).toContain("无效");
+  expect(shortcutError({ play: "", annotate: "" })).toBeNull();
+});
+it("captures exact modifiers and canonicalizes combinations", () => {
+  expect(
+    captureBinding({
+      code: "KeyP",
+      ctrlKey: false,
+      metaKey: true,
+      altKey: false,
+      shiftKey: true,
+    }),
+  ).toBe("Shift+Meta+KeyP");
+  expect(normalizeBinding("Meta+Shift+KeyP")).toBe("Shift+Meta+KeyP");
+  expect(normalizeBinding("Meta+Meta+KeyP")).toBeNull();
+  expect(normalizeBinding("Shift")).toBeNull();
+});
+it("selects the compilation target instead of the host for cross builds", () => {
+  expect(targetPlatform(["--target", "aarch64-apple-darwin"])).toBe("macos");
+  expect(targetPlatform(["--target=x86_64-pc-windows-msvc"])).toBe("windows");
+  expect(targetPlatform(["--target", "x86_64-unknown-linux-gnu"])).toBe(
+    "linux",
+  );
+  expect(() =>
+    targetPlatform(["--target", "wasm32-unknown-unknown"]),
+  ).toThrow();
+});
