@@ -6,6 +6,17 @@ import { platforms, readVersion } from "./lib.mjs";
 
 export const releaseTargets = Object.values(platforms).flatMap((platform) => platform.targets);
 
+// GitHub's by-tag endpoint only returns published releases. Authenticated lists
+// include drafts and must be paginated when retrying an older version.
+export async function findRelease(api, tag) {
+  for (let page = 1; ; page++) {
+    const releases = await api(`/releases?per_page=100&page=${page}`);
+    const release = releases.find((item) => item.tag_name === tag);
+    if (release) return release;
+    if (releases.length < 100) return null;
+  }
+}
+
 export function validateReleaseAssets(release, manifests, { version, sha }) {
   if (!release.draft) throw new Error("Published releases are immutable; use a new version.");
   const expected = new Set();
@@ -52,7 +63,7 @@ async function main(mode) {
     if (response.status === 204) return null;
     return accept ? response.text() : response.json();
   }
-  let release = await api(`/releases/tags/${tag}`, { optional: true });
+  let release = await findRelease(api, tag);
   if (release && !release.draft) throw new Error("Release is already published; refusing to replace existing binaries.");
   if (mode === "prepare") {
     const body = readFileSync(`docs/releases/${tag}.md`, "utf8").trim();

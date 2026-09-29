@@ -5,7 +5,24 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { collectArtifacts } from "../artifacts.mjs";
 import { platforms } from "../lib.mjs";
-import { validateReleaseAssets } from "../release.mjs";
+import { findRelease, validateReleaseAssets } from "../release.mjs";
+
+test("draft lookup paginates release lists instead of the published-only tag endpoint", async () => {
+  const draft = { id: 42, draft: true, tag_name: "v0.0.0" };
+  const paths = [];
+  const found = await findRelease(async (path) => {
+    paths.push(path);
+    return paths.length === 1 ? Array.from({ length: 100 }, (_, i) => ({ tag_name: `v1.0.${i}` })) : [draft];
+  }, "v0.0.0");
+  assert.equal(found, draft);
+  assert.deepEqual(paths, ["/releases?per_page=100&page=1", "/releases?per_page=100&page=2"]);
+});
+
+test("missing release lookup stops at the last page", async () => {
+  let calls = 0;
+  assert.equal(await findRelease(async () => { calls++; return []; }, "v0.0.0"), null);
+  assert.equal(calls, 1);
+});
 
 function releaseFixture() {
   const release = { draft: true, assets: [] };
