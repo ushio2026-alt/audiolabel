@@ -2,7 +2,7 @@
 <h1 align="center">AudioLabel</h1>
 <p align="center">Browse, listen, annotate, and check audio datasets on your own computer.</p>
 <p align="center">
-  <a href="https://github.com/ushio2026-alt/audiolabel/releases"><img src="https://img.shields.io/badge/version-0.0.1-0891b2?style=flat-square" alt="Version 0.0.1" /></a>
+  <a href="https://github.com/ushio2026-alt/audiolabel/releases"><img src="https://img.shields.io/github/v/release/ushio2026-alt/audiolabel?style=flat-square" alt="GitHub release" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-475569?style=flat-square" alt="Windows, macOS and Linux" />
   <img src="https://img.shields.io/badge/Tauri-2-24c8db?style=flat-square&amp;logo=tauri&amp;logoColor=white" alt="Tauri 2" />
   <img src="https://img.shields.io/badge/Rust%20%2B%20React-local--first-6366f1?style=flat-square" alt="Rust and React, local first" />
@@ -76,8 +76,6 @@ Changes enter `main` through rebase/cherry-pick from feature branches. A version
 
 ## Star History
 
-![Star History snapshot](docs/assets/star-history.svg)
+[![Star History](https://api.star-history.com/svg?repos=ushio2026-alt/audiolabel&type=Date)](https://www.star-history.com/#ushio2026-alt/audiolabel&Date)
 
-[Stars](https://github.com/ushio2026-alt/audiolabel/stargazers) · [Raw SVG](https://raw.githubusercontent.com/ushio2026-alt/audiolabel/main/docs/assets/star-history.svg) · [Live history if made public](https://www.star-history.com/#ushio2026-alt/audiolabel&Date)
-
-This is a real initial snapshot (2026-09-29, 0 stars), not an automatically updated time series. Private raw links require access, and third-party dynamic badges and Star History cannot read the repository anonymously. The static Shields badges above need no token; image URLs contain no credentials.
+[Stargazers](https://github.com/ushio2026-alt/audiolabel/stargazers)

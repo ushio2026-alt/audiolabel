@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="800" height="240" viewBox="0 0 800 240" role="img" aria-labelledby="title desc">
-<title id="title">AudioLabel Star History — initial snapshot</title>
-<desc id="desc">Private repository, 0 stars observed on 2026-09-29. No earlier history is inferred.</desc>
-<rect x="1" y="1" width="798" height="238" rx="16" fill="#111827" stroke="#334155"/>
-<g font-family="system-ui,sans-serif"><text x="32" y="45" fill="#f8fafc" font-size="23" font-weight="600">AudioLabel · Star History</text>
-<text x="32" y="75" fill="#94a3b8" font-size="14">Private repository · initial snapshot</text>
-<path d="M68 115V168H748" fill="none" stroke="#475569"/><circle cx="408" cy="168" r="6" fill="#38bdf8"/>
-<text x="392" y="144" fill="#f8fafc" font-size="18">0</text><text x="368" y="194" fill="#cbd5e1" font-size="13">2026-09-29</text>
-<text x="32" y="220" fill="#94a3b8" font-size="12">Snapshot only. Dynamic history becomes available to public services if the repository is made public.</text></g></svg>

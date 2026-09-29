@@ -2,7 +2,7 @@
 <h1 align="center">AudioLabel</h1>
 <p align="center">在本机完成音频浏览、精听、标注与数据检查。</p>
 <p align="center">
-  <a href="https://github.com/ushio2026-alt/audiolabel/releases"><img src="https://img.shields.io/badge/version-0.0.1-0891b2?style=flat-square" alt="Version 0.0.1" /></a>
+  <a href="https://github.com/ushio2026-alt/audiolabel/releases"><img src="https://img.shields.io/github/v/release/ushio2026-alt/audiolabel?style=flat-square" alt="GitHub release" /></a>
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-475569?style=flat-square" alt="Windows, macOS and Linux" />
   <img src="https://img.shields.io/badge/Tauri-2-24c8db?style=flat-square&amp;logo=tauri&amp;logoColor=white" alt="Tauri 2" />
   <img src="https://img.shields.io/badge/Rust%20%2B%20React-local--first-6366f1?style=flat-square" alt="Rust and React, local first" />
@@ -76,8 +76,6 @@ npm run build          # TypeScript 与前端生产构建
 
 ## Star History
 
-![Star History snapshot](docs/assets/star-history.svg)
+[![Star History](https://api.star-history.com/svg?repos=ushio2026-alt/audiolabel&type=Date)](https://www.star-history.com/#ushio2026-alt/audiolabel&Date)
 
-[查看 Stars](https://github.com/ushio2026-alt/audiolabel/stargazers) · [Raw SVG](https://raw.githubusercontent.com/ushio2026-alt/audiolabel/main/docs/assets/star-history.svg) · [公开后查看动态历史](https://www.star-history.com/#ushio2026-alt/audiolabel&Date)
-
-当前图片是建库时的真实快照（2026-09-29，0 stars），不是持续更新的历史曲线。私有仓库的 raw 链接需要访问权限；第三方动态徽章与 Star History 无法匿名读取。上方使用不需要令牌的静态 Shields 徽章，图片 URL 不携带任何凭据。
+[查看 Stars](https://github.com/ushio2026-alt/audiolabel/stargazers)
