@@ -54,13 +54,16 @@ export const defaultDisplay: DisplaySettings = {
   palette: "roseus",
   dynamicRange: 80,
 };
+export const timeTickSteps = [0, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60] as const;
 export type TimeDisplay = {
   format: "seconds" | "clock" | "milliseconds";
   precision: "auto" | "3" | "6";
+  tickStep?: number;
 };
 export const defaultTimeDisplay: TimeDisplay = {
   format: "seconds",
   precision: "3",
+  tickStep: 0,
 };
 export function formatTime(time: number, settings: TimeDisplay, automatic = 3) {
   if (!Number.isFinite(time)) return "—";

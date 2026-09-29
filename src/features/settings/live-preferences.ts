@@ -3,6 +3,7 @@ import type { Outcome } from "../session/annotation-session";
 
 export type LivePreferencePatch = Pick<AppConfig, "appearance"> & {
   theme?: AppConfig["workspace"]["theme"];
+  time?: NonNullable<AppConfig["editor"]>["time"];
 };
 /** One running save and one latest patch. Only explicitly immediate fields are
  * merged into the saved configuration; unrelated form drafts never leak out. */
@@ -16,7 +17,9 @@ export class LivePreferences {
     private readonly status: (busy: boolean, error: string) => void,
   ) {}
   change(patch: LivePreferencePatch) {
-    this.pending = { ...this.pending, ...patch };
+    this.pending = { ...this.pending, ...patch,
+      ...((this.pending?.time || patch.time) ? { time: { ...this.pending?.time, ...patch.time } } : {}),
+    };
     this.status(true, "");
     if (!this.running) {
       clearTimeout(this.timer);
@@ -34,6 +37,7 @@ export class LivePreferences {
       const next = {
         ...base,
         ...(patch.appearance ? { appearance: patch.appearance } : {}),
+        ...(patch.time ? { editor: { ...base.editor, time: { ...base.editor?.time, ...patch.time } } } : {}),
         workspace: {
           ...base.workspace,
           ...(patch.theme ? { theme: patch.theme } : {}),

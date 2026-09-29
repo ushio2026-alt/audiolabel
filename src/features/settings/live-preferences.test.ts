@@ -76,3 +76,34 @@ it("disposes pending work when its owner unmounts", async () => {
   await vi.runAllTimersAsync();
   expect(save).not.toHaveBeenCalled();
 });
+it("persists time preferences across owners without replacing other editor settings", async () => {
+  vi.useFakeTimers();
+  let stored = { ...structuredClone(config), editor: { mode: "both", time: { format: "clock" } } } as AppConfig;
+  const save = vi.fn(async (next: AppConfig) => { stored = structuredClone(next); return { ok: true } as const; });
+  const writer = new LivePreferences(() => stored, save, vi.fn());
+  writer.change({ time: { tickStep: 0.1 } });
+  writer.change({ time: { precision: "6" } });
+  await vi.runAllTimersAsync();
+  writer.dispose();
+  expect(stored.editor?.time).toEqual({ format: "clock", precision: "6", tickStep: 0.1 });
+  expect(stored.editor?.mode).toBe("both");
+});
+it("merges queued time fields after a slow save without reverting other preferences", async () => {
+  vi.useFakeTimers();
+  let stored = structuredClone(config) as AppConfig;
+  let release!: () => void;
+  const save = vi.fn(async (next: AppConfig) => {
+    if (save.mock.calls.length === 1) await new Promise<void>(r => { release = r; });
+    stored = structuredClone(next);
+    return { ok: true } as const;
+  });
+  const writer = new LivePreferences(() => stored, save, vi.fn());
+  writer.change({ time: { tickStep: 0.1 } });
+  await vi.advanceTimersByTimeAsync(0);
+  writer.change({ time: { format: "clock" } });
+  writer.change({ time: { precision: "6" } });
+  release(); await vi.runAllTimersAsync();
+  expect(stored.editor?.time).toEqual({ tickStep: 0.1, format: "clock", precision: "6" });
+  expect(save).toHaveBeenCalledTimes(2);
+  writer.dispose();
+});

@@ -641,6 +641,21 @@
                 "3",
                 "6"
               ]
+            },
+            "tickStep": {
+              "enum": [
+                0,
+                0.05,
+                0.1,
+                0.2,
+                0.5,
+                1,
+                2,
+                5,
+                10,
+                30,
+                60
+              ]
             }
           }
         },
@@ -674,7 +689,9 @@
           "maximum": 50000
         }
       },
-      "required": ["maxIssues"]
+      "required": [
+        "maxIssues"
+      ]
     },
     "statistics": {
       "type": "object",
@@ -813,6 +830,18 @@
               "maxLength": 10000
             }
           }
+        }
+      }
+    },
+    "playback": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pauseOnSelectionChange": {
+          "type": "boolean"
+        },
+        "pauseOnAnnotationDialog": {
+          "type": "boolean"
         }
       }
     }

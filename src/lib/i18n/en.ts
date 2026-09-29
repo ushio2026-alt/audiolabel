@@ -1,4 +1,11 @@
 export const english: Record<string, string> = {
+  "调整选区或播放头时暂停": "Pause when changing selection or cursor",
+  "打开新增标注窗口时暂停": "Pause when opening a new annotation",
+  "播放行为": "Playback behavior",
+  "下次播放起点": "Next playback start",
+  "关闭时，当前播放继续；新选区或位置将在暂停、停止或播放结束后用于下次播放。": "When off, playback continues. The new selection or position applies to the next play after pausing, stopping or reaching the end.",
+  "关闭时，新增标注窗口保留当前播放；编辑已有标注仍暂停。": "When off, opening a new annotation keeps playback running. Editing an existing annotation still pauses.",
+
   "绘制视图：{0}": "Display mode: {0}",
   "默认 1000，最多 50000 项；保存后重新检查生效。数量越大，内存占用越高。": "Default: 1000; maximum: 50000. Save and run the check again to apply. Higher limits use more memory.",
   "已保留 {0}/{1} 项；可在设置 → 标注 → 标注检查中提高上限后重新检查。": "Retained {0}/{1} results. Increase the limit in Settings → Annotations → Annotation checks, then run again.",

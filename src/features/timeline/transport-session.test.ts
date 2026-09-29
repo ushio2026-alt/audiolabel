@@ -47,6 +47,7 @@ it("uses a selection's actual start and rejects late polling after seek or dispo
   await s.play([4, 6]);
   expect(client.play).toHaveBeenLastCalledWith("a", 4, 6);
   await vi.advanceTimersByTimeAsync(60);
+  s.pauseOnSelectionChange = true;
   s.seek(7);
   resolve({
     playing: true,
@@ -174,59 +175,21 @@ it("keeps selected source channels when starting playback", async () => {
   session.dispose();
 });
 
-it("continues from a clicked position through the file end, retaining source channels", async () => {
+it("can opt into pausing on selection changes without automatically restarting", async () => {
   const { client, session: s } = setup();
-  await s.play([2, 4], [1, 2]);
-  s.seek(6, { keepPlaying: true });
-  await vi.advanceTimersByTimeAsync(0);
-  expect(client.play).toHaveBeenLastCalledWith("a", 6, 10, [1, 2]);
-  expect(s.getSnapshot()).toMatchObject({ position: 6, playing: true, starting: false });
-  await s.stop();
-  expect(s.getSnapshot().position).toBe(6);
-  const count = client.play.mock.calls.length;
-  s.seek(8, { keepPlaying: true });
-  await vi.advanceTimersByTimeAsync(0);
-  expect(client.play).toHaveBeenCalledTimes(count);
-  expect(s.getSnapshot()).toMatchObject({ position: 8, playing: false });
-  s.dispose();
-});
-
-it("only resumes the latest rapid click while a previous device start is pending", async () => {
-  const { client, session: s } = setup();
-  let ready!: () => void;
-  client.play.mockImplementationOnce(() => new Promise<void>(resolve => { ready = resolve; }));
-  const pending = s.play([2, 4]);
-  await Promise.resolve();
-  s.seek(6, { keepPlaying: true });
-  s.seek(7, { keepPlaying: true, channels: [0] });
-  ready();
-  await pending;
-  await vi.advanceTimersByTimeAsync(0);
-  expect(client.play.mock.calls).toEqual([["a", 2, 4], ["a", 7, 10, [0]]]);
-  expect(s.getSnapshot()).toMatchObject({ position: 7, playing: true, starting: false });
-  s.dispose();
-});
-
-it("does not restart after an explicit stop or at file end, and surfaces resume failures", async () => {
-  const { client, session: s } = setup();
+  s.pauseOnSelectionChange = true;
   await s.play([2, 4]);
-  s.seek(6, { keepPlaying: true });
-  await s.stop(false);
+  s.beginSelection();
   await vi.advanceTimersByTimeAsync(0);
-  expect(s.getSnapshot()).toMatchObject({ position: 6, playing: false, starting: false });
-  await s.play([0, 0]);
-  client.play.mockRejectedValueOnce(new Error("device unavailable"));
-  s.seek(7, { keepPlaying: true });
-  await vi.advanceTimersByTimeAsync(0);
-  expect(s.getSnapshot()).toMatchObject({ position: 7, playing: false, starting: false, error: "device unavailable" });
-  await s.play([0, 0]);
-  const count = client.play.mock.calls.length;
-  s.seek(10, { keepPlaying: true });
-  await vi.advanceTimersByTimeAsync(0);
-  expect(client.play).toHaveBeenCalledTimes(count);
-  expect(s.getSnapshot()).toMatchObject({ position: 10, playing: false });
+  s.select([6, 8], [0]);
+  expect(s.getSnapshot()).toMatchObject({ playing: false, position: 6 });
+  expect(client.stop).toHaveBeenCalledOnce();
+  expect(client.play).toHaveBeenCalledTimes(1);
+  await s.play([6, 8], [0]);
+  expect(client.play).toHaveBeenLastCalledWith("a", 6, 8, [0]);
   s.dispose();
 });
+
 it("auditions either boundary from its exact clipped start, preserving the caller's selection", async () => {
   const { client, session: s } = setup();
   const selection: [number, number] = [0.1, 9.9];
@@ -259,5 +222,74 @@ it("loops only the boundary window and ignores empty selections", async () => {
   await s.audition([2, 4], "start", 0.25);
   await vi.advanceTimersByTimeAsync(60);
   expect(client.play).toHaveBeenLastCalledWith("a", 1.75, 2.25, undefined);
+  s.dispose();
+});
+
+it.each([true, false])("queues a new range without interrupting playback, then uses it after stop(rewind=%s)", async (rewind) => {
+  const { client, session: s } = setup();
+  await s.play([1, 5], [0]);
+  s.select([6, 8], [1]);
+  await vi.advanceTimersByTimeAsync(60);
+  expect(client.stop).not.toHaveBeenCalled();
+  expect(client.play).toHaveBeenCalledTimes(1);
+  expect(s.getSnapshot()).toMatchObject({ playing: true, position: 3, nextPosition: 6 });
+  await s.stop(rewind);
+  expect(s.getSnapshot().position).toBe(6);
+  await s.play([6, 8], [1]);
+  expect(client.play).toHaveBeenLastCalledWith("a", 6, 8, [1]);
+  s.dispose();
+});
+it("keeps loop bounds fixed and uses the latest queued click only after stopping", async () => {
+  const { client, session: s } = setup();
+  s.loop = true;
+  await s.play([1, 5]);
+  s.seek(6);
+  s.seek(7);
+  client.playback.mockResolvedValueOnce({ playing: false, position: 5, error: null, outputChannels: 2, channelPeaks: [0, 0], channelRms: [0, 0] });
+  await vi.advanceTimersByTimeAsync(60);
+  expect(client.play).toHaveBeenLastCalledWith("a", 1, 5, undefined);
+  await s.stop();
+  await s.play([1, 5]);
+  expect(client.play).toHaveBeenLastCalledWith("a", 7, 10);
+  s.dispose();
+});
+it("uses a selection queued during startup after natural completion", async () => {
+  const { client, session: s } = setup();
+  let ready!: () => void;
+  client.play.mockImplementationOnce(() => new Promise<void>(resolve => { ready = resolve; }));
+  const pending = s.play([1, 5]);
+  await Promise.resolve();
+  s.select([2, 4]);
+  ready(); await pending;
+  client.playback.mockResolvedValueOnce({ playing: false, position: 5, error: null, outputChannels: 2, channelPeaks: [0, 0], channelRms: [0, 0] });
+  await vi.advanceTimersByTimeAsync(60);
+  expect(s.getSnapshot()).toMatchObject({ playing: false, position: 2 });
+  await s.play([2, 4]);
+  expect(client.play).toHaveBeenLastCalledWith("a", 2, 4);
+  s.dispose();
+});
+it("only queues the latest selection during startup and stopping prevents late playback", async () => {
+  const { client, session: s } = setup();
+  let ready!: () => void;
+  client.play.mockImplementationOnce(() => new Promise<void>(r => { ready = r; }));
+  const pending = s.play([1, 5]);
+  await Promise.resolve();
+  s.select([4, 6]); s.seek(7);
+  const stopped = s.stop(false);
+  ready(); await Promise.all([pending, stopped]);
+  expect(s.getSnapshot()).toMatchObject({ playing: false, starting: false, position: 7 });
+  expect(client.play).toHaveBeenCalledTimes(1);
+  await s.play([4, 6]);
+  expect(client.play).toHaveBeenLastCalledWith("a", 7, 10);
+  s.dispose();
+});
+it("ignores invalid positions and restarts from zero when a queued cursor is at EOF", async () => {
+  const { client, session: s } = setup();
+  await s.play([1, 5]);
+  s.seek(NaN); s.select([Infinity, 4]);
+  expect(s.getSnapshot().nextPosition).toBeNull();
+  s.seek(100);
+  await s.stop(); await s.play([0, 0]);
+  expect(client.play).toHaveBeenLastCalledWith("a", 0, 10);
   s.dispose();
 });

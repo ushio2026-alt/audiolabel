@@ -39,7 +39,8 @@ import {
   type SettingId,
   type SettingsPage,
 } from "../features/settings/settings-model";
-import { canvasColorTokens } from "../features/timeline/display-model";
+import { defaultPlaybackPreferences } from "../features/timeline/playback-preferences";
+import { canvasColorTokens, timeTickSteps } from "../features/timeline/display-model";
 import { ColorSetting } from "../features/timeline/DisplaySettings";
 import { shortcutError } from "../features/shortcuts/shortcuts";
 import { exportLogs } from "../features/settings/export-logs";
@@ -144,6 +145,7 @@ export function Settings({
     setPage(targetPage);
     setFocusedSetting(id);
   };
+  const playback = { ...defaultPlaybackPreferences, ...draft.playback };
   const editor = editorDefaults(draft),
     conflict = shortcutError(draft.shortcuts, draft.quickAnnotations),
     matches = searchSettings(query);
@@ -547,6 +549,13 @@ export function Settings({
           dynamicRange: Number(v) as typeof editor.display.dynamicRange,
         }),
     ),
+    tickStep: select("刻度间隔", editor.time.tickStep ?? 0,
+      timeTickSteps.map(value => [value, value === 0 ? "自动" : `${value} s`]),
+      value => changeEditor({ time: { ...editor.time, tickStep: Number(value) } })),
+    pauseOnSelectionChange: <Checkbox label={t("调整选区或播放头时暂停")} checked={playback.pauseOnSelectionChange}
+      onChange={pauseOnSelectionChange => setDraft({ ...draft, playback: { ...playback, pauseOnSelectionChange } })} />,
+    pauseOnAnnotationDialog: <Checkbox label={t("打开新增标注窗口时暂停")} checked={playback.pauseOnAnnotationDialog}
+      onChange={pauseOnAnnotationDialog => setDraft({ ...draft, playback: { ...playback, pauseOnAnnotationDialog } })} />,
     format: select(
       "时间格式",
       editor.time.format,
@@ -769,6 +778,8 @@ export function Settings({
                         {id !== "bindings" && id !== "theme" && id !== "appInfo" && (
                           <div className="settings-field-label">
                             {t(label)}
+                            {id === "pauseOnSelectionChange" && <p className="setting-hint">{t("关闭时，当前播放继续；新选区或位置将在暂停、停止或播放结束后用于下次播放。")}</p>}
+                            {id === "pauseOnAnnotationDialog" && <p className="setting-hint">{t("关闭时，新增标注窗口保留当前播放；编辑已有标注仍暂停。")}</p>}
                             {id === "checksMaxIssues" && <p className="setting-hint">{t("默认 1000，最多 50000 项；保存后重新检查生效。数量越大，内存占用越高。")}</p>}
                             {id === "annotationDirectory" && <p className="setting-hint">{t("默认与音频同目录、同文件名。自定义目录按音频原目录分组，避免同名文件覆盖。更改后读取新位置和格式，原文件保留，不自动转换。")}</p>}
                             {id === "referenceMaxLines" && <p className="setting-hint">{t("默认保留最近 2 条，最多 20 条；达到上限时删除最旧的一条。切换文件或工作区后清空。")}</p>}

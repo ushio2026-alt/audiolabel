@@ -8,6 +8,8 @@ import type { Template } from "../../lib/contracts";
 import { MarkerOverlay } from "./MarkerOverlay";
 import { ListeningSession } from "./listening-session";
 import { ViewportAnalysis, overviewAnalysis } from "./viewport-analysis";
+import { defaultPlaybackPreferences, type PlaybackPreferences } from "./playback-preferences";
+import { timeTickSteps } from "./display-model";
 import { SelectionGesture } from "./selection-gesture";
 import { snapSelectionTime } from "./selection-snapping";
 import { updateSelectionPreview } from "./selection-preview";
@@ -113,6 +115,8 @@ export const Timeline = memo(function Timeline({
   onSelect,
   onEdit,
   disabled,
+  suspendPlayback = disabled,
+  playbackPreferences = defaultPlaybackPreferences,
   tool,
   snap,
   snapReferences = true,
@@ -136,7 +140,7 @@ export const Timeline = memo(function Timeline({
   mode: ViewMode;
   display: DisplaySettings;
   timeDisplay: TimeDisplay;
-  onTimeDisplay: (v: TimeDisplay) => void;
+  onTimeDisplay: (v: Partial<TimeDisplay>) => void;
   theme: string;
   tool: "select" | "pan";
   snap: boolean;
@@ -147,6 +151,8 @@ export const Timeline = memo(function Timeline({
   onSelect: (index: number) => void;
   onEdit: (index: number) => void;
   disabled: boolean;
+  suspendPlayback?: boolean;
+  playbackPreferences?: PlaybackPreferences;
 }) {
   useLocale();
   const references = useMemo(() => new ReferenceLines(), [fileId]);
@@ -156,7 +162,7 @@ export const Timeline = memo(function Timeline({
   const [timeSettingsOpen, setTimeSettingsOpen] = useState(false);
   const timeFormat = timeDisplay.format;
   const clockText = (v: number) => formatTime(v, timeDisplay);
-  const [tickStep, setTickStep] = useState("0");
+  const tickStep = timeDisplay.tickStep ?? 0;
   const [amplitudeZoom, setAmplitudeZoom] = useState(1);
   const [view, setView] = useState<Range>(initialView ?? [0, audio.duration]);
   useEffect(() => onViewChange(view), [view, onViewChange]);
@@ -186,6 +192,7 @@ export const Timeline = memo(function Timeline({
   );
   const {
     position,
+    nextPosition,
     playing,
     starting,
     meter,
@@ -194,6 +201,7 @@ export const Timeline = memo(function Timeline({
   const [loop, setLoop] = useState(false);
   const [boundaryPadding, setBoundaryPadding] = useState("0.25");
   transport.loop = loop;
+  transport.pauseOnSelectionChange = playbackPreferences.pauseOnSelectionChange;
 
   const { value: sourceMix } = useSyncExternalStore(
     listening.subscribe,
@@ -267,10 +275,10 @@ export const Timeline = memo(function Timeline({
         (range) => {
           gestureSelection.current = range;
           selectionCommit.current(range);
-          transport.seek(range[0], { keepPlaying: true, channels: channelSelectionRef.current });
+          transport.select(range, channelSelectionRef.current);
         },
         undefined,
-        () => { void transport.stop(false); },
+        () => transport.beginSelection(),
       ),
     [transport],
   );
@@ -324,16 +332,18 @@ export const Timeline = memo(function Timeline({
   useEffect(() => {
     const committed = gestureSelection.current;
     gestureSelection.current = null;
-    // The pointer commit has already positioned playback; don't stop its resumed audition.
+    // Pointer commits already queued this range; do not submit it twice.
     if (committed && committed[0] === selection[0] && committed[1] === selection[1]) return;
-    transport.seek(selection[0]);
+    transport.select(selection, channelSelectionRef.current);
   }, [selection, transport]);
   useEffect(() => {
     if (disabled) {
       gesture.cancel();
-      void transport.stop(false);
     }
-  }, [disabled, transport, gesture]);
+  }, [disabled, gesture]);
+  useEffect(() => {
+    if (suspendPlayback) void transport.stop(false);
+  }, [suspendPlayback, transport]);
   const play = useCallback(() => {
     if (!disabled)
       void transport.toggle(selection, channelSelectionRef.current);
@@ -343,7 +353,6 @@ export const Timeline = memo(function Timeline({
     gesture.cancel();
     setView([...openingView.current]);
     setAmplitudeZoom(1);
-    setTickStep("0");
     setTracksHeight(undefined);
     setLayoutVersion((version) => version + 1);
     plot.current?.parentElement?.scrollTo({
@@ -416,7 +425,8 @@ export const Timeline = memo(function Timeline({
     );
   const spectrum =
     analysis?.spectrum ?? analysis?.channelAnalyses?.[0]?.spectrum;
-  const cursorX = fractionAt(selectionPreview?.[0] ?? position, view);
+  const cursorX = fractionAt(playing || starting ? position : selectionPreview?.[0] ?? position, view);
+  const nextCursorX = nextPosition === null ? null : fractionAt(nextPosition, view);
   return (
     <div className="timeline" style={{
       "--playhead": display.playheadColor ?? "var(--default-playhead)",
@@ -477,7 +487,6 @@ export const Timeline = memo(function Timeline({
                 value={timeFormat}
                 onChange={(v) =>
                   onTimeDisplay({
-                    ...timeDisplay,
                     format: v as TimeDisplay["format"],
                   })
                 }
@@ -495,7 +504,6 @@ export const Timeline = memo(function Timeline({
                 value={timeDisplay.precision}
                 onChange={(v) =>
                   onTimeDisplay({
-                    ...timeDisplay,
                     precision: v as TimeDisplay["precision"],
                   })
                 }
@@ -510,11 +518,11 @@ export const Timeline = memo(function Timeline({
               {t("刻度间隔")}
               <Select
                 label={t("刻度间隔")}
-                value={tickStep}
-                onChange={setTickStep}
+                value={String(tickStep)}
+                onChange={value => onTimeDisplay({ tickStep: Number(value) })}
                 options={[
                   { value: "0", label: t("自动") },
-                  ...[0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60].map((v) => ({
+                  ...timeTickSteps.filter(v => v !== 0).map((v) => ({
                     value: String(v),
                     label: `${v} s`,
                   })),
@@ -562,6 +570,9 @@ export const Timeline = memo(function Timeline({
               className="ruler-playhead"
               style={{ left: `${cursorX * 100}%` }}
             />
+          )}
+          {nextCursorX !== null && nextCursorX >= 0 && nextCursorX <= 1 && (
+            <i className="ruler-playhead next-playhead" aria-label={t("下次播放起点")} style={{ left: `${nextCursorX * 100}%` }} />
           )}
           {ticks.map((t) => (
             <span
@@ -815,6 +826,9 @@ export const Timeline = memo(function Timeline({
                 onEdit={onEdit}
                 onDelete={onDelete}
               />
+            )}
+            {nextCursorX !== null && nextCursorX >= 0 && nextCursorX <= 1 && (
+              <div className="playhead next-playhead" aria-label={t("下次播放起点")} style={{ left: `${nextCursorX * 100}%` }} />
             )}
             {cursorX >= 0 && cursorX <= 1 && (
               <div className="playhead" style={{ left: `${cursorX * 100}%` }} />

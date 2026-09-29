@@ -86,6 +86,7 @@ export type AppConfig = {
     rightWidth: number;
     autoAdvance: boolean;
   };
+  playback?: Partial<import("../features/timeline/playback-preferences").PlaybackPreferences>;
   editor?: {
     references?: Partial<import("../features/timeline/reference-lines").ReferenceSettings>;
     mode?: "waveform" | "spectrum" | "both";

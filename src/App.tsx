@@ -12,6 +12,8 @@ import { PomodoroCollection } from "./features/pomodoro/pomodoro-collection";
 import { focusStorage } from "./features/pomodoro/pomodoro-adapter";
 import { PomodoroPane, focusNotice } from "./features/pomodoro/PomodoroPane";
 import { useTheme } from "./features/settings/use-theme";
+import { LivePreferences } from "./features/settings/live-preferences";
+import { defaultPlaybackPreferences } from "./features/timeline/playback-preferences";
 import { editorDefaults } from "./features/settings/settings-model";
 import { type StatisticsMatch } from "./features/statistics/statistics-session";
 import { invoke } from "@tauri-apps/api/core";
@@ -260,17 +262,19 @@ export default function App() {
   const [snap, setSnap] = useState(true),
     [snapReferences, setSnapReferences] = useState(true),
     [markers, setMarkers] = useState(true),
-    [display, setDisplay] = useState(defaultDisplay),
-    [timeDisplay, setTimeDisplay] = useState(defaultTimeDisplay);
-  useEffect(() => {
-    if (!boot) return;
-    const preferences = editorDefaults(boot.config);
-    setDisplay(preferences.display);
-    setTimeDisplay(preferences.time);
-    setMode(preferences.mode);
-    setSnap(preferences.snap);
-    setMarkers(preferences.markers);
-  }, [boot?.config.editor]);
+    [display, setDisplay] = useState(defaultDisplay);
+  const timeDisplay = boot ? editorDefaults(boot.config).time : defaultTimeDisplay;
+  const playbackPreferences = { ...defaultPlaybackPreferences, ...boot?.config.playback };
+  const timePreferences = useMemo(() => new LivePreferences(
+    () => session.getSnapshot().boot!.config,
+    config => session.configure(config),
+    (_busy, message) => { if (message) notify("error", message, "time-preferences"); },
+  ), [session]);
+  useEffect(() => () => timePreferences.dispose(), [timePreferences]);
+  useEffect(() => { setDisplay({ ...defaultDisplay, ...boot?.config.editor?.display }); }, [boot?.config.editor?.display]);
+  useEffect(() => { setMode(boot?.config.editor?.mode ?? "waveform"); }, [boot?.config.editor?.mode]);
+  useEffect(() => { setSnap(boot?.config.editor?.snap ?? true); }, [boot?.config.editor?.snap]);
+  useEffect(() => { setMarkers(boot?.config.editor?.markers ?? true); }, [boot?.config.editor?.markers]);
   const locked =
       state.phase !== "idle" ||
       work.busy ||
@@ -1462,7 +1466,13 @@ export default function App() {
                             mode={mode}
                             display={display}
                             timeDisplay={timeDisplay}
-                            onTimeDisplay={setTimeDisplay}
+                            onTimeDisplay={time => timePreferences.change({ time })}
+                            playbackPreferences={playbackPreferences}
+                            suspendPlayback={
+                              state.phase === "loading" || work.busy || !!work.reloadingId || picking ||
+                              settings || search || deleteConfirm ||
+                              (!!draft && (draft.index !== null || playbackPreferences.pauseOnAnnotationDialog))
+                            }
                             theme={theme}
                             tool={tool}
                             snap={snap}

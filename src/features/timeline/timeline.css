@@ -928,3 +928,9 @@
 .boundary-audition { width: 240px; }
 .boundary-audition p { color: var(--muted); margin: 0 0 12px; }
 .boundary-audition label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+
+/* The queued start stays distinct from the solid, moving playback cursor. */
+.playhead.next-playhead, .ruler-playhead.next-playhead {
+  background: transparent;
+  border-left: 1px dashed var(--selection-boundary, var(--accent));
+}

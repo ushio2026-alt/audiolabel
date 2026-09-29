@@ -637,6 +637,24 @@ pub fn load_or_create(path: &Path, default: &str) -> Result<Value> {
 mod tests {
     use super::*;
     #[test]
+    fn playback_and_time_preferences_round_trip_and_validate() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let mut value: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+        validate_config(&value).unwrap();
+        value["editor"] = serde_json::json!({"time": {"format": "clock", "precision": "6", "tickStep": 0.1}});
+        value["playback"] = serde_json::json!({"pauseOnSelectionChange": false, "pauseOnAnnotationDialog": true});
+        validate_config(&value).unwrap();
+        atomic_json(&path, &value).unwrap();
+        assert_eq!(load_or_create(&path, DEFAULT_CONFIG).unwrap(), value);
+        value["editor"]["time"]["tickStep"] = serde_json::json!(-1);
+        assert!(validate_config(&value).is_err());
+        value["editor"]["time"]["tickStep"] = serde_json::json!(0.1);
+        value["playback"]["pauseOnSelectionChange"] = serde_json::json!("false");
+        assert!(validate_config(&value).is_err());
+    }
+
+    #[test]
     fn spectral_settings_validate_bounds_and_keep_legacy_configs() {
         let mut value: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
         validate_config(&value).unwrap();

@@ -27,7 +27,7 @@ it("merges older settings and partial drawing preferences without discarding def
   expect(next.mode).toBe("both");
   expect(next.display.palette).toBe("roseus");
   expect(next.display.fftSize).toBe(4096);
-  expect(next.time).toEqual({ format: "seconds", precision: "6" });
+  expect(next.time).toEqual({ format: "seconds", precision: "6", tickStep: 0 });
   expect(next.references).toEqual({ maxLines: 4, unit: "milliseconds" });
 });
 it("uses the Audacity display defaults without overwriting explicitly saved preferences", () => {

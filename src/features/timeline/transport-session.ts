@@ -8,12 +8,15 @@ const emptyMeter = { channels: 0, peaks: [0, 0], levels: [0, 0] };
 export class TransportSession {
   private state = {
     position: 0,
+    nextPosition: null as number | null,
     playing: false,
     starting: false,
     error: "",
     meter: emptyMeter,
   };
   private origin = 0;
+  private nextPlayback?: { range: Range; channels?: number[] };
+  pauseOnSelectionChange = false;
   private channels?: number[];
   private generation = 0;
   private disposed = false;
@@ -59,8 +62,9 @@ export class TransportSession {
     this.publish({
       playing: false,
       starting: false,
+      nextPosition: null,
       meter: emptyMeter,
-      ...(rewind ? { position: this.origin } : {}),
+      ...(this.nextPlayback ? { position: this.nextPlayback.range[0] } : rewind ? { position: this.origin } : {}),
     });
     try {
       if (!this.stopping) {
@@ -77,14 +81,26 @@ export class TransportSession {
       if (version === this.generation) this.publish({ error: errorText(e) });
     }
   }
-  seek(position: number, options: { keepPlaying?: boolean; channels?: number[] } = {}) {
-    const resume = options.keepPlaying && (this.state.playing || this.state.starting);
-    const channels = options.channels ?? this.channels;
-    void this.stop(false);
-    this.origin = Math.max(0, Math.min(this.duration, position));
-    this.publish({ position: this.origin });
-    if (resume && this.origin < this.duration)
-      void this.play([this.origin, this.origin], channels);
+  /** A selection edits the next audition, never the running stream's bounds. */
+  select(range: Range, channels?: number[]) {
+    if (this.disposed || !range.every(Number.isFinite)) return;
+    const bounded = range.map(v => Math.max(0, Math.min(this.duration, v))).sort((a, b) => a - b) as Range;
+    const active = this.state.playing || this.state.starting;
+    this.nextPlayback = { range: bounded, channels: channels ? [...channels] : undefined };
+    if (active && !this.pauseOnSelectionChange) {
+      this.publish({ nextPosition: bounded[0] });
+      return;
+    }
+    if (active) void this.stop(false);
+    this.origin = bounded[0];
+    this.publish({ position: bounded[0], nextPosition: null });
+  }
+  seek(position: number) {
+    this.select([position, position], this.channels);
+  }
+  beginSelection() {
+    if (this.pauseOnSelectionChange && (this.state.playing || this.state.starting))
+      void this.stop(false);
   }
   async toggle(selection: Range, channels?: number[]) {
     if (this.state.playing || this.state.starting) return this.stop();
@@ -101,15 +117,22 @@ export class TransportSession {
     const version = this.generation;
     await stopping;
     if (this.disposed || version !== this.generation) return;
-    this.publish({ position: range[0] });
+    this.nextPlayback = undefined;
+    this.publish({ position: range[0], nextPosition: null });
     await this.play(range, channels);
   }
   async play(selection: Range, channels?: number[]) {
     if (this.disposed || this.state.playing || this.state.starting) return;
+    const pending = this.nextPlayback;
+    if (pending) {
+      selection = pending.range;
+      channels = pending.channels;
+    }
+    this.nextPlayback = undefined;
     this.channels = channels ? [...channels] : undefined;
     const ranged = selection[1] > selection[0];
     const position = this.state.position;
-    const start = ranged
+    const start = pending ? (!ranged && selection[0] >= this.duration ? 0 : selection[0]) : ranged
       ? position >= selection[0] && position < selection[1]
         ? position
         : selection[0]
@@ -119,7 +142,7 @@ export class TransportSession {
     const end = ranged ? selection[1] : this.duration;
     this.origin = start;
     const version = this.invalidate();
-    this.publish({ starting: true, error: "", meter: emptyMeter });
+    this.publish({ starting: true, position: start, nextPosition: null, error: "", meter: emptyMeter });
     try {
       this.stopping = undefined;
       await this.command(async () => {
@@ -162,7 +185,7 @@ export class TransportSession {
               if (version !== this.generation || this.disposed) return;
             } else {
               // A short clip may finish before the first poll. Keep its final meter frame visible.
-              this.publish({ playing: false, position: this.origin });
+              this.publish({ playing: false, position: this.nextPlayback?.range[0] ?? this.origin, nextPosition: null });
               await this.command(() => this.client.stop());
               if (version === this.generation && !this.disposed)
                 this.timer = setTimeout(() => {
@@ -182,13 +205,15 @@ export class TransportSession {
       };
       this.timer = setTimeout(poll, 60);
     } catch (e) {
-      if (version === this.generation)
+      if (version === this.generation) {
+        this.nextPlayback ??= pending;
         this.publish({
           error: errorText(e),
           starting: false,
           playing: false,
           meter: emptyMeter,
         });
+      }
     }
   }
   dispose() {
@@ -198,6 +223,7 @@ export class TransportSession {
       ...this.state,
       playing: false,
       starting: false,
+      nextPosition: null,
       meter: emptyMeter,
     };
     this.listeners.clear();
