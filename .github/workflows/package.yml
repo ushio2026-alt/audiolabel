@@ -1,0 +1,100 @@
+name: Package AudioLabel
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platform to package
+        type: choice
+        default: all
+        options: [all, windows, macos, linux]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: package-${{ github.ref }}-${{ inputs.platform || 'all' }}
+  cancel-in-progress: false
+
+jobs:
+  common:
+    name: Shared static checks and full frontend tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      version: ${{ steps.source.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Verify version and main ancestry
+        id: source
+        run: node packaging/verify-ref.mjs
+      - run: npm ci
+      - run: npm run check:common
+      - name: Prepare draft release with versioned feature notes
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node packaging/release.mjs prepare
+
+  windows:
+    needs: common
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'windows'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/package-windows.yml
+    with:
+      source-sha: ${{ needs.common.outputs.sha }}
+      version: ${{ needs.common.outputs.version }}
+
+  macos:
+    needs: common
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'macos'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/package-macos.yml
+    with:
+      source-sha: ${{ needs.common.outputs.sha }}
+      version: ${{ needs.common.outputs.version }}
+
+  linux:
+    needs: common
+    if: github.event_name == 'push' || inputs.platform == 'all' || inputs.platform == 'linux'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/package-linux.yml
+    with:
+      source-sha: ${{ needs.common.outputs.sha }}
+      version: ${{ needs.common.outputs.version }}
+
+  publish:
+    name: Verify all platform assets and publish release
+    needs: [common, windows, macos, linux]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.common.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Publish complete release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node packaging/release.mjs publish

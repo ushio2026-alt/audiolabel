@@ -26,6 +26,7 @@ docs/design/*
 !docs/design/background-tasks.md
 !docs/design/annotation-statistics.md
 !docs/design/configurable-annotation-templates.md
+!docs/design/annotation-form-layout-revision.md
 !docs/design/storage.md
 discarded/
 reference/

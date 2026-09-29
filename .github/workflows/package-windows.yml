@@ -1,0 +1,61 @@
+name: Package windows
+
+on:
+  workflow_call:
+    inputs:
+      source-sha:
+        description: Immutable commit that passed all shared checks
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    name: windows
+    runs-on: windows-2022
+    timeout-minutes: 60
+    env:
+      AUDIOLABEL_COMMON_CHECKS_SHA: ${{ inputs.source-sha }}
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.source-sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: packaging-x86_64-pc-windows-msvc
+      - name: Native checks, full Rust tests, release compilation and packaging
+        id: bundle
+        run: node packaging/windows.mjs --target x86_64-pc-windows-msvc
+      - name: Upload installers and checksums to draft release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_PATHS: ${{ steps.bundle.outputs.paths }}
+          ARTIFACT_MANIFEST: ${{ steps.bundle.outputs.manifest }}
+        run: node packaging/release.mjs upload
+      - name: Retain manual build downloads
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: AudioLabel-${{ inputs.version }}-x86_64-pc-windows-msvc
+          path: ${{ steps.bundle.outputs.paths }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
