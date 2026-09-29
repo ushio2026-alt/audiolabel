@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-statistics-status"
+description = "Enables the statistics_status command without any pre-configured scope."
+commands.allow = ["statistics_status"]
+
+[[permission]]
+identifier = "deny-statistics-status"
+description = "Denies the statistics_status command without any pre-configured scope."
+commands.deny = ["statistics_status"]

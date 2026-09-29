@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-statistics-active"
+description = "Enables the set_statistics_active command without any pre-configured scope."
+commands.allow = ["set_statistics_active"]
+
+[[permission]]
+identifier = "deny-set-statistics-active"
+description = "Denies the set_statistics_active command without any pre-configured scope."
+commands.deny = ["set_statistics_active"]

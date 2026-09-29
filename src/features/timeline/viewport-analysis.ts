@@ -4,7 +4,7 @@ import type {
   DesktopClient,
 } from "../../lib/contracts";
 import { LatestRequest, type Range } from "./model";
-type Request = { view: Range; spectral: boolean; fftSize: number };
+type Request = { view: Range; spectral: boolean; fftSize: number; zeroPadding?: number; pixels?: number };
 type Work = () => Promise<Analysis>;
 // One running analysis across file remounts; pending work is replaced, never accumulated.
 const queue = new LatestRequest<Work, Analysis>((run) => run());
@@ -24,21 +24,24 @@ export function overviewAnalysis(audio: AudioSnapshot): Analysis {
 }
 /** Owns debounce, exact-range reuse, stale replies and a bounded numeric-payload cache. */
 export class ViewportAnalysis {
+  private running = false;
+  private requested = false;
   private timer?: ReturnType<typeof setTimeout>;
   private cache = new Map<string, Analysis>();
   constructor(
-    private client: Pick<DesktopClient, "analyze">,
+    private client: Pick<DesktopClient, "analyze" | "cancelAnalysis">,
     private fileId: string,
     private audio: AudioSnapshot,
   ) {}
   request(request: Request, receive: (value: Analysis | Error) => void) {
     this.cancel();
-    const { view, spectral, fftSize } = request;
+    const { view, spectral, fftSize, zeroPadding = 1 } = request;
+    const pixels = spectral ? Math.max(128, Math.min(1024, Math.ceil((request.pixels ?? 1024) / 128) * 128)) : 1024;
     if (!spectral && view[0] === 0 && view[1] === this.audio.duration) {
       receive(overviewAnalysis(this.audio));
       return;
     }
-    const key = `${view[0]}/${view[1]}/${spectral}/${fftSize}`;
+    const key = `${view[0]}/${view[1]}/${spectral}/${fftSize}/${zeroPadding}/${pixels}`;
     const cached = this.cache.get(key);
     if (cached) {
       this.cache.delete(key);
@@ -46,11 +49,12 @@ export class ViewportAnalysis {
       receive(cached);
       return;
     }
-    this.timer = setTimeout(
-      () =>
-        queue.request(
-          () =>
-            this.client.analyze(this.fileId, ...view, 1024, spectral, fftSize),
+    const run = () => queue.request(
+          () => {
+            this.running = true;
+            return this.client.analyze(this.fileId, ...view, pixels, spectral, fftSize, zeroPadding)
+              .finally(() => { this.running = false; });
+          },
           (value) => {
             if (!(value instanceof Error)) {
               this.cache.set(key, value);
@@ -64,13 +68,22 @@ export class ViewportAnalysis {
             }
             receive(value);
           },
-        ),
-      160,
-    );
+        );
+    // Opening a file has no gesture to coalesce. Only later viewport movement waits.
+    if (!this.requested) {
+      this.requested = true;
+      run();
+    } else {
+      this.timer = setTimeout(run, 160);
+    }
   }
   cancel() {
     clearTimeout(this.timer);
     queue.cancel();
+    if (this.running) {
+      this.running = false;
+      void this.client.cancelAnalysis?.().catch(() => {});
+    }
   }
   dispose() {
     this.cancel();
@@ -81,7 +94,7 @@ export class ViewportAnalysis {
 function analysisBytes(value: Analysis): number {
   return (
     value.peaks.length * 16 +
-    (value.spectrum?.magnitudes.length ?? 0) * 8 +
+    (value.spectrum?.magnitudes instanceof Uint8Array ? value.spectrum.magnitudes.byteLength : (value.spectrum?.magnitudes.length ?? 0) * 8) +
     (value.channelAnalyses ?? []).reduce((n, v) => n + analysisBytes(v), 0)
   );
 }

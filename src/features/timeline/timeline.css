@@ -1,6 +1,6 @@
 .timeline {
   --gutter: 56px;
-  --axis: 42px;
+  --axis: max(42px, calc(var(--font-size-axis) * 6.5));
   min-height: 140px;
   flex: 1;
   display: flex;
@@ -106,6 +106,20 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 2px;
+}
+.ruler-settings .button {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 3px;
+}
+.popover-content.playback-speed-settings {
+  width: 190px;
+}
+.playback-speed-settings .select-trigger {
+  width: 100%;
 }
 .time-ruler {
   grid-column: 2;
@@ -114,7 +128,6 @@
   touch-action: none;
   cursor: crosshair;
   color: var(--muted);
-  font-size: 0.833333rem;
 }
 .time-ruler > span {
   position: absolute;
@@ -133,10 +146,7 @@
   bottom: 12px;
   left: 0;
   white-space: nowrap;
-  font-size: 0.833333rem;
-  font-weight: 400;
   transform: translateX(-50%);
-  font-variant-numeric: tabular-nums;
 }
 .ruler-playhead {
   position: absolute;
@@ -155,6 +165,7 @@
   min-height: 45px;
 }
 .plot {
+  grid-column: 2 / 4;
   position: relative;
   min-width: 0;
   min-height: 0;
@@ -182,7 +193,6 @@
   flex-direction: column;
   gap: 10px;
   text-align: center;
-  font-size: 0.916667rem;
   color: var(--muted);
   padding: 20px;
 }
@@ -191,7 +201,7 @@
   top: 0;
   bottom: 0;
   background: var(--selection);
-  border-inline: 1px solid var(--accent);
+  border-inline: 1px solid var(--selection-boundary, var(--accent));
   pointer-events: none;
 }
 .playhead {
@@ -204,7 +214,6 @@
   z-index: 5;
 }
 .amplitude-axis {
-  font-size: 0.833333rem;
   color: var(--muted);
   padding-left: 7px;
   overflow: hidden;
@@ -216,13 +225,6 @@
   position: absolute;
   left: 0;
   transform: translateY(-50%);
-  font-variant-numeric: tabular-nums;
-}
-.axis-part > span[style*="top: 0%"] {
-  transform: none;
-}
-.axis-part > span[style*="top: 100%"] {
-  transform: translateY(-100%);
 }
 .level-gutter {
   position: relative;
@@ -230,7 +232,6 @@
   display: flex;
   flex-direction: column;
   color: var(--muted);
-  font-size: 0.833333rem;
 }
 .level-gutter > span {
   position: absolute;
@@ -241,21 +242,18 @@
 .level-scale {
   position: relative;
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  padding: 0 0 12px;
+  min-height: 0;
+  margin-bottom: 12px;
 }
 .level-scale > span {
-  height: 0;
-  line-height: 0;
-  font-size: 0.833333rem;
+  position: absolute;
+  transform: translateY(-50%);
 }
-.level-scale > span:first-child {
-  transform: translateY(5px);
+.level-scale > span[data-endpoint="top"] {
+  transform: none;
 }
-.level-scale > span:last-of-type {
-  transform: translateY(-4px);
+.level-scale > span[data-endpoint="bottom"] {
+  transform: translateY(-100%);
 }
 .stereo-meters {
   position: absolute;
@@ -266,14 +264,16 @@
   gap: 3px;
 }
 .channel-meter {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 9px;
 }
 .channel-meter small {
+  position: absolute;
+  top: 100%;
+  width: 100%;
   height: 12px;
-  line-height: 12px;
-  font-size: 0.833333rem;
   text-align: center;
 }
 .meter-track {
@@ -281,18 +281,15 @@
   flex: 1;
   overflow: hidden;
   background: var(--input-surface);
-  border: 1px solid var(--border);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
-.meter-track:after {
-  content: "";
+.meter-guide {
   position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(
-    0deg,
-    transparent 0 3px,
-    var(--canvas) 3px 4px
-  );
+  inset-inline: 0;
+  border-top: 1px dashed var(--muted);
+  opacity: 0.65;
   pointer-events: none;
+  z-index: 1;
 }
 .meter-track i {
   position: absolute;
@@ -312,49 +309,154 @@
   background: var(--text);
   z-index: 1;
 }
-.range-marker {
+.marker-overlay {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  border-inline: 1px dashed var(--marker);
+  inset: 0;
   pointer-events: none;
 }
-.marker-chip {
+.range-marker {
   position: absolute;
-  left: 0;
-  max-width: 100%;
-  height: 22px;
-  display: flex;
-  align-items: center;
-  background: var(--raised);
-  border: 1px solid var(--marker);
-  border-radius: 3px;
-  pointer-events: auto;
-  overflow: hidden;
-}
-.marker-chip .marker-label {
-  min-width: 0;
-  min-height: 20px;
-  height: 20px;
-  font-size: 0.833333rem;
-  padding: 0 5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: block;
-  color: var(--text);
-}
-.marker-chip .marker-remove {
-  height: 20px;
-  min-height: 20px;
-  width: 18px;
-  padding: 2px;
+  top: 42px;
+  bottom: 0;
+  border-inline: 1px dashed var(--marker);
+  opacity: 0.55;
+  pointer-events: none;
 }
 .range-marker.selected {
   border-style: solid;
+  opacity: 1;
 }
-.range-marker.selected .marker-chip {
-  background: var(--accent-soft);
-  box-shadow: 0 0 0 1px var(--marker);
+.marker-connectors {
+  position: absolute;
+  inset: 0 0 auto;
+  pointer-events: none;
+}
+.marker-connectors path {
+  fill: none;
+  stroke: var(--marker);
+  opacity: 0.65;
+}
+.marker-chip {
+  position: absolute;
+  top: 6px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  background: var(--marker-background);
+  color: var(--marker);
+  border: 0;
+  border-radius: 5px;
+  pointer-events: auto;
+  z-index: 6;
+}
+.marker-chip .marker-label {
+  flex: 1;
+  min-width: 0;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 6px 0 8px;
+  gap: 6px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+}
+.marker-chip .marker-label span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.marker-semantic-icon {
+  flex-shrink: 0;
+  color: var(--marker);
+  opacity: 0.75;
+}
+.marker-semantic-icon[data-selected="true"] {
+  opacity: 1;
+}
+.marker-chip .marker-remove {
+  flex-shrink: 0;
+  height: 24px;
+  min-height: 24px;
+  width: 24px;
+  padding: 0;
+  margin-right: 2px;
+  color: inherit;
+}
+.marker-chip .button:hover {
+  background: color-mix(in srgb, var(--marker) 10%, transparent);
+}
+.marker-overflow-trigger {
+  position: absolute;
+  right: 4px;
+  top: 6px;
+  pointer-events: auto;
+  z-index: 6;
+}
+.marker-overflow-trigger > .button {
+  min-width: 46px;
+  height: 28px;
+  background: var(--raised);
+}
+.popover-content.marker-overflow-popover {
+  width: 320px;
+  padding: 8px;
+  max-height: min(338px, 75vh, var(--radix-popover-content-available-height));
+}
+.marker-overflow-list {
+  width: 100%;
+}
+.marker-overflow-heading {
+  padding: 4px 8px 8px;
+  color: var(--muted);
+}
+.marker-overflow-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px;
+  align-items: center;
+  gap: 4px;
+  padding-right: 4px;
+}
+.marker-overflow-item.button {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 0 6px;
+  min-width: 0;
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  justify-content: flex-start;
+  align-items: center;
+  text-align: left;
+  padding: 6px 8px;
+}
+.marker-overflow-item .marker-semantic-icon {
+  align-self: start;
+  margin-top: calc((1lh - 14px) / 2);
+}
+.marker-overflow-item > span {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.marker-overflow-item small {
+  grid-column: 2;
+  display: block;
+  color: var(--muted);
+}
+.marker-overflow-row .marker-overflow-remove {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  color: var(--muted);
+}
+.marker-overflow-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
 }
 .timeline-pan {
   height: 10px;
@@ -387,9 +489,7 @@
   flex-shrink: 0;
 }
 .time-code {
-  font-size: 1.5rem;
   color: var(--playhead);
-  font-variant-numeric: tabular-nums;
   padding-right: 12px;
   margin-right: auto;
   flex-shrink: 0;
@@ -407,7 +507,6 @@
   height: 26px;
 }
 .analysis-caption {
-  font-size: 0.833333rem;
   color: var(--muted);
   text-align: center;
   padding: 2px;
@@ -424,7 +523,6 @@
   border-top: 1px solid var(--border);
   flex-shrink: 0;
   white-space: nowrap;
-  font-size: 0.833333rem;
   color: var(--muted);
 }
 .selection-panel label {
@@ -437,8 +535,6 @@
   height: 24px;
   min-height: 24px;
   padding: 2px 5px;
-  font-variant-numeric: tabular-nums;
-  font-size: 0.916667rem;
   color: var(--playhead);
 }
 .selection-length {
@@ -447,12 +543,10 @@
   gap: 4px;
 }
 .selection-length output {
-  font-variant-numeric: tabular-nums;
   color: var(--text);
 }
 .view-readout {
   margin-left: auto;
-  font-variant-numeric: tabular-nums;
 }
 .monitoring-controls {
   position: relative;
@@ -462,12 +556,10 @@
   flex-shrink: 0;
 }
 .monitoring-controls output {
-  font-size: 1rem;
   width: 30px;
   flex: 0 0 30px;
   text-align: center;
   color: var(--muted);
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .monitoring-controls > .button {
@@ -501,13 +593,12 @@
   height: 100%;
   opacity: 0;
 }
-.knob:focus-within {
+:root[data-focus-origin="keyboard"] .knob:focus-within {
   outline: 2px solid var(--accent);
   border-radius: 50%;
 }
 .monitor-error {
   color: var(--error);
-  font-size: 0.833333rem;
   max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -536,13 +627,12 @@
   flex-shrink: 0;
 }
 .monitor-pending {
-  position: absolute;
-  right: 0;
-  top: -4px;
-  width: 14px;
-  height: 14px;
-  flex: 0 0 14px;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
   display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .monitoring-controls > .button:not(.button-icon) {
   width: 60px;
@@ -559,10 +649,12 @@
   padding: 3px 6px;
   border-radius: 4px;
   pointer-events: none;
-  font-size: 0.916667rem;
 }
 .analysis-retry {
   pointer-events: auto;
+}
+.plot[data-markers="true"] .analysis-updating {
+  top: 42px;
 }
 
 .transport-play {
@@ -578,17 +670,17 @@
   fill: currentColor;
 }
 
-.plot-row.multichannel {
+.plot-row {
   overflow-y: auto;
+  overflow-anchor: none;
+  align-items: start;
 }
-.plot-row.multichannel .plot,
-.plot-row.multichannel .amplitude-axis {
-  min-height: var(--tracks-height);
+.plot-row .plot {
+  min-height: 0;
 }
 .channel-lane {
   position: relative;
   min-height: 0;
-  box-shadow: inset 0 -1px var(--border);
 }
 .channel-label {
   position: absolute;
@@ -597,8 +689,9 @@
   padding: 1px 4px;
   border-radius: 3px;
   background: var(--panel);
-  color: var(--muted);
-  font-size: 0.833333rem;
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 3px #0002;
   pointer-events: none;
 }
 
@@ -613,21 +706,20 @@
   min-height: 20px;
   height: 20px;
   padding: 0;
-  font-size: 0.833333rem;
 }
 .channel-label .button[aria-pressed="true"] {
   color: var(--accent);
   background: var(--selected);
 }
 
-.plot-row.multichannel .level-gutter {
+.plot-row .level-gutter {
   position: sticky;
   top: 0;
   padding-top: 18px;
   background: var(--panel);
   z-index: 6;
 }
-.plot-row.multichannel .level-gutter > span {
+.plot-row .level-gutter > span {
   top: 0;
 }
 .channel-actions {
@@ -635,7 +727,6 @@
   align-items: center;
   gap: 8px;
   min-height: 24px;
-  font-size: 0.833333rem;
   color: var(--muted);
   white-space: nowrap;
   overflow-x: auto;
@@ -643,9 +734,197 @@
 .channel-actions .button {
   min-height: 22px;
   height: 22px;
-  font-size: 0.916667rem;
 }
 .channel-label .button:first-child {
   width: auto;
   padding-inline: 3px;
 }
+
+/* Grids and axis ticks share the full surface; endpoint text is inset only for legibility. */
+.audio-tracks {
+  width: 100%;
+  position: relative;
+}
+.audio-tracks::before {
+  content: "";
+  position: absolute;
+  inset: 0 var(--axis) auto 0;
+  height: 1px;
+  background: var(--border);
+  z-index: 2;
+}
+.audio-channel-views {
+  width: 100%;
+  height: 100%;
+}
+.audio-pane {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--axis);
+  height: 100%;
+  min-height: 0;
+}
+.audio-pane-surface {
+  position: relative;
+  min-width: 0;
+}
+.spectrum-placeholder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  pointer-events: none;
+}
+.audio-canvas[data-ready="true"] + .spectrum-placeholder {
+  display: none;
+}
+.audio-pane .amplitude-axis {
+  border-left: 1px solid var(--separator);
+  overflow: visible;
+  background: var(--panel);
+}
+.audio-pane .axis-part {
+  height: 100%;
+}
+.audio-pane .axis-part > span {
+  white-space: nowrap;
+}
+.audio-pane .axis-part > span[data-fraction="0"] {
+  transform: none;
+}
+.audio-pane .axis-part > span[data-fraction="1"] {
+  transform: translateY(-100%);
+}
+.audio-pane
+  .axis-part
+  > span:not([data-fraction="0"]):not([data-fraction="1"])::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  top: 50%;
+  width: 5px;
+  height: 1px;
+  background: var(--muted);
+}
+.plot-overlays,
+.track-selection-layer {
+  position: absolute;
+  inset: 0 var(--axis) 0 0;
+  pointer-events: none;
+}
+.track-selection-layer {
+  z-index: 1;
+}
+.plot-overlays {
+  z-index: 4;
+}
+.channel-label {
+  z-index: 2;
+}
+/* One-pixel visual line; the transparent hit area does not consume track height. */
+.audio-divider-anchor {
+  position: absolute;
+  left: 0;
+  right: var(--axis);
+  height: 0;
+  z-index: 5;
+}
+.audio-divider {
+  position: absolute;
+  inset: -4px 0 auto;
+  height: 9px;
+  cursor: row-resize;
+  touch-action: none;
+  user-select: none;
+}
+.audio-divider::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  inset-inline: 0;
+  height: 1px;
+  background: var(--separator);
+}
+.audio-channel-divider::before {
+  background: var(--border);
+}
+.audio-divider::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: calc(50% - 12px);
+  width: 24px;
+  height: 1px;
+  background: var(--muted);
+}
+.audio-divider:hover::before,
+.audio-divider[data-dragging]::before,
+:root[data-focus-origin="keyboard"] .audio-divider:focus::before {
+  background: var(--accent);
+}
+:root[data-focus-origin="keyboard"] .audio-divider:focus {
+  outline: none;
+}
+@media (pointer: coarse) {
+  .audio-divider {
+    height: 21px;
+    top: -10px;
+  }
+  .audio-divider::before,
+  .audio-divider::after {
+    top: 10px;
+  }
+}
+
+/* Temporary reference marks are overlays: they never invalidate audio analysis. */
+.reference-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px dashed var(--reference-line);
+  color: var(--reference-line);
+  pointer-events: none;
+  z-index: 6;
+}
+.reference-line > span {
+  position: absolute;
+  top: 26px;
+  padding: 1px 3px;
+  background: var(--panel);
+  font-size: var(--font-size-caption);
+}
+.reference-measurements { position: absolute; inset: 0; pointer-events: none; z-index: 7; }
+.reference-gap {
+  position: absolute;
+  width: max-content;
+  max-width: 100%;
+  padding: 2px 5px;
+  border: 1px solid var(--reference-line);
+  border-radius: 3px;
+  color: var(--text);
+  background: var(--panel);
+  font-size: var(--font-size-caption);
+  font-variant-numeric: tabular-nums;
+}
+.reference-gap-start { bottom: 28px; }
+.reference-gap-end { bottom: 3px; }
+.reference-placement-hint {
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 8px);
+  width: max-content;
+  padding: 3px 6px;
+  background: var(--panel);
+  color: var(--reference-line);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: var(--font-size-caption);
+  z-index: 8;
+}
+.plot[data-tool="divider"] { cursor: crosshair; }
+.boundary-audition { width: 240px; }
+.boundary-audition p { color: var(--muted); margin: 0 0 12px; }
+.boundary-audition label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }

@@ -14,6 +14,7 @@ export class TransportSession {
     meter: emptyMeter,
   };
   private origin = 0;
+  private channels?: number[];
   private generation = 0;
   private disposed = false;
   private timer?: ReturnType<typeof setTimeout>;
@@ -76,17 +77,36 @@ export class TransportSession {
       if (version === this.generation) this.publish({ error: errorText(e) });
     }
   }
-  seek(position: number) {
+  seek(position: number, options: { keepPlaying?: boolean; channels?: number[] } = {}) {
+    const resume = options.keepPlaying && (this.state.playing || this.state.starting);
+    const channels = options.channels ?? this.channels;
     void this.stop(false);
     this.origin = Math.max(0, Math.min(this.duration, position));
     this.publish({ position: this.origin });
+    if (resume && this.origin < this.duration)
+      void this.play([this.origin, this.origin], channels);
   }
   async toggle(selection: Range, channels?: number[]) {
     if (this.state.playing || this.state.starting) return this.stop();
     return this.play(selection, channels);
   }
+  /** Audition a boundary without changing the annotation selection or starting a second player. */
+  async audition(selection: Range, edge: "start" | "end", padding: number, channels?: number[]) {
+    if (this.disposed || !selection.every(Number.isFinite) || selection[1] <= selection[0] ||
+      !Number.isFinite(padding) || padding <= 0) return;
+    const boundary = selection[edge === "start" ? 0 : 1];
+    const range: Range = [Math.max(0, boundary - padding), Math.min(this.duration, boundary + padding)];
+    if (range[1] <= range[0]) return;
+    const stopping = this.stop(false);
+    const version = this.generation;
+    await stopping;
+    if (this.disposed || version !== this.generation) return;
+    this.publish({ position: range[0] });
+    await this.play(range, channels);
+  }
   async play(selection: Range, channels?: number[]) {
     if (this.disposed || this.state.playing || this.state.starting) return;
+    this.channels = channels ? [...channels] : undefined;
     const ranged = selection[1] > selection[0];
     const position = this.state.position;
     const start = ranged

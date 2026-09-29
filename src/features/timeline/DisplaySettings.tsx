@@ -10,7 +10,10 @@ import {
   Checkbox,
   Tabs,
 } from "../../components/ui/controls";
-import type { DisplaySettings as Settings } from "./display-model";
+import {
+  canvasColorTokens,
+  type DisplaySettings as Settings,
+} from "./display-model";
 export function DisplaySettings({
   value,
   onChange,
@@ -81,6 +84,7 @@ export function DisplaySettings({
                   </label>
                   <CanvasSettings
                     label={t("波形")}
+                    kind="wave"
                     background={value.waveBackground}
                     grid={value.waveGrid}
                     gridColor={value.waveGridColor}
@@ -112,6 +116,7 @@ export function DisplaySettings({
                         })
                       }
                       options={[
+                        { value: "mel", label: t("Mel 频率（默认）") },
                         { value: "linear", label: t("线性频率") },
                         { value: "log", label: t("对数频率") },
                       ]}
@@ -137,6 +142,10 @@ export function DisplaySettings({
                       ]}
                     />
                   </label>
+                  <DisplayNumber label={t("显示增益 / dB")} value={value.spectrumGain} min={-20} max={40} onChange={(spectrumGain) => onChange({ ...value, spectrumGain })} />
+                  <DisplayNumber label={t("高频增益 / dB/dec")} value={value.frequencyGain} min={0} max={60} onChange={(frequencyGain) => onChange({ ...value, frequencyGain })} />
+                  <DisplayNumber label={t("最低频率 / Hz")} value={value.minFrequency} min={0} max={value.maxFrequency - 1} onChange={(minFrequency) => onChange({ ...value, minFrequency })} />
+                  <DisplayNumber label={t("最高频率 / Hz")} value={value.maxFrequency} min={value.minFrequency + 1} max={192000} onChange={(maxFrequency) => onChange({ ...value, maxFrequency })} />
                   <label className="setting-label">
                     {t("动态范围")}
                     <Select
@@ -156,6 +165,7 @@ export function DisplaySettings({
                   </label>
                   <CanvasSettings
                     label={t("频谱")}
+                    kind="spectrum"
                     background={value.spectrumBackground}
                     grid={value.spectrumGrid}
                     gridColor={value.spectrumGridColor}
@@ -170,7 +180,7 @@ export function DisplaySettings({
                     }
                   />
                   <p className="muted">
-                    {t("频谱背景用于无信号区域；信号强度由色图表示。")}
+                    {t("显示增益只改变颜色亮度，不改变播放音量。频率上限不超过源采样率的一半。") }
                   </p>
                 </div>
               ),
@@ -197,6 +207,11 @@ export function DisplaySettings({
                       }))}
                     />
                   </label>
+                  <label className="setting-label">
+                    {t("补零倍数")}
+                    <Select label={t("补零倍数")} value={String(value.zeroPadding)} onChange={(v) => onChange({ ...value, zeroPadding: Number(v) as 1 | 2 })} options={[{ value: "1", label: t("1×（较快）") }, { value: "2", label: t("2×（默认）") }]} />
+                  </label>
+                  <p className="muted">{t("补零改善频率方向的显示插值，不增加真实分辨率；2× 会增加分析耗时。")}</p>
                   <p className="muted">
                     {t(
                       "Hann 窗 · 绝对 dBFS。较长窗口分辨相近频率，较短窗口保留瞬态细节。",
@@ -221,6 +236,7 @@ export function DisplaySettings({
 
 function CanvasSettings({
   label,
+  kind,
   background,
   grid,
   gridColor,
@@ -229,6 +245,7 @@ function CanvasSettings({
   onGridColor,
 }: {
   label: string;
+  kind: "wave" | "spectrum";
   background: string | null;
   grid: boolean;
   gridColor: string | null;
@@ -242,7 +259,7 @@ function CanvasSettings({
         label={t("{0}背景颜色", [label])}
         shortLabel={t("画布背景")}
         value={background}
-        token="--canvas"
+        token={canvasColorTokens[`${kind}Background`]}
         onChange={onBackground}
       />
       <Checkbox
@@ -254,7 +271,7 @@ function CanvasSettings({
         label={t("{0}网格颜色", [label])}
         shortLabel={t("网格颜色")}
         value={gridColor}
-        token="--grid"
+        token={canvasColorTokens[`${kind}GridColor`]}
         onChange={onGridColor}
       />
     </>
@@ -291,7 +308,7 @@ export function ColorSetting({
           className="color-hex"
           aria-label={label}
           value={draft}
-          placeholder={t("跟随主题")}
+          placeholder={t("默认颜色")}
           maxLength={7}
           aria-invalid={draft !== "" && !/^#[0-9a-f]{6}$/i.test(draft)}
           onChange={(e) => {
@@ -314,4 +331,10 @@ export function ColorSetting({
       </div>
     </div>
   );
+}
+
+function DisplayNumber({ label, value, min, max, onChange }: { label: string; value: number; min: number; max: number; onChange: (value: number) => void }) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  return <label className="setting-label">{label}<Input aria-label={label} type="number" min={min} max={max} step={1} value={draft} onChange={(e) => { setDraft(e.target.value); const next = Number(e.target.value); if (e.target.value !== "" && Number.isInteger(next) && next >= min && next <= max) onChange(next); }} onBlur={() => setDraft(String(value))} /></label>;
 }

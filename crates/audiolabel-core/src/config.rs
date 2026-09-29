@@ -24,10 +24,14 @@ pub struct Field {
     pub required: bool,
     #[serde(default)]
     pub multiline: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_items: Option<usize>,
     pub default: String,
     #[serde(default)]
     pub options: Vec<Choice>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub suggestions: Option<Vec<String>>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -38,12 +42,103 @@ pub struct Choice {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Template {
+    #[serde(default = "initial_revision")]
+    pub revision: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui: Option<TemplateUi>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presentation: Option<Presentation>,
     pub schema_version: u32,
     pub id: String,
     pub name: String,
     pub minimum_duration_ms: f64,
     pub time_precision: usize,
     pub fields: Vec<Field>,
+}
+
+fn initial_revision() -> u32 {
+    1
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TemplateUi {
+    pub groups: Vec<TemplateGroup>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateGroup {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_heading: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<TemplateGroupLayout>,
+    pub items: Vec<TemplateItem>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateGroupLayout {
+    #[serde(default = "single_layout")]
+    pub mode: String,
+    #[serde(default = "default_columns")]
+    pub max_columns: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_placement: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_align: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control_align: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub align: Option<String>,
+}
+fn single_layout() -> String {
+    "single".into()
+}
+fn default_columns() -> u8 {
+    2
+}
+fn left_alignment() -> String {
+    "left".into()
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateItem {
+    pub field: String,
+    pub widget: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_placement: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show_label: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_align: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Presentation {
+    pub primary_field: String,
+}
+pub fn widgets(kind: &str) -> &[&str] {
+    match kind {
+        "text" => &["input", "textarea", "combobox"],
+        "select" => &["select", "radio", "combobox"],
+        "multiselect" => &["checkboxGroup", "multiSelect"],
+        "boolean" => &["checkbox", "switch"],
+        "tristate" => &["tristate", "radio"],
+        _ => &[],
+    }
+}
+
+/// Stored units stay seconds. Choose enough digits to round-trip source samples,
+/// including an end clamped down to the last representable time inside the file.
+pub fn saved_time_precision(config: &Value, sample_rate: u32) -> usize {
+    if config["annotation"]["timePrecision"].as_str() == Some("samples") {
+        ((2.0 * sample_rate.max(1) as f64).log10().ceil() as usize).max(3)
+    } else {
+        3
+    }
 }
 
 fn validate(schema_text: &str, value: &Value) -> Result<()> {
@@ -65,6 +160,16 @@ fn validate(schema_text: &str, value: &Value) -> Result<()> {
 }
 pub fn validate_config(value: &Value) -> Result<()> {
     validate(APP_SCHEMA, value)?;
+    crate::annotation_files::AnnotationFiles::from_config(value)?;
+    let display = &value["editor"]["display"];
+    if display["minFrequency"].as_u64().unwrap_or(0)
+        >= display["maxFrequency"].as_u64().unwrap_or(20000)
+    {
+        return Err(AppError::new(
+            "InvalidConfiguration",
+            "最低频率必须小于最高频率",
+        ));
+    }
     for collection in ["providers", "sources"] {
         let mut ids = HashSet::new();
         for item in value[collection].as_array().unwrap() {
@@ -110,8 +215,45 @@ pub fn validate_config(value: &Value) -> Result<()> {
         .as_object_mut()
         .unwrap()
         .extend(value["shortcuts"].as_object().unwrap().clone());
+    if serde_json::to_vec(&value["quickAnnotations"])?.len() > 1024 * 1024 {
+        return Err(AppError::new(
+            "InvalidConfiguration",
+            "快捷标注配置超过 1 MiB",
+        ));
+    }
+    let mut ids = HashSet::new();
+    let presets = value["quickAnnotations"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    for preset in &presets {
+        if !ids.insert(preset["id"].as_str().unwrap())
+            || preset["name"].as_str().unwrap().trim().is_empty()
+        {
+            return Err(AppError::new(
+                "InvalidConfiguration",
+                "快捷标注 ID 不能重复，名称不能为空",
+            ));
+        }
+        if preset["values"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .any(|key| ["start_sec", "end_sec", "duration_sec"].contains(&key.as_str()))
+        {
+            return Err(AppError::new(
+                "InvalidConfiguration",
+                "快捷标注不能预设时间列",
+            ));
+        }
+    }
     let mut bindings: Vec<String> = Vec::new();
-    for binding in defaults.as_object().unwrap().values() {
+    for binding in defaults
+        .as_object()
+        .unwrap()
+        .values()
+        .chain(presets.iter().map(|p| &p["binding"]))
+    {
         let binding = binding.as_str().unwrap();
         if binding.is_empty() {
             continue;
@@ -214,39 +356,231 @@ fn normalize_chord(binding: &str) -> Option<String> {
 }
 
 pub fn parse_template(value: &Value) -> Result<Template> {
+    if serde_json::to_vec(value)?.len() > 512 * 1024 {
+        return Err(AppError::new("InvalidTemplate", "模板超过 512 KiB"));
+    }
     validate(TEMPLATE_SCHEMA, value)?;
-    let template: Template = serde_json::from_value(value.clone())?;
+    let mut template: Template = serde_json::from_value(value.clone())?;
     let mut keys: HashSet<&str> = ["start_sec", "end_sec", "duration_sec"]
         .into_iter()
         .collect();
-    for field in &template.fields {
+    for field in &mut template.fields {
+        // Retire only the placeholder shipped in older environment templates.
+        // Do not fill historical row values or change this field's required/default flags.
+        if field.key == "acoustic_environment" && field.kind == "select" {
+            field
+                .options
+                .retain(|o| !(o.value.is_empty() && o.label == "未标注"));
+        }
         if !keys.insert(&field.key) {
             return Err(AppError::new(
-                "InvalidConfiguration",
-                "模板字段重复或使用保留时间字段",
+                "InvalidTemplate",
+                format!("字段 {} 重复或使用保留名称", field.key),
             ));
         }
-        if field.kind == "select"
-            && (field.options.is_empty() || !field.options.iter().any(|o| o.value == field.default))
-        {
+        if ["select", "multiselect"].contains(&field.kind.as_str()) && field.options.is_empty() {
             return Err(AppError::new(
-                "InvalidConfiguration",
-                "下拉字段需要选项与合法默认值",
+                "InvalidTemplate",
+                format!("{}：请添加选项", field.label),
             ));
         }
         let options: HashSet<_> = field.options.iter().map(|o| &o.value).collect();
         if options.len() != field.options.len() {
-            return Err(AppError::new("InvalidConfiguration", "模板选项值重复"));
+            return Err(AppError::new(
+                "InvalidTemplate",
+                format!("{}：选项值重复", field.label),
+            ));
         }
-        validate_field(field, &field.default)?;
+        // Empty defaults are valid drafts, even for required fields; saving a row still validates them.
+        let mut default_field = field.clone();
+        default_field.required = false;
+        default_field.min_items = None;
+        validate_field(&default_field, &field.default)?;
     }
+    let legacy_layout = template.schema_version < 3 || template.ui.is_none();
+    if let Some(ui) = &template.ui {
+        let mut used = HashSet::new();
+        let mut ids = HashSet::new();
+        for group in &ui.groups {
+            if !ids.insert(&group.id) {
+                return Err(AppError::new("InvalidTemplate", "分组 ID 重复"));
+            }
+            for item in &group.items {
+                let field = template
+                    .fields
+                    .iter()
+                    .find(|f| f.key == item.field)
+                    .ok_or_else(|| {
+                        AppError::new(
+                            "InvalidTemplate",
+                            format!("分组引用不存在的字段 {}", item.field),
+                        )
+                    })?;
+                if !used.insert(&item.field)
+                    || !widgets(&field.kind).contains(&item.widget.as_str())
+                {
+                    return Err(AppError::new(
+                        "InvalidTemplate",
+                        format!("{}：字段重复或控件不兼容", field.label),
+                    ));
+                }
+            }
+        }
+        if used.len() != template.fields.len() {
+            return Err(AppError::new(
+                "InvalidTemplate",
+                "所有字段都需要归入一个分组",
+            ));
+        }
+    } else {
+        template.ui = Some(TemplateUi {
+            groups: [
+                ("content", "标注内容"),
+                ("audio", "声音特征"),
+                ("notes", "补充说明"),
+            ]
+            .into_iter()
+            .map(|(id, label)| TemplateGroup {
+                id: id.into(),
+                label: label.into(),
+                show_heading: None,
+                layout: None,
+                items: template
+                    .fields
+                    .iter()
+                    .filter(|f| {
+                        let group = if ["boolean", "tristate"].contains(&f.kind.as_str()) {
+                            "audio"
+                        } else if f.kind == "text" && f.multiline {
+                            "notes"
+                        } else {
+                            "content"
+                        };
+                        group == id
+                    })
+                    .map(|f| TemplateItem {
+                        label_placement: None,
+                        content_align: None,
+                        span: None,
+                        show_label: None,
+                        field: f.key.clone(),
+                        widget: if f.kind == "text" && f.multiline {
+                            "combobox"
+                        } else if f.kind == "select" {
+                            "radio"
+                        } else {
+                            widgets(&f.kind)[0]
+                        }
+                        .into(),
+                        width: if id == "audio" {
+                            Some("half".into())
+                        } else {
+                            None
+                        },
+                    })
+                    .collect(),
+            })
+            .filter(|g| !g.items.is_empty())
+            .collect(),
+        });
+    }
+    if let Some(p) = &template.presentation {
+        if !p.primary_field.is_empty()
+            && !template
+                .fields
+                .iter()
+                .any(|f| f.key == p.primary_field && ["text", "select"].contains(&f.kind.as_str()))
+        {
+            return Err(AppError::new(
+                "InvalidTemplate",
+                "标签主显示字段必须是文本或单选字段",
+            ));
+        }
+    } else {
+        template.presentation = Some(Presentation {
+            primary_field: template
+                .fields
+                .iter()
+                .find(|f| ["text", "select"].contains(&f.kind.as_str()))
+                .map(|f| f.key.clone())
+                .unwrap_or_default(),
+        });
+    }
+    let legacy = legacy_layout;
+    for group in &mut template.ui.as_mut().unwrap().groups {
+        let paired = group
+            .items
+            .iter()
+            .any(|i| i.width.as_deref() == Some("half"));
+        let layout = group.layout.get_or_insert_with(|| TemplateGroupLayout {
+            mode: if paired { "grid" } else { "single" }.into(),
+            max_columns: 2,
+            label_placement: None,
+            label_align: None,
+            control_align: None,
+            align: None,
+        });
+        if layout.mode == "auto" {
+            layout.mode = "grid".into();
+        }
+        layout.align.get_or_insert_with(left_alignment);
+        let placement = layout.label_placement.take().unwrap_or_else(left_alignment);
+        let alignment = layout.control_align.take().unwrap_or_else(left_alignment);
+        layout.label_align = None;
+        for item in &mut group.items {
+            let old_width = item.width.take();
+            item.span.get_or_insert_with(|| {
+                if legacy || old_width.is_some() {
+                    if old_width.as_deref() == Some("half") {
+                        "auto"
+                    } else {
+                        "full"
+                    }
+                } else {
+                    "auto"
+                }
+                .into()
+            });
+            if item.label_placement.as_deref() == Some("hidden") {
+                item.show_label = Some(false);
+            } else {
+                item.show_label.get_or_insert(true);
+            }
+            if item.label_placement.as_deref() == Some("hidden") {
+                item.label_placement = None;
+            }
+            item.label_placement
+                .get_or_insert_with(|| placement.clone());
+            item.content_align.get_or_insert_with(|| alignment.clone());
+        }
+    }
+    template.schema_version = 4;
     Ok(template)
 }
 pub fn validate_field(field: &Field, value: &str) -> Result<()> {
     let valid = match field.kind.as_str() {
         "boolean" => ["yes", "no"].contains(&value),
         "tristate" => ["", "yes", "no"].contains(&value),
-        "select" => field.options.iter().any(|o| o.value == value),
+        "select" => {
+            value.is_empty() && !field.required || field.options.iter().any(|o| o.value == value)
+        }
+        "multiselect" => {
+            let values = if value.is_empty() {
+                Ok(vec![])
+            } else {
+                serde_json::from_str::<Vec<String>>(value)
+            };
+            values.is_ok_and(|v| {
+                v.len()
+                    >= field
+                        .min_items
+                        .unwrap_or(0)
+                        .max(usize::from(field.required))
+                    && v.iter().collect::<HashSet<_>>().len() == v.len()
+                    && v.iter()
+                        .all(|s| field.options.iter().any(|o| o.value == *s))
+            })
+        }
         "text" => true,
         _ => false,
     };
@@ -284,6 +618,9 @@ pub fn load_config(path: &Path) -> Result<Value> {
             appearance.remove(key);
         }
     }
+    if let Some(shortcuts) = value.get_mut("shortcuts").and_then(Value::as_object_mut) {
+        shortcuts.remove("export");
+    }
     validate_config(&value)?;
     Ok(value)
 }
@@ -300,6 +637,22 @@ pub fn load_or_create(path: &Path, default: &str) -> Result<Value> {
 mod tests {
     use super::*;
     #[test]
+    fn spectral_settings_validate_bounds_and_keep_legacy_configs() {
+        let mut value: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+        validate_config(&value).unwrap();
+        value["editor"] = serde_json::json!({"display": {
+            "frequencyScale": "mel", "palette": "roseus", "spectrumGain": 20,
+            "frequencyGain": 0, "minFrequency": 0, "maxFrequency": 20000, "zeroPadding": 2
+        }});
+        validate_config(&value).unwrap();
+        value["editor"]["display"]["minFrequency"] = serde_json::json!(20000);
+        assert!(validate_config(&value).is_err());
+        value["editor"]["display"]["minFrequency"] = serde_json::json!(100);
+        value["editor"]["display"]["zeroPadding"] = serde_json::json!(3);
+        assert!(validate_config(&value).is_err());
+    }
+
+    #[test]
     fn system_theme_and_independent_profiles_validate() {
         let mut value: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
         value["workspace"]["theme"] = serde_json::json!("system");
@@ -313,6 +666,51 @@ mod tests {
     }
 
     #[test]
+    fn statistics_limit_preserves_old_configs_and_rejects_invalid_budgets() {
+        let mut value: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+        assert_eq!(value["statistics"]["maxFiles"], 50_000);
+        assert_eq!(value["statistics"]["maxGroupFields"], 4);
+        for limit in [
+            serde_json::json!(0),
+            serde_json::json!(13),
+            serde_json::json!(1.5),
+        ] {
+            value["statistics"]["maxGroupFields"] = limit;
+            assert!(validate_config(&value).is_err());
+        }
+        value["statistics"]["maxGroupFields"] = serde_json::json!(12);
+        validate_config(&value).unwrap();
+        value.as_object_mut().unwrap().remove("statistics");
+        validate_config(&value).unwrap();
+        for limit in [
+            serde_json::json!(0),
+            serde_json::json!(500_001),
+            serde_json::json!(1.5),
+        ] {
+            value["statistics"] = serde_json::json!({"maxFiles": limit});
+            assert!(validate_config(&value).is_err());
+        }
+        value["statistics"] = serde_json::json!({"maxFiles": 60_000});
+        validate_config(&value).unwrap();
+    }
+    #[test]
+    fn annotation_check_limit_survives_save_reload_and_accepts_legacy_configs() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut value = load_config(&path).unwrap();
+        assert_eq!(value["annotationChecks"]["maxIssues"], 1000);
+        value["annotationChecks"]["maxIssues"] = serde_json::json!(2000);
+        validate_config(&value).unwrap();
+        atomic_json(&path, &value).unwrap();
+        assert_eq!(load_config(&path).unwrap()["annotationChecks"]["maxIssues"], 2000);
+        value.as_object_mut().unwrap().remove("annotationChecks");
+        validate_config(&value).unwrap();
+        for limit in [serde_json::json!(0), serde_json::json!(50001), serde_json::json!(1.5)] {
+            value["annotationChecks"] = serde_json::json!({"maxIssues": limit});
+            assert!(validate_config(&value).is_err());
+        }
+    }
+    #[test]
     fn retired_icon_preferences_do_not_discard_fonts_or_overwrite_the_source() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
@@ -321,7 +719,10 @@ mod tests {
         atomic_json(&path, &value).unwrap();
         let original = std::fs::read(&path).unwrap();
         let current = load_config(&path).unwrap();
-        assert_eq!(current["appearance"], serde_json::json!({"fontFamily":"Menlo","fontSize":14,"accentColor":"#338855"}));
+        assert_eq!(
+            current["appearance"],
+            serde_json::json!({"fontFamily":"Menlo","fontSize":14,"accentColor":"#338855"})
+        );
         assert_eq!(std::fs::read(&path).unwrap(), original);
         validate_config(&current).unwrap();
         assert!(validate_config(&value).is_err());
@@ -360,5 +761,204 @@ mod tests {
         parse_template(&template).unwrap();
         template["fields"][1]["key"] = "wake_word".into();
         assert!(parse_template(&template).is_err());
+    }
+    #[test]
+    fn legacy_environment_placeholder_is_retired_without_rewriting_source_or_empty_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("template.json");
+        let mut source: Value = serde_json::from_str(DEFAULT_TEMPLATE).unwrap();
+        source["schemaVersion"] = 1.into();
+        source.as_object_mut().unwrap().remove("ui");
+        let field = source["fields"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|f| f["key"] == "acoustic_environment")
+            .unwrap();
+        field["required"] = false.into();
+        field["options"]
+            .as_array_mut()
+            .unwrap()
+            .insert(0, serde_json::json!({"value":"", "label":"未标注"}));
+        atomic_json(&path, &source).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        let template = parse_template(&load_or_create(&path, DEFAULT_TEMPLATE).unwrap()).unwrap();
+        let environment = template
+            .fields
+            .iter()
+            .find(|f| f.key == "acoustic_environment")
+            .unwrap();
+        assert_eq!(
+            environment
+                .options
+                .iter()
+                .map(|o| o.value.as_str())
+                .collect::<Vec<_>>(),
+            ["quiet", "noisy", "reverberant"]
+        );
+        assert!(!environment.required);
+        assert_eq!(environment.default, "quiet");
+        validate_field(environment, "").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        // Saved v2 snapshots and copies go through the same compatibility path.
+        source["schemaVersion"] = 2.into();
+        source["id"] = "copied-template".into();
+        assert_eq!(parse_template(&source).unwrap().fields[2].options.len(), 3);
+    }
+    #[test]
+    fn form_layout_v4_round_trip_and_version_guards() {
+        let raw: Value = serde_json::from_str(DEFAULT_TEMPLATE).unwrap();
+        let original = raw.clone();
+        let normalized = parse_template(&raw).unwrap();
+        assert_eq!(normalized.schema_version, 4);
+        assert_eq!(raw, original);
+        let mut value = serde_json::to_value(&normalized).unwrap();
+        value["ui"]["groups"][0]["layout"] = serde_json::json!({
+            "mode":"grid", "maxColumns":3, "align":"center"
+        });
+        value["ui"]["groups"][0]["items"][0]["showLabel"] = false.into();
+        value["ui"]["groups"][0]["items"][0]["span"] = "auto".into();
+        let parsed = parse_template(&value).unwrap();
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), value);
+        assert_eq!(
+            serde_json::to_value(&parsed.fields).unwrap(),
+            serde_json::to_value(&normalized.fields).unwrap()
+        );
+        let mut invalid = value.clone();
+        invalid["schemaVersion"] = 2.into();
+        assert!(parse_template(&invalid).is_err());
+        invalid = value.clone();
+        invalid["ui"]["groups"][0]["layout"]["maxColumns"] = 4.into();
+        assert!(parse_template(&invalid).is_err());
+        invalid = value;
+        invalid["ui"]["groups"][0]["layout"]["labelAlign"] = "justify".into();
+        assert!(parse_template(&invalid).is_err());
+    }
+    #[test]
+    fn v3_form_layout_migrates_without_mutating_source() {
+        let mut raw: Value = serde_json::from_str(DEFAULT_TEMPLATE).unwrap();
+        raw["schemaVersion"] = 3.into();
+        raw["ui"]["groups"][0]["layout"] = serde_json::json!({"mode":"auto", "labelPlacement":"top", "controlAlign":"center", "labelAlign":"right"});
+        raw["ui"]["groups"][0]["items"][0]["labelPlacement"] = "left".into();
+        raw["ui"]["groups"][0]["items"][1]["labelPlacement"] = "hidden".into();
+        let before = raw.clone();
+        let parsed = parse_template(&raw).unwrap();
+        let mut migrated = serde_json::to_value(parsed).unwrap();
+        assert_eq!(raw, before);
+        assert_eq!(
+            migrated["ui"]["groups"][0]["layout"],
+            serde_json::json!({"mode":"grid","maxColumns":2,"align":"left"})
+        );
+        let items = migrated["ui"]["groups"][0]["items"].clone();
+        assert_eq!(items[0]["labelPlacement"], "left");
+        assert_eq!(items[1]["labelPlacement"], "top");
+        assert_eq!(items[1]["showLabel"], false);
+        assert_eq!(items[2]["contentAlign"], "center");
+        for mode in ["single", "flow", "grid"] {
+            migrated["ui"]["groups"][0]["layout"]["mode"] = mode.into();
+            let again = serde_json::to_value(parse_template(&migrated).unwrap()).unwrap();
+            assert_eq!(again["ui"]["groups"][0]["items"], items);
+            assert_eq!(again, migrated);
+        }
+        migrated["schemaVersion"] = 3.into();
+        assert!(parse_template(&migrated).is_err());
+    }
+    #[test]
+    fn legacy_template_layout_and_optional_headings_preserve_field_data() {
+        let mut value: Value = serde_json::from_str(DEFAULT_TEMPLATE).unwrap();
+        value["ui"]["groups"][0]["showHeading"] = true.into();
+        let configured = parse_template(&value).unwrap();
+        assert_eq!(
+            configured.ui.as_ref().unwrap().groups[0].show_heading,
+            Some(true)
+        );
+        let round_trip = serde_json::to_value(&configured).unwrap();
+        assert_eq!(round_trip["ui"]["groups"][0]["showHeading"], true);
+        value["ui"]["groups"][0]["showHeading"] = "yes".into();
+        assert!(parse_template(&value).is_err());
+        value.as_object_mut().unwrap().remove("ui");
+        value["schemaVersion"] = 1.into();
+        let upgraded = parse_template(&value).unwrap();
+        let groups = &upgraded.ui.as_ref().unwrap().groups;
+        assert_eq!(
+            groups.iter().map(|g| g.id.as_str()).collect::<Vec<_>>(),
+            ["content", "audio", "notes"]
+        );
+        assert_eq!(groups[0].items[1].widget, "radio");
+        assert!(groups[1]
+            .items
+            .iter()
+            .all(|i| i.span.as_deref() == Some("auto")));
+        assert_eq!(
+            serde_json::to_value(&upgraded.fields).unwrap(),
+            serde_json::to_value(&configured.fields).unwrap()
+        );
+    }
+}
+
+#[cfg(test)]
+mod save_precision_tests {
+    use super::*;
+    #[test]
+    fn saves_milliseconds_by_default_and_uses_source_resolution_when_requested() {
+        let defaults: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+        assert_eq!(saved_time_precision(&defaults, 48000), 3);
+        assert_eq!(saved_time_precision(&serde_json::json!({}), 48000), 3);
+        let mut config = defaults;
+        config["annotation"]["timePrecision"] = "samples".into();
+        validate_config(&config).unwrap();
+        for (rate, digits) in [
+            (8000, 5),
+            (16000, 5),
+            (44100, 5),
+            (48000, 5),
+            (96000, 6),
+            (192000, 6),
+        ] {
+            assert_eq!(saved_time_precision(&config, rate), digits);
+        }
+        config["annotation"]["timePrecision"] = "nanoseconds".into();
+        assert!(validate_config(&config).is_err());
+    }
+}
+
+#[cfg(test)]
+mod quick_annotation_tests {
+    use super::*;
+    #[test]
+    fn validates_quick_annotation_config_and_conflicts_before_writing() {
+        let mut config: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+        config["quickAnnotations"] = serde_json::json!([{
+            "id": "quick-1", "name": "常用内容", "templateId": "wake-word",
+            "binding": "Alt+Digit9", "values": {"wake_word": "你好机器人"}
+        }]);
+        validate_config(&config).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        atomic_json(&path, &config).unwrap();
+        assert_eq!(
+            load_config(&path).unwrap()["quickAnnotations"],
+            config["quickAnnotations"]
+        );
+        let original = config.clone();
+        for binding in ["KeyB", "invalid"] {
+            config["quickAnnotations"][0]["binding"] = binding.into();
+            assert!(validate_config(&config).is_err());
+        }
+        config = original.clone();
+        let mut another = config["quickAnnotations"][0].clone();
+        another["id"] = "quick-2".into();
+        another["binding"] = "Alt+Digit9 KeyA".into();
+        config["quickAnnotations"]
+            .as_array_mut()
+            .unwrap()
+            .push(another);
+        assert!(validate_config(&config).is_err());
+        config = original.clone();
+        config["quickAnnotations"][0]["values"]["start_sec"] = "0".into();
+        assert!(validate_config(&config).is_err());
+        config = original;
+        config["quickAnnotations"][0]["name"] = "  ".into();
+        assert!(validate_config(&config).is_err());
     }
 }

@@ -6,7 +6,6 @@
     "openFile": "Meta+KeyO",
     "closeWorkspace": "Meta+KeyW",
     "closeEditor": "Meta+Alt+KeyW",
-    "export": "Meta+Shift+KeyE",
     "search": "Meta+KeyK",
     "settings": "Meta+Comma",
     "undo": "Meta+KeyZ",
@@ -63,7 +62,22 @@
     "panRight": "Alt+ArrowRight",
     "resetMix": "Alt+Digit0",
     "back": "Alt+BracketLeft",
-    "forwardVisit": "Alt+BracketRight"
+    "forwardVisit": "Alt+BracketRight",
+    "templates": "Meta+Shift+KeyT",
+    "previewLabels": "Meta+Shift+KeyP",
+    "resetCanvas": "Meta+Shift+Digit0",
+    "saveTemplate": "Meta+KeyS",
+    "applyTemplate": "Meta+Enter",
+    "templateUp": "Alt+Shift+ArrowUp",
+    "templateDown": "Alt+Shift+ArrowDown",
+    "newStatistics": "Meta+Alt+KeyS",
+    "newPomodoro": "Meta+Alt+KeyF",
+    "quickAnnotations": "Meta+Alt+KeyB",
+    "addDivider": "KeyD",
+    "clearDividers": "Shift+KeyD",
+    "newChecks": "Meta+Alt+KeyC",
+    "auditionStart": "BracketLeft",
+    "auditionEnd": "BracketRight"
   },
   "native": {
     "quit": "Cmd+Q"

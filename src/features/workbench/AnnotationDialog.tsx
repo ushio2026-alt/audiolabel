@@ -8,12 +8,10 @@ import { memo, useId, useState } from "react";
 import { Save } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import {
-  Checkbox,
   Dialog,
   Input,
-  RadioGroup,
 } from "../../components/ui/controls";
-import { Combobox } from "../../components/ui/combobox";
+import { TemplateFields } from "../templates/TemplateFields";
 import type { Template } from "../../lib/contracts";
 import type { AnnotationSession, Draft } from "../session/annotation-session";
 export const AnnotationDialog = memo(function AnnotationDialog({
@@ -38,83 +36,6 @@ export const AnnotationDialog = memo(function AnnotationDialog({
     if (busy) return;
     if (draft.changed) setDiscard(true);
     else session.cancelDraft();
-  };
-  const fieldControl = (field: Template["fields"][number]) => {
-    const id = `${prefix}-${field.key}`,
-      value = draft.row[field.key] ?? "",
-      change = (value: string) =>
-        session.updateDraft({ field: field.key, value });
-    if (field.kind === "boolean" || field.kind === "tristate")
-      return (
-        <Checkbox
-          key={field.key}
-          label={t(field.label)}
-          checked={
-            field.kind === "tristate" && value === ""
-              ? "indeterminate"
-              : value === "yes"
-          }
-          onChange={(v) => change(v ? "yes" : "no")}
-          disabled={busy}
-        />
-      );
-    return (
-      <div className="form-field" key={field.key}>
-        <label htmlFor={id}>
-          {t(field.label)}
-          {(field.required ||
-            ["wake_word", "speaker_type", "acoustic_environment"].includes(
-              field.key,
-            )) && <span className="required"> *</span>}
-        </label>
-        {field.kind === "text" ? (
-          field.multiline ? (
-            <Combobox
-              id={id}
-              label={t(field.label)}
-              value={value}
-              disabled={busy}
-              onChange={change}
-              suggestions={(
-                field.suggestions ?? [
-                  "唤醒过程中背景有杂音",
-                  "唤醒过程中机器运动自噪",
-                ]
-              ).map((value) => t(value))}
-            />
-          ) : (
-            <Input
-              id={id}
-              required={field.required || field.key === "wake_word"}
-              disabled={busy}
-              value={value}
-              onChange={(e) => change(e.target.value)}
-            />
-          )
-        ) : (
-          <RadioGroup
-            label={t(field.label)}
-            value={value}
-            onChange={change}
-            disabled={busy}
-            options={
-              field.kind === "select"
-                ? (field.options ?? [])
-                    .filter((option) => option.value !== "")
-                    .map((option) => ({
-                      ...option,
-                      label: t(option.label),
-                    }))
-                : [
-                    { value: "", label: t("未标注") },
-                    { value: "no", label: t("否") },
-                    { value: "yes", label: t("是") },
-                  ]
-            }
-          />
-        )}
-      </div>
-    );
   };
   return (
     <Dialog
@@ -184,16 +105,7 @@ export const AnnotationDialog = memo(function AnnotationDialog({
               />
             </label>
           </div>
-          {template.fields
-            .filter((f) => f.kind === "text" && !f.multiline)
-            .map(fieldControl)}
-          {template.fields.filter((f) => f.kind === "select").map(fieldControl)}
-          <div className="annotation-flags">
-            {template.fields
-              .filter((f) => f.kind === "boolean" || f.kind === "tristate")
-              .map(fieldControl)}
-          </div>
-          {template.fields.filter((f) => f.multiline).map(fieldControl)}
+          <TemplateFields template={template} row={draft.row} disabled={busy} onChange={(field,value)=>session.updateDraft({field,value})}/>
         </div>
       </form>
       <AlertDialog

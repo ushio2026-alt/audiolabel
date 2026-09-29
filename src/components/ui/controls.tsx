@@ -31,6 +31,8 @@ export function Textarea({
 }
 export function Select({
   label,
+  descriptionId,
+  required,
   id,
   value,
   onChange,
@@ -40,12 +42,15 @@ export function Select({
 }: {
   trigger?: ReactNode;
   label: string;
+  descriptionId?: string;
+  required?: boolean;
   id?: string;
   value: string;
   onChange: (value: string) => void;
   options: {
     value: string;
     label: string;
+    icon?: ReactNode;
   }[];
   disabled?: boolean;
 }) {
@@ -63,9 +68,12 @@ export function Select({
               trigger ? "button button-ghost icon-select" : "select-trigger"
             }
             aria-label={label}
+            aria-describedby={descriptionId}
+            aria-required={required}
           >
             {trigger ?? (
               <>
+                {options.find((option) => option.value === value)?.icon}
                 <SelectPrimitive.Value />
                 <SelectPrimitive.Icon>
                   <ChevronDown size={14} />
@@ -95,6 +103,7 @@ export function Select({
                 key={option.value}
                 value={`value:${option.value}`}
               >
+                {option.icon}
                 <SelectPrimitive.ItemText>
                   {option.label}
                 </SelectPrimitive.ItemText>
@@ -111,20 +120,32 @@ export function Select({
 }
 export function Checkbox({
   label,
+  descriptionId,
+  required,
   checked,
   onChange,
   disabled,
+  id: providedId,
+  hideLabel = false,
 }: {
   label: string;
+  descriptionId?: string;
+  required?: boolean;
   checked: boolean | "indeterminate";
   onChange: (value: boolean) => void;
   disabled?: boolean;
+  id?: string;
+  hideLabel?: boolean;
 }) {
-  const id = useId();
+  const generatedId = useId();
+  const id = providedId ?? generatedId;
   return (
     <div className="checkbox-field">
       <CheckboxPrimitive.Root
         id={id}
+        aria-label={hideLabel ? label : undefined}
+        aria-describedby={descriptionId}
+        aria-required={required}
         className="checkbox"
         checked={checked}
         onCheckedChange={(v) => onChange(v === true)}
@@ -138,7 +159,7 @@ export function Checkbox({
           )}
         </CheckboxPrimitive.Indicator>
       </CheckboxPrimitive.Root>
-      <label htmlFor={id}>{label}</label>
+      {!hideLabel && <label htmlFor={id}>{label}</label>}
     </div>
   );
 }
@@ -182,6 +203,7 @@ export function Dialog({
   busy = false,
   className = "",
   frosted = false,
+  onAfterClose,
 }: {
   open: boolean;
   onClose: () => void;
@@ -194,6 +216,7 @@ export function Dialog({
   busy?: boolean;
   className?: string;
   frosted?: boolean;
+  onAfterClose?: () => void;
 }) {
   const content = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -229,6 +252,7 @@ export function Dialog({
               e.preventDefault();
               returnFocus.current.focus();
             }
+            onAfterClose?.();
           }}
           onPointerDownOutside={(e) => e.preventDefault()}
           onEscapeKeyDown={(e) => {
@@ -387,13 +411,19 @@ export const TableRow = (props: ComponentProps<"tr">) => <tr {...props} />;
 export const TableHead = (props: ComponentProps<"th">) => <th {...props} />;
 export const TableCell = (props: ComponentProps<"td">) => <td {...props} />;
 export function RadioGroup({
+  id: providedId,
   label,
+  descriptionId,
+  required,
   value,
   options,
   onChange,
   disabled,
 }: {
+  id?: string;
   label: string;
+  descriptionId?: string;
+  required?: boolean;
   value: string;
   options: {
     value: string;
@@ -402,11 +432,15 @@ export function RadioGroup({
   onChange: (v: string) => void;
   disabled?: boolean;
 }) {
-  const id = useId();
+  const generatedId = useId();
+  const id = providedId ?? generatedId;
   return (
     <RadioPrimitive.Root
+      id={id}
       className="radio-group"
       aria-label={label}
+      aria-describedby={descriptionId}
+      aria-required={required}
       value={`value:${value}`}
       onValueChange={(v) => onChange(v.slice(6))}
       disabled={disabled}
@@ -460,12 +494,14 @@ export function Popover({
   label,
   trigger,
   children,
+  className = "",
   open,
   onOpenChange,
 }: {
   label: string;
   trigger: ReactNode;
   children: ReactNode;
+  className?: string;
   open?: boolean;
   onOpenChange?: (v: boolean) => void;
 }) {
@@ -478,7 +514,7 @@ export function Popover({
       </PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content
-          className="popover-content"
+          className={`popover-content ${className}`}
           sideOffset={5}
           aria-label={label}
         >

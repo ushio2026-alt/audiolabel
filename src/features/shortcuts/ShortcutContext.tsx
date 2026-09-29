@@ -20,7 +20,7 @@ export function ShortcutProvider({
 }) {
   return <Context.Provider value={bindings}>{children}</Context.Provider>;
 }
-export function useShortcut(id?: ActionId, label?: string) {
+export function useShortcut(id?: ActionId | `quick:${string}`, label?: string) {
   const bindings = useContext(Context);
   const action =
     id ??
@@ -32,25 +32,35 @@ export function useShortcut(id?: ActionId, label?: string) {
 export function KeyboardActions({
   items,
   blocked,
+  scope,
 }: {
   items: MenuAction[];
   blocked: boolean;
+  scope?: string;
 }) {
   const bindings = useContext(Context);
   useEffect(() => {
     const sequence = new ShortcutSequence();
     const reset = () => sequence.reset();
     const key = (e: KeyboardEvent) => {
-      if (e.repeat) return;
       if (blocked || e.isComposing || e.defaultPrevented) {
         reset();
         return;
       }
+      if (e.target instanceof Element && e.target.closest('[data-shortcut-recorder]')) {
+        reset();
+        return;
+      }
+      if (scope && (!(e.target instanceof Element) ||
+        !e.target.closest('[role="dialog"]')?.matches(scope))) return;
       if (
         e.target instanceof Element &&
         e.target.closest(
-          'input,textarea,select,[role="combobox"],[role="slider"],[role="dialog"],[role="menu"],[contenteditable="true"]',
+          scope
+            ? 'input,textarea,select,[role="combobox"],[role="slider"],[role="menu"],[contenteditable="true"]'
+            : 'input,textarea,select,[role="combobox"],[role="slider"],[role="dialog"],[role="menu"],[contenteditable="true"]',
         )
+        && !(scope && (e.ctrlKey || e.metaKey))
       )
         return;
       if (
@@ -65,19 +75,31 @@ export function KeyboardActions({
         return;
       const binding = captureBinding(e);
       if (!binding) return;
+      if (e.repeat) {
+        if (
+          items.some(
+            (i) =>
+              i.id &&
+              !i.disabled &&
+              normalizeBinding(bindings[i.id] ?? "")?.split(" ").includes(binding),
+          )
+        )
+          e.preventDefault();
+        return;
+      }
       const result = sequence.feed(
         binding,
         items
           .filter((i) => i.id && !i.disabled)
           .map((i) => ({
             id: i.id!,
-            binding: normalizeBinding(bindings[i.id!]) ?? "",
+            binding: normalizeBinding(bindings[i.id!] ?? "") ?? "",
           })),
         performance.now(),
       );
       if (result.handled) {
+        e.preventDefault();
         if (!handledNatively(binding)) {
-          e.preventDefault();
           if (result.action)
             items.find((i) => i.id === result.action)?.action();
         }
@@ -93,6 +115,6 @@ export function KeyboardActions({
       window.removeEventListener("pointerdown", reset);
       window.removeEventListener("focusin", reset);
     };
-  }, [items, blocked, bindings]);
+  }, [items, blocked, bindings, scope]);
   return null;
 }

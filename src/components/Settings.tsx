@@ -1,14 +1,16 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { open as chooseDirectory } from "@tauri-apps/plugin-dialog";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Palette,
   AudioLines,
   Keyboard,
-  ScrollText,
   FileJson2,
+  FileText,
+  FolderOpen,
   SlidersHorizontal,
-  Waves,
   Download,
   ArrowRight,
+  Info,
 } from "lucide-react";
 import { t, getLocale, setLocale, type Locale } from "../lib/i18n";
 import { SearchInput } from "./ui/search-input";
@@ -22,6 +24,9 @@ import {
 import { LivePreferences } from "../features/settings/live-preferences";
 import { useTheme } from "../features/settings/use-theme";
 import { ThemeChoices } from "../features/settings/ThemeChoices";
+import { AboutAudioLabel } from "../features/settings/AboutAudioLabel";
+import { DrawingViewSelect } from "../features/timeline/DrawingViewSelect";
+import { defaultCheckOptions, maxCheckIssues } from "../features/checks/checks-session";
 import { Spinner } from "./ui/spinner";
 import { Button } from "./ui/button";
 import { Dialog, Input, Select, Checkbox, Textarea } from "./ui/controls";
@@ -30,11 +35,11 @@ import {
   editorDefaults,
   pageLabels,
   searchSettings,
-  settingItems,
-  settingGroupStarts,
+  settingsGroups,
   type SettingId,
   type SettingsPage,
 } from "../features/settings/settings-model";
+import { canvasColorTokens } from "../features/timeline/display-model";
 import { ColorSetting } from "../features/timeline/DisplaySettings";
 import { shortcutError } from "../features/shortcuts/shortcuts";
 import { exportLogs } from "../features/settings/export-logs";
@@ -46,17 +51,19 @@ const pages: { id: SettingsPage; icon: typeof Palette }[] = [
   { id: "general", icon: SlidersHorizontal },
   { id: "appearance", icon: Palette },
   { id: "audio", icon: AudioLines },
-  { id: "drawing", icon: Waves },
+  { id: "annotation", icon: FileText },
   { id: "shortcuts", icon: Keyboard },
-  { id: "logs", icon: ScrollText },
   { id: "advanced", icon: FileJson2 },
+  { id: "about", icon: Info },
 ];
 export function Settings({
   open,
   onOpenChange,
   boot,
   onSave,
+  initialPage = "general",
 }: {
+  initialPage?: SettingsPage;
   open: boolean;
   onOpenChange: (v: boolean) => void;
   boot: Boot;
@@ -97,6 +104,7 @@ export function Settings({
   useEffect(() => () => live.dispose(), [live]);
   useEffect(() => {
     if (open && !opened.current) {
+      setPage(initialPage);
       setDraft(structuredClone(boot.config));
       setProfile(
         boot.config.workspace.theme === "system"
@@ -137,7 +145,7 @@ export function Settings({
     setFocusedSetting(id);
   };
   const editor = editorDefaults(draft),
-    conflict = shortcutError(draft.shortcuts),
+    conflict = shortcutError(draft.shortcuts, draft.quickAnnotations),
     matches = searchSettings(query);
   const active = pages.find((p) => p.id === page)!;
   const searching = !!query.trim();
@@ -215,6 +223,9 @@ export function Settings({
     changeEditor({ display: { ...editor.display, ...patch } });
   const color = (
     key:
+      | "playheadColor"
+      | "selectionBoundaryColor"
+      | "referenceLineColor"
       | "waveBackground"
       | "spectrumBackground"
       | "waveGridColor"
@@ -224,7 +235,7 @@ export function Settings({
     <ColorSetting
       label={t(label)}
       shortLabel=""
-      token={key.endsWith("Background") ? "--canvas" : "--grid"}
+      token={canvasColorTokens[key]}
       value={editor.display[key]}
       onChange={(v) => updateDisplay({ [key]: v })}
     />
@@ -275,6 +286,7 @@ export function Settings({
     />
   );
   const controls: Record<SettingId, ReactNode> = {
+    appInfo: <AboutAudioLabel />,
     appearanceProfile: select(
       "编辑主题",
       profile,
@@ -376,16 +388,41 @@ export function Settings({
         }
       />
     ),
-    mode: select(
-      "默认绘制视图",
-      editor.mode,
-      [
-        ["waveform", "波形"],
-        ["spectrum", "频谱"],
-        ["both", "多视图"],
-      ],
-      (v) => changeEditor({ mode: v as typeof editor.mode }),
+    annotationFormat: select(
+      "标注文件格式", draft.annotation?.format ?? "txt",
+      [["txt", "TXT（TSV，默认）"], ["tsv", "TSV（制表符分隔）"], ["csv", "CSV（逗号分隔）"], ["json", "JSON（完整标注）"]],
+      (v) => setDraft({ ...draft, annotation: { timePrecision: "milliseconds", ...draft.annotation, format: v as "txt" | "tsv" | "csv" | "json" } }),
     ),
+    annotationDirectory: (
+      <div className="annotation-directory-setting">
+        <Input aria-label={t("标注保存位置")} placeholder={t("音频所在目录（默认）")}
+          value={draft.annotation?.directory ?? ""}
+          onChange={(e) => setDraft({ ...draft, annotation: { timePrecision: "milliseconds", ...draft.annotation, directory: e.target.value || null } })} />
+        <div>
+          <Button variant="outline" size="small" disabled={!native} onClick={async () => {
+            try {
+              const directory = await chooseDirectory({ directory: true, multiple: false, title: t("标注保存位置"), defaultPath: draft.annotation?.directory ?? undefined });
+              if (typeof directory === "string") setDraft((current) => ({ ...current, annotation: { timePrecision: "milliseconds", ...current.annotation, directory } }));
+            } catch (e) { setError(String(e)); }
+          }}><FolderOpen size={14} />{t("选择目录")}</Button>
+          <Button variant="ghost" size="small" onClick={() => setDraft({ ...draft, annotation: { timePrecision: "milliseconds", ...draft.annotation, directory: null } })}>{t("恢复默认")}</Button>
+        </div>
+      </div>
+    ),
+    saveTimePrecision: select(
+      "标注保存精度",
+      draft.annotation?.timePrecision ?? "milliseconds",
+      [
+        ["milliseconds", "毫秒（默认）"],
+        ["samples", "采样点精度"],
+      ],
+      (v) =>
+        setDraft({
+          ...draft,
+          annotation: { ...draft.annotation, timePrecision: v as "milliseconds" | "samples" },
+        }),
+    ),
+    mode: <DrawingViewSelect value={editor.mode} onChange={(mode) => changeEditor({ mode })} />,
     snap: (
       <Checkbox
         label={t("启用")}
@@ -399,6 +436,15 @@ export function Settings({
         checked={editor.markers}
         onChange={(v) => changeEditor({ markers: v })}
       />
+    ),
+    statisticsMaxGroupFields: number("分组字段上限", draft.statistics?.maxGroupFields ?? 4, 1, 12, (maxGroupFields) => setDraft({ ...draft, statistics: { maxFiles: 50000, ...draft.statistics, maxGroupFields } })),
+    checksMaxIssues: number("结果保留上限", draft.annotationChecks?.maxIssues ?? defaultCheckOptions.maxIssues, 1, maxCheckIssues, (maxIssues) => setDraft({ ...draft, annotationChecks: { maxIssues } })),
+    statisticsMaxFiles: number(
+      "统计文件上限",
+      draft.statistics?.maxFiles ?? 50000,
+      1,
+      500000,
+      (maxFiles) => setDraft({ ...draft, statistics: { ...draft.statistics, maxFiles } }),
     ),
     budget: number(
       "解码缓存上限 / MiB",
@@ -453,10 +499,11 @@ export function Settings({
       "频率刻度",
       editor.display.frequencyScale,
       [
+        ["mel", "Mel 频率（默认）"],
         ["linear", "线性频率"],
         ["log", "对数频率"],
       ],
-      (v) => updateDisplay({ frequencyScale: v as "linear" | "log" }),
+      (v) => updateDisplay({ frequencyScale: v as typeof editor.display.frequencyScale }),
     ),
     palette: select(
       "频谱色图",
@@ -482,6 +529,11 @@ export function Settings({
       (v) =>
         updateDisplay({ fftSize: Number(v) as typeof editor.display.fftSize }),
     ),
+    zeroPadding: select("补零倍数", editor.display.zeroPadding, [[1, "1×（较快）"], [2, "2×（默认）"]], (v) => updateDisplay({ zeroPadding: Number(v) as 1 | 2 })),
+    spectrumGain: number("显示增益 / dB", editor.display.spectrumGain, -20, 40, (spectrumGain) => updateDisplay({ spectrumGain })),
+    frequencyGain: number("高频增益 / dB/dec", editor.display.frequencyGain, 0, 60, (frequencyGain) => updateDisplay({ frequencyGain })),
+    minFrequency: number("最低频率 / Hz", editor.display.minFrequency, 0, editor.display.maxFrequency - 1, (minFrequency) => updateDisplay({ minFrequency })),
+    maxFrequency: number("最高频率 / Hz", editor.display.maxFrequency, editor.display.minFrequency + 1, 192000, (maxFrequency) => updateDisplay({ maxFrequency })),
     dynamicRange: select(
       "动态范围 / dB",
       editor.display.dynamicRange,
@@ -524,6 +576,13 @@ export function Settings({
           },
         }),
     ),
+    playheadColor: color("playheadColor", "播放头颜色"),
+    selectionBoundaryColor: color("selectionBoundaryColor", "选区边界颜色"),
+    referenceLineColor: color("referenceLineColor", "分隔线颜色"),
+    referenceMaxLines: number("分隔线数量上限", editor.references.maxLines, 1, 20, (maxLines) => changeEditor({ references: { ...editor.references, maxLines } })),
+    referenceUnit: select("分隔线间隔单位", editor.references.unit,
+      [["milliseconds", "毫秒（ms，默认）"], ["seconds", "秒（s）"], ["samples", "采样点"]],
+      (unit) => changeEditor({ references: { ...editor.references, unit: unit as typeof editor.references.unit } })),
     bindings: (
       <ShortcutEditor
         value={draft.shortcuts}
@@ -574,7 +633,7 @@ export function Settings({
         <p className="path">{boot.configPath}</p>
         <p className="path">{boot.templatePath}</p>
         <p className="setting-hint">
-          {t("模板字段、默认值和时间规则修改后重启生效。")}
+          {t("通过设置菜单中的“标注模板”管理字段和分组，应用到工作区后即时生效。")}
         </p>
       </>
     ),
@@ -686,46 +745,72 @@ export function Settings({
           ) : (
             <>
               <h3>{t(pageLabels[active.id])}</h3>
-              {settingItems
-                .filter((i) => i[1] === active.id)
-                .map(([id, , label]) => (
-                  <Fragment key={id}>
-                    {settingGroupStarts[id] && (
-                      <h4 className="settings-subtitle">
-                        {t(settingGroupStarts[id])}
-                      </h4>
-                    )}
-                    <section
-                      data-setting={id}
-                      data-search-focus={focusedSetting === id || undefined}
-                      tabIndex={-1}
-                      className={`settings-field ${["bindings", "paths", "extensions", "appearancePreview", "theme"].includes(id) ? "settings-field-wide" : ""}`}
-                      aria-label={t(label)}
-                    >
-                      {id !== "bindings" && id !== "theme" && (
-                        <div className="settings-field-label">
-                          {t(label)}
-                          {id === "appearanceProfile" && (
-                            <p className="setting-hint">
-                              {t(
-                                "浅色和深色独立保存；未启用的主题只在下方预览。",
-                              )}
-                            </p>
-                          )}
-                          {id === "exportLogs" && (
-                            <p className="setting-hint">
-                              {t("导出最近 5 个日志文件，最多 16 MiB。")}
-                            </p>
-                          )}
+              {settingsGroups(active.id).map((group) => (
+                <div className="settings-section" key={group.id}>
+                  {group.id !== "bindings" && (
+                    <h4 className="settings-subtitle">{t(group.title)}</h4>
+                  )}
+                  <div
+                    className={
+                      group.id === "bindings"
+                        ? undefined
+                        : `settings-group ${group.id === "theme" ? "settings-group-bare" : ""}`
+                    }
+                  >
+                    {group.items.map(([id, , label]) => (
+                      <section
+                        key={id}
+                        data-setting={id}
+                        data-search-focus={focusedSetting === id || undefined}
+                        tabIndex={-1}
+                        className={`settings-field ${["bindings", "paths", "extensions", "appearancePreview", "theme", "appInfo"].includes(id) ? "settings-field-wide" : ""}`}
+                        aria-label={t(label)}
+                      >
+                        {id !== "bindings" && id !== "theme" && id !== "appInfo" && (
+                          <div className="settings-field-label">
+                            {t(label)}
+                            {id === "checksMaxIssues" && <p className="setting-hint">{t("默认 1000，最多 50000 项；保存后重新检查生效。数量越大，内存占用越高。")}</p>}
+                            {id === "annotationDirectory" && <p className="setting-hint">{t("默认与音频同目录、同文件名。自定义目录按音频原目录分组，避免同名文件覆盖。更改后读取新位置和格式，原文件保留，不自动转换。")}</p>}
+                            {id === "referenceMaxLines" && <p className="setting-hint">{t("默认保留最近 2 条，最多 20 条；达到上限时删除最旧的一条。切换文件或工作区后清空。")}</p>}
+                            {id === "selectionBoundaryColor" && <p className="setting-hint">{t("选区覆盖色随边界颜色同步，保持半透明。")}</p>}
+                            {id === "budget" && <p className="setting-hint">{t("控制整段解码缓存；超过上限自动分块读取，播放预读与分析使用固定大小的缓冲区。保存后重新打开音频生效。")}</p>}
+                            {id === "saveTimePrecision" && (
+                              <p className="setting-hint">
+                                {t(
+                                  "以秒写入标注文件；默认保留 3 位小数。采样点精度按源采样率决定小数位，未改动的历史时间保持原样。",
+                                )}
+                              </p>
+                            )}
+                            {id === "appearanceProfile" && (
+                              <p className="setting-hint">
+                                {t(
+                                  "浅色和深色独立保存；未启用的主题只在下方预览。",
+                                )}
+                              </p>
+                            )}
+                            {id === "exportLogs" && (
+                              <p className="setting-hint">
+                                {t("导出最近 5 个日志文件，最多 16 MiB。")}
+                              </p>
+                            )}
+                          </div>
+                        )}
+                        <div className="settings-field-control">
+                          {controls[id]}
                         </div>
-                      )}
-                      <div className="settings-field-control">
-                        {controls[id]}
-                      </div>
-                    </section>
-                  </Fragment>
-                ))}
-              {active.id === "logs" && (
+                      </section>
+                    ))}
+                  </div>
+                </div>
+              ))}
+              {active.id === "annotation" && (
+                <p className="setting-hint">
+                  {t(
+                    "默认 50000 个文件，可设置 1–500000；默认 4 个分组字段，可设置 1–12。保存后生效；增加范围或字段可能需要更长时间，结果容量仍有独立限制。",
+                  )}
+                </p>
+              )}
+              {active.id === "advanced" && (
                 <>
                   <p className="setting-hint">
                     {t(

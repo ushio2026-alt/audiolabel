@@ -173,3 +173,91 @@ it("keeps selected source channels when starting playback", async () => {
   expect(client.play).toHaveBeenCalledWith("eight", 1, 2, [2, 3, 4]);
   session.dispose();
 });
+
+it("continues from a clicked position through the file end, retaining source channels", async () => {
+  const { client, session: s } = setup();
+  await s.play([2, 4], [1, 2]);
+  s.seek(6, { keepPlaying: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(client.play).toHaveBeenLastCalledWith("a", 6, 10, [1, 2]);
+  expect(s.getSnapshot()).toMatchObject({ position: 6, playing: true, starting: false });
+  await s.stop();
+  expect(s.getSnapshot().position).toBe(6);
+  const count = client.play.mock.calls.length;
+  s.seek(8, { keepPlaying: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(client.play).toHaveBeenCalledTimes(count);
+  expect(s.getSnapshot()).toMatchObject({ position: 8, playing: false });
+  s.dispose();
+});
+
+it("only resumes the latest rapid click while a previous device start is pending", async () => {
+  const { client, session: s } = setup();
+  let ready!: () => void;
+  client.play.mockImplementationOnce(() => new Promise<void>(resolve => { ready = resolve; }));
+  const pending = s.play([2, 4]);
+  await Promise.resolve();
+  s.seek(6, { keepPlaying: true });
+  s.seek(7, { keepPlaying: true, channels: [0] });
+  ready();
+  await pending;
+  await vi.advanceTimersByTimeAsync(0);
+  expect(client.play.mock.calls).toEqual([["a", 2, 4], ["a", 7, 10, [0]]]);
+  expect(s.getSnapshot()).toMatchObject({ position: 7, playing: true, starting: false });
+  s.dispose();
+});
+
+it("does not restart after an explicit stop or at file end, and surfaces resume failures", async () => {
+  const { client, session: s } = setup();
+  await s.play([2, 4]);
+  s.seek(6, { keepPlaying: true });
+  await s.stop(false);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(s.getSnapshot()).toMatchObject({ position: 6, playing: false, starting: false });
+  await s.play([0, 0]);
+  client.play.mockRejectedValueOnce(new Error("device unavailable"));
+  s.seek(7, { keepPlaying: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(s.getSnapshot()).toMatchObject({ position: 7, playing: false, starting: false, error: "device unavailable" });
+  await s.play([0, 0]);
+  const count = client.play.mock.calls.length;
+  s.seek(10, { keepPlaying: true });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(client.play).toHaveBeenCalledTimes(count);
+  expect(s.getSnapshot()).toMatchObject({ position: 10, playing: false });
+  s.dispose();
+});
+it("auditions either boundary from its exact clipped start, preserving the caller's selection", async () => {
+  const { client, session: s } = setup();
+  const selection: [number, number] = [0.1, 9.9];
+  s.seek(5);
+  await s.audition(selection, "start", 0.25, [1]);
+  expect(client.play).toHaveBeenLastCalledWith("a", 0, 0.35, [1]);
+  await s.audition(selection, "end", 0.25, [1]);
+  expect(client.play).toHaveBeenLastCalledWith("a", 9.65, 10, [1]);
+  expect(selection).toEqual([0.1, 9.9]);
+  s.dispose();
+});
+it("a stop or disposal during pending boundary audition prevents late playback", async () => {
+  const { client, session: s } = setup();
+  let done!: () => void;
+  client.stop.mockImplementationOnce(() => new Promise<void>(resolve => { done = resolve; }));
+  const audition = s.audition([2, 4], "start", 0.25);
+  await Promise.resolve();
+  const stopping = s.stop();
+  done();
+  await Promise.all([audition, stopping]);
+  expect(client.play).not.toHaveBeenCalled();
+  s.dispose();
+});
+it("loops only the boundary window and ignores empty selections", async () => {
+  const { client, session: s } = setup();
+  await s.audition([2, 2], "start", 0.25);
+  expect(client.play).not.toHaveBeenCalled();
+  s.loop = true;
+  client.playback.mockResolvedValue({ playing: false, position: 2.25, error: null, outputChannels: 2, channelPeaks: [0, 0], channelRms: [0, 0] });
+  await s.audition([2, 4], "start", 0.25);
+  await vi.advanceTimersByTimeAsync(60);
+  expect(client.play).toHaveBeenLastCalledWith("a", 1.75, 2.25, undefined);
+  s.dispose();
+});

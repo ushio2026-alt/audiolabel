@@ -32,9 +32,11 @@ export type MonitoringHandle = {
 export function MonitoringControls({
   ref,
   session,
+  onAudioPreferences,
 }: {
   ref?: Ref<MonitoringHandle>;
   session: ListeningSession;
+  onAudioPreferences: () => void;
 }) {
   const audioSettings = useRef<AudioSettingsHandle>(null);
   const [speedOpen, setSpeedOpen] = useState(false);
@@ -68,9 +70,10 @@ export function MonitoringControls({
       >
         {value.muted ? <VolumeX size={17} /> : <Volume2 size={17} />}
       </IconButton>
-      <AudioSettings ref={audioSettings} />
+      <AudioSettings ref={audioSettings} onPreferences={onAudioPreferences} />
       <Popover
         label={t("播放速度")}
+        className="playback-speed-settings"
         open={speedOpen}
         onOpenChange={setSpeedOpen}
         trigger={
@@ -131,10 +134,19 @@ export function MonitoringControls({
         </output>
       </div>
       <span className="monitor-pending" aria-live="polite">
-        {pending && <Spinner />}
+        {pending && <PendingIndicator />}
       </span>
     </div>
   );
+}
+/** Delay only the decoration; synchronization itself is already running. */
+function PendingIndicator() {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setVisible(true), 200);
+    return () => clearTimeout(timer);
+  }, []);
+  return visible ? <Spinner /> : null;
 }
 function Knob({
   shortcuts,

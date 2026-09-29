@@ -1,6 +1,6 @@
 import { ScrollArea } from "./scroll-area";
 import { IconButton } from "./controls";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, LocateFixed } from "lucide-react";
 import { t } from "../../lib/i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -15,6 +15,8 @@ export function VirtualList<T>({
   minWidth,
   header,
   backToTop = false,
+  recent,
+  empty,
 }: {
   items: T[];
   rowHeight: number;
@@ -25,6 +27,8 @@ export function VirtualList<T>({
   minWidth?: number;
   header?: ReactNode;
   backToTop?: boolean;
+  recent?: { index: number; disabled: boolean; onJump: () => void };
+  empty?: ReactNode;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
@@ -63,21 +67,48 @@ export function VirtualList<T>({
         setTop(Math.floor(e.currentTarget.scrollTop / rowHeight) * rowHeight)
       }
       overlay={
-        backToTop && top > Math.max(400, height) ? (
-          <IconButton
-            className="back-to-top"
-            label={t("回到顶部")}
-            onClick={() =>
-              host.current?.scrollTo({ top: 0, behavior: "instant" })
-            }
+        backToTop ? (
+          <div
+            className="list-navigation"
+            role="group"
+            aria-label={t("文件列表定位")}
           >
-            <ArrowUp size={16} />
-          </IconButton>
+            {recent && (
+              <IconButton
+                label={t("跳转到最近标注的文件")}
+                disabled={recent.disabled}
+                onClick={() => {
+                  if (recent.index >= 0)
+                    host.current?.scrollTo({
+                      top: Math.max(
+                        0,
+                        recent.index * rowHeight - height / 2 + rowHeight,
+                      ),
+                      behavior: "instant",
+                    });
+                  recent.onJump();
+                }}
+              >
+                <LocateFixed size={16} />
+              </IconButton>
+            )}
+            {top > Math.max(400, height) && (
+              <IconButton
+                label={t("回到顶部")}
+                onClick={() =>
+                  host.current?.scrollTo({ top: 0, behavior: "instant" })
+                }
+              >
+                <ArrowUp size={16} />
+              </IconButton>
+            )}
+          </div>
         ) : undefined
       }
     >
       <div style={{ minWidth, width: "100%" }}>
         {header}
+        {!items.length && empty}
         <div style={{ height: items.length * rowHeight, position: "relative" }}>
           {items.slice(start, end).map((item, i) => (
             <div

@@ -1,4 +1,20 @@
 export const actions = [
+  { id: "newChecks", label: "新建标注检查", category: "窗口" },
+  { id: "auditionStart", label: "试听选区起点", category: "播放" },
+  { id: "auditionEnd", label: "试听选区终点", category: "播放" },
+  { id: "addDivider", label: "新增分隔线", category: "视图" },
+  { id: "clearDividers", label: "删除所有分隔线", category: "视图" },
+  { id: "quickAnnotations", label: "快捷标注…", category: "编辑" },
+  { id: "newStatistics", label: "新建标注统计", category: "窗口" },
+  { id: "newPomodoro", label: "新建认真工作番茄钟", category: "窗口" },
+  { id: "templates", label: "标注模板…", category: "文件" },
+  { id: "previewLabels", label: "预览标注文件", category: "文件" },
+  { id: "resetCanvas", label: "重置画布布局", category: "视图" },
+  { id: "saveTemplate", label: "保存模板新修订", category: "模板" },
+  { id: "applyTemplate", label: "应用模板到工作区", category: "模板" },
+  { id: "templateUp", label: "上移选中分组或字段", category: "模板" },
+  { id: "templateDown", label: "下移选中分组或字段", category: "模板" },
+
   {
     id: "newWindow",
     label: "新建窗口",
@@ -27,11 +43,6 @@ export const actions = [
   {
     id: "closeEditor",
     label: "关闭音频视图",
-    category: "文件",
-  },
-  {
-    id: "export",
-    label: "导出标注 JSON…",
     category: "文件",
   },
   {

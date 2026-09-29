@@ -1,28 +1,42 @@
-//! Bounded viewport analysis; raw PCM never leaves this module.
+//! Viewport analysis with a per-open-file, bounded cache of FFT columns.
 use crate::{audio::AudioData, AppError, Result};
-use rustfft::{num_complex::Complex, FftPlanner};
+use rustfft::{num_complex::Complex, Fft, FftPlanner};
 use serde::Serialize;
+use std::{
+    collections::{BTreeMap, VecDeque},
+    sync::Arc,
+};
 
 const DEFAULT_FFT_SIZE: usize = 4096;
-const MAX_MAGNITUDES: usize = 1024 * 1024;
-const FLOOR_DB: f32 = -100.0;
+const MAX_MAGNITUDES: usize = 4 * 1024 * 1024;
+const CACHE_BYTES: usize = 8 * 1024 * 1024;
+const FLOOR_DB: f32 = -160.0;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Spectrum {
     pub columns: usize,
     pub bins: usize,
+    /// Padded transform length, used to map bins to frequency.
     pub fft_size: usize,
-    /// True sample positions, not an image stretched to the viewport.
+    pub window_size: usize,
+    pub zero_padding: usize,
     pub first_center: f64,
     pub frame_step: f64,
     pub floor_db: f32,
     pub ceiling_db: f32,
-    /// Column-major magnitude, 0..255 maps to floor_db..ceiling_db.
+    /// 8-bit bounded transport; at most 0.314 dB rounding error.
     pub magnitudes: Vec<u8>,
     pub sampled_overview: bool,
+    pub resolution_limited: bool,
 }
-
+#[derive(Default, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnalysisWork {
+    pub computed_columns: usize,
+    pub reused_columns: usize,
+    pub cache_bytes: usize,
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Analysis {
@@ -32,8 +46,224 @@ pub struct Analysis {
     pub spectrum: Option<Spectrum>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub channel_analyses: Vec<Analysis>,
+    pub work: AnalysisWork,
 }
-
+#[derive(Clone, Copy)]
+pub struct AnalysisRequest {
+    pub start: f64,
+    pub end: f64,
+    pub pixels: usize,
+    pub spectral: bool,
+    pub window_size: usize,
+    pub zero_padding: usize,
+}
+struct Transform {
+    key: (usize, usize),
+    window: Vec<f32>,
+    normalization: f32,
+    fft: Arc<dyn Fft<f32>>,
+    buffer: Vec<Complex<f32>>,
+    scratch: Vec<Complex<f32>>,
+}
+/// A session owns the immutable source, plans, LRU and cancellation boundary.
+/// It is replaced on successful file open, never shared across workspaces/files.
+pub struct Analyzer {
+    audio: AudioData,
+    transform: Option<Transform>,
+    columns: BTreeMap<usize, Arc<Vec<u8>>>,
+    lru: VecDeque<usize>,
+    bytes: usize,
+}
+impl Analyzer {
+    pub fn new(audio: AudioData) -> Self {
+        Self {
+            audio,
+            transform: None,
+            columns: BTreeMap::new(),
+            lru: VecDeque::new(),
+            bytes: 0,
+        }
+    }
+    pub fn analyze(
+        &mut self,
+        request: AnalysisRequest,
+        check: &dyn Fn() -> Result<()>,
+    ) -> Result<Analysis> {
+        let AnalysisRequest {
+            start,
+            end,
+            pixels,
+            spectral,
+            window_size,
+            zero_padding,
+        } = request;
+        check()?;
+        if ![1024, 2048, 4096, 8192].contains(&window_size) || ![1, 2].contains(&zero_padding) {
+            return Err(AppError::new(
+                "InvalidFFT",
+                "FFT 窗口必须为 1024、2048、4096 或 8192，补零倍数必须为 1 或 2",
+            ));
+        }
+        if !start.is_finite()
+            || !end.is_finite()
+            || start < 0.0
+            || end <= start
+            || end > self.audio.duration() + 1e-9
+        {
+            return Err(AppError::new("InvalidView", "分析范围必须位于当前音频内"));
+        }
+        let first = (start * self.audio.sample_rate as f64).floor() as usize;
+        let last =
+            ((end * self.audio.sample_rate as f64).ceil() as usize).min(self.audio.frame_count());
+        if first >= last {
+            return Err(AppError::new("InvalidView", "分析范围内没有采样帧"));
+        }
+        // Opening a reader checks streamed-file identity even on an all-cache-hit request.
+        let mut reader = self.audio.reader()?;
+        let count = last - first;
+        let width = pixels.clamp(32, 1024);
+        let peaks = reader.peaks(first, last, width.min(count), check)?;
+        let mut result = peaks
+            .into_iter()
+            .map(|peaks| Analysis {
+                start: first as f64 / self.audio.sample_rate as f64,
+                end: last as f64 / self.audio.sample_rate as f64,
+                peaks,
+                spectrum: None,
+                channel_analyses: Vec::new(),
+                work: AnalysisWork::default(),
+            })
+            .collect::<Vec<_>>();
+        let mut work = AnalysisWork::default();
+        if spectral {
+            let fft_size = window_size * zero_padding;
+            let bins = fft_size / 2 + 1;
+            let tracks = self.audio.channels as usize;
+            let max_columns = width.min(MAX_MAGNITUDES / tracks / bins).max(4);
+            // Anchor to a sample lattice so overlapping pans reuse identical frames.
+            let hop = count.div_ceil(max_columns - 2).max(1);
+            let first_center = first / hop * hop;
+            let last_center = last.div_ceil(hop) * hop;
+            let columns = (last_center - first_center) / hop + 1;
+            if self.transform.as_ref().map(|t| t.key) != Some((window_size, zero_padding)) {
+                self.columns.clear();
+                self.lru.clear();
+                self.bytes = 0;
+                let window = (0..window_size)
+                    .map(|i| {
+                        0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / window_size as f32).cos()
+                    })
+                    .collect::<Vec<_>>();
+                let normalization = window.iter().sum();
+                let fft = FftPlanner::<f32>::new().plan_fft_forward(fft_size);
+                let scratch = vec![Complex::default(); fft.get_inplace_scratch_len()];
+                self.transform = Some(Transform {
+                    key: (window_size, zero_padding),
+                    window,
+                    normalization,
+                    fft,
+                    buffer: vec![Complex::default(); fft_size],
+                    scratch,
+                });
+            }
+            let offset = usize::from(tracks > 1);
+            for track in result.iter_mut().skip(offset) {
+                track.spectrum = Some(Spectrum {
+                    columns,
+                    bins,
+                    fft_size,
+                    window_size,
+                    zero_padding,
+                    first_center: first_center as f64 / self.audio.sample_rate as f64,
+                    frame_step: hop as f64 / self.audio.sample_rate as f64,
+                    floor_db: FLOOR_DB,
+                    ceiling_db: 0.0,
+                    magnitudes: Vec::with_capacity(columns * bins),
+                    sampled_overview: hop > window_size / 2,
+                    resolution_limited: max_columns < width,
+                });
+            }
+            for col in 0..columns {
+                check()?;
+                let center = first_center + col * hop;
+                let values = if let Some(value) = self.columns.get(&center) {
+                    work.reused_columns += 1;
+                    self.lru.retain(|&key| key != center);
+                    value.clone()
+                } else {
+                    let window_start = center
+                        .saturating_sub(window_size / 2)
+                        .min(self.audio.frame_count());
+                    let window_end = (center + window_size / 2).min(self.audio.frame_count());
+                    // Read/interleave once per center, not once per channel.
+                    let block = reader.read(window_start, window_end - window_start)?;
+                    let t = self.transform.as_mut().unwrap();
+                    let mut values = Vec::with_capacity(bins * tracks);
+                    for track in 0..tracks {
+                        check()?;
+                        let samples = if tracks == 1 {
+                            &block.samples
+                        } else {
+                            &block.source_samples[track]
+                        };
+                        t.buffer.fill(Complex::default());
+                        let padding = (fft_size - window_size) / 2;
+                        for (i, &weight) in t.window.iter().enumerate() {
+                            let source = center as isize + i as isize - (window_size / 2) as isize;
+                            let sample = if source < 0 {
+                                0.0
+                            } else {
+                                samples
+                                    .get((source as usize).wrapping_sub(window_start))
+                                    .copied()
+                                    .unwrap_or(0.0)
+                            };
+                            t.buffer[padding + i].re = sample * weight;
+                        }
+                        t.fft.process_with_scratch(&mut t.buffer, &mut t.scratch);
+                        for (i, value) in t.buffer[..bins].iter().enumerate() {
+                            let factor = if i == 0 || i == bins - 1 { 1.0 } else { 2.0 };
+                            let amplitude = value.norm() * factor / t.normalization;
+                            let db = (20.0 * amplitude.max(1e-8).log10()).clamp(FLOOR_DB, 0.0);
+                            values.push(((db - FLOOR_DB) / -FLOOR_DB * 255.0).round() as u8);
+                        }
+                    }
+                    check()?; // Only publish complete columns after cancellation validation.
+                    work.computed_columns += 1;
+                    let value = Arc::new(values);
+                    self.bytes += value.len();
+                    self.columns.insert(center, value.clone());
+                    value
+                };
+                self.lru.push_back(center);
+                while self.bytes > CACHE_BYTES {
+                    if let Some(old) = self
+                        .lru
+                        .pop_front()
+                        .and_then(|key| self.columns.remove(&key))
+                    {
+                        self.bytes -= old.len();
+                    }
+                }
+                for (track, analysis) in result.iter_mut().skip(offset).enumerate() {
+                    analysis
+                        .spectrum
+                        .as_mut()
+                        .unwrap()
+                        .magnitudes
+                        .extend_from_slice(&values[track * bins..(track + 1) * bins]);
+                }
+            }
+        }
+        check()?;
+        let mut primary = result.remove(0);
+        primary.channel_analyses = result;
+        work.cache_bytes = self.bytes;
+        primary.work = work;
+        Ok(primary)
+    }
+}
+// Non-session callers keep their existing no-padding contract.
 pub fn analyze(
     audio: &AudioData,
     start: f64,
@@ -42,132 +272,29 @@ pub fn analyze(
     spectral: bool,
     fft_size: Option<usize>,
 ) -> Result<Analysis> {
-    let mut result = analyze_signal(
-        audio,
-        start,
-        end,
-        pixels,
-        spectral && audio.source_samples.is_empty(),
-        fft_size,
-        MAX_MAGNITUDES,
-    )?;
-    for samples in &audio.source_samples {
-        let channel = AudioData {
-            samples: samples.clone(),
-            source_samples: Vec::new(),
-            source: None,
-            sample_rate: audio.sample_rate,
-            channels: 1,
-        };
-        result.channel_analyses.push(analyze_signal(
-            &channel,
-            start,
-            end,
-            pixels,
-            spectral,
-            fft_size,
-            MAX_MAGNITUDES / audio.source_samples.len(),
-        )?);
-    }
-    Ok(result)
+    analyze_with_check(audio, start, end, pixels, spectral, fft_size, &|| Ok(()))
 }
-fn analyze_signal(
+pub fn analyze_with_check(
     audio: &AudioData,
     start: f64,
     end: f64,
     pixels: usize,
     spectral: bool,
     fft_size: Option<usize>,
-    magnitude_budget: usize,
+    check: &dyn Fn() -> Result<()>,
 ) -> Result<Analysis> {
-    let fft_size = fft_size.unwrap_or(DEFAULT_FFT_SIZE);
-    if ![1024, 2048, 4096, 8192].contains(&fft_size) {
-        return Err(AppError::new(
-            "InvalidFFT",
-            "FFT 长度必须为 1024、2048、4096 或 8192",
-        ));
-    }
-    if !start.is_finite()
-        || !end.is_finite()
-        || start < 0.0
-        || end <= start
-        || end > audio.duration() + 1e-9
-    {
-        return Err(AppError::new("InvalidView", "分析范围必须位于当前音频内"));
-    }
-    let first = (start * audio.sample_rate as f64).floor() as usize;
-    let last = ((end * audio.sample_rate as f64).ceil() as usize).min(audio.samples.len());
-    if first >= last {
-        return Err(AppError::new("InvalidView", "分析范围内没有采样帧"));
-    }
-    let count = last - first;
-    let width = pixels.clamp(32, 1024).min(count);
-    let peaks = (0..width)
-        .map(|i| {
-            let a = first + i * count / width;
-            let b = first + (i + 1) * count / width;
-            audio.samples[a..b]
-                .iter()
-                .fold([f32::INFINITY, f32::NEG_INFINITY], |[lo, hi], &s| {
-                    [lo.min(s), hi.max(s)]
-                })
-        })
-        .collect();
-    let spectrum = spectral.then(|| {
-        let bins = fft_size / 2 + 1;
-        let max_columns = width.clamp(4, 384).min(magnitude_budget / bins);
-        let hop = 128.max(count.div_ceil(max_columns - 2));
-        let first_center = first / hop * hop;
-        let last_center = last.div_ceil(hop) * hop;
-        let columns = (last_center - first_center) / hop + 1;
-        let window: Vec<f32> = (0..fft_size)
-            .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / fft_size as f32).cos())
-            .collect();
-        let normalization: f32 = window.iter().sum();
-        let fft = FftPlanner::<f32>::new().plan_fft_forward(fft_size);
-        let mut buffer = vec![Complex::default(); fft_size];
-        let mut scratch = vec![Complex::default(); fft.get_inplace_scratch_len()];
-        let mut magnitudes = Vec::with_capacity(columns * bins);
-        for column in 0..columns {
-            let center = first_center + column * hop;
-            for (i, value) in buffer.iter_mut().enumerate() {
-                let source = center as isize + i as isize - (fft_size / 2) as isize;
-                let sample = if source >= 0 {
-                    audio.samples.get(source as usize).copied().unwrap_or(0.0)
-                } else {
-                    0.0
-                };
-                *value = Complex::new(sample * window[i], 0.0);
-            }
-            fft.process_with_scratch(&mut buffer, &mut scratch);
-            for (i, value) in buffer[..bins].iter().enumerate() {
-                let factor = if i == 0 || i == bins - 1 { 1.0 } else { 2.0 };
-                let amplitude = value.norm() * factor / normalization;
-                let db = (20.0 * amplitude.max(1e-5).log10()).clamp(FLOOR_DB, 0.0);
-                magnitudes.push(((db - FLOOR_DB) / -FLOOR_DB * 255.0).round() as u8);
-            }
-        }
-        Spectrum {
-            columns,
-            bins,
-            fft_size,
-            first_center: first_center as f64 / audio.sample_rate as f64,
-            frame_step: hop as f64 / audio.sample_rate as f64,
-            floor_db: FLOOR_DB,
-            ceiling_db: 0.0,
-            magnitudes,
-            sampled_overview: hop > 128,
-        }
-    });
-    Ok(Analysis {
-        start: first as f64 / audio.sample_rate as f64,
-        end: last as f64 / audio.sample_rate as f64,
-        peaks,
-        spectrum,
-        channel_analyses: Vec::new(),
-    })
+    Analyzer::new(audio.clone()).analyze(
+        AnalysisRequest {
+            start,
+            end,
+            pixels,
+            spectral,
+            window_size: fft_size.unwrap_or(DEFAULT_FFT_SIZE),
+            zero_padding: 1,
+        },
+        check,
+    )
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -177,6 +304,7 @@ mod tests {
             samples: Arc::new(samples),
             source_samples: Vec::new(),
             source: None,
+            stream: None,
             sample_rate: 16000,
             channels: 1,
         }
@@ -238,7 +366,8 @@ mod tests {
             .max_by_key(|(_, value)| *value)
             .unwrap();
         assert_eq!(peak.0, 64); // 1000 Hz / (16000 / 1024)
-        let db = *peak.1 as f32 / 255.0 * 100.0 - 100.0;
+        let db =
+            *peak.1 as f32 / 255.0 * (spectrum.ceiling_db - spectrum.floor_db) + spectrum.floor_db;
         assert!((db + 6.0206).abs() < 0.4);
     }
     #[test]
@@ -259,7 +388,7 @@ mod tests {
         assert_eq!(result.peaks.len(), 1024);
         let spectrum = result.spectrum.unwrap();
         assert!(spectrum.magnitudes.len() <= MAX_MAGNITUDES);
-        assert!(spectrum.sampled_overview);
+        assert!(!spectrum.sampled_overview);
         assert!(analyze(&long, f64::NAN, 1.0, 100, true, Some(1024)).is_err());
         assert!(analyze(&long, 2.0, 1.0, 100, true, Some(1024)).is_err());
         assert!(analyze(&long, 0.0, 11.0, 100, true, Some(1024)).is_err());
@@ -283,7 +412,7 @@ mod tests {
             let s = result.spectrum.unwrap();
             assert_eq!(s.fft_size, size);
             assert_eq!(s.bins, size / 2 + 1);
-            assert!(s.columns <= 384 && s.magnitudes.len() <= MAX_MAGNITUDES);
+            assert!(s.columns <= 1024 && s.magnitudes.len() <= MAX_MAGNITUDES);
             assert!(s.first_center <= result.start);
             assert!(s.first_center + (s.columns - 1) as f64 * s.frame_step >= result.end);
             // Quantized dB values may plateau around the peak of a long Hann window.
@@ -308,5 +437,187 @@ mod tests {
             4096
         );
         assert!(analyze(&audio, 0.0, 1.0, 384, true, Some(1234)).is_err());
+    }
+}
+
+#[cfg(test)]
+mod audacity_alignment_tests {
+    use super::*;
+    use std::cell::Cell;
+    fn tone(hz: f32) -> AudioData {
+        AudioData {
+            samples: Arc::new(
+                (0..160000)
+                    .map(|i| 0.25 * (std::f32::consts::TAU * hz * i as f32 / 16000.0).sin())
+                    .collect(),
+            ),
+            source_samples: vec![],
+            source: None,
+            stream: None,
+            sample_rate: 16000,
+            channels: 1,
+        }
+    }
+    fn request() -> AnalysisRequest {
+        AnalysisRequest {
+            start: 0.25,
+            end: 5.25,
+            pixels: 900,
+            spectral: true,
+            window_size: 4096,
+            zero_padding: 2,
+        }
+    }
+    #[test]
+    fn waveform_impulse_and_padded_spectrum_have_the_same_time_origin() {
+        let mut audio = tone(1000.0);
+        let mut samples = vec![0.0; 32000];
+        samples[16000] = 1.0;
+        audio.samples = Arc::new(samples);
+        for padding in [1, 2] {
+            let result = Analyzer::new(audio.clone())
+                .analyze(
+                    AnalysisRequest {
+                        start: 0.9,
+                        end: 1.1,
+                        pixels: 900,
+                        spectral: true,
+                        window_size: 4096,
+                        zero_padding: padding,
+                    },
+                    &|| Ok(()),
+                )
+                .unwrap();
+            let wave_bin = result.peaks.iter().position(|p| p[1] == 1.0).unwrap();
+            let wave_step = (result.end - result.start) / result.peaks.len() as f64;
+            let wave_time = result.start + (wave_bin as f64 + 0.5) * wave_step;
+            assert!((wave_time - 1.0).abs() <= wave_step / 2.0 + 1.0 / 16000.0);
+            let spectrum = result.spectrum.unwrap();
+            let center = ((1.0 - spectrum.first_center) / spectrum.frame_step).round() as usize;
+            let peak = spectrum
+                .magnitudes
+                .chunks(spectrum.bins)
+                .map(|c| c[4])
+                .max()
+                .unwrap();
+            assert_eq!(spectrum.magnitudes[center * spectrum.bins + 4], peak);
+            let spectrum_time = spectrum.first_center + center as f64 * spectrum.frame_step;
+            assert!(
+                (spectrum_time - wave_time).abs()
+                    <= (spectrum.frame_step + wave_step) / 2.0 + 1.0 / 16000.0
+            );
+        }
+    }
+
+    #[test]
+    fn padded_and_unpadded_hann_preserve_the_calibrated_tone_level() {
+        let mut session = Analyzer::new(tone(1000.0));
+        for zero_padding in [1, 2] {
+            let r = session
+                .analyze(
+                    AnalysisRequest {
+                        zero_padding,
+                        ..request()
+                    },
+                    &|| Ok(()),
+                )
+                .unwrap();
+            let s = r.spectrum.unwrap();
+            assert_eq!(s.window_size, 4096);
+            assert_eq!(s.fft_size, 4096 * zero_padding);
+            let bin = 256 * zero_padding;
+            let value = s.magnitudes[(s.columns / 2) * s.bins + bin];
+            let db = s.floor_db + value as f32 / 255.0 * (s.ceiling_db - s.floor_db);
+            assert!((db - (-12.0412)).abs() <= 0.314);
+            assert!(r.work.computed_columns > 0);
+        }
+        assert!(session
+            .analyze(
+                AnalysisRequest {
+                    zero_padding: 3,
+                    ..request()
+                },
+                &|| Ok(())
+            )
+            .is_err());
+    }
+    #[test]
+    fn overlapping_pan_reuses_columns_and_matches_a_fresh_analysis() {
+        let audio = tone(1000.0);
+        let mut session = Analyzer::new(audio.clone());
+        let first = session.analyze(request(), &|| Ok(())).unwrap();
+        let panned = AnalysisRequest {
+            start: 0.26,
+            end: 5.26,
+            ..request()
+        };
+        let next = session.analyze(panned, &|| Ok(())).unwrap();
+        assert!(next.work.reused_columns > first.work.computed_columns * 9 / 10);
+        assert!(next.work.computed_columns < 10);
+        let expected = Analyzer::new(audio).analyze(panned, &|| Ok(())).unwrap();
+        assert_eq!(
+            next.spectrum.unwrap().magnitudes,
+            expected.spectrum.unwrap().magnitudes
+        );
+        let separate = Analyzer::new(tone(2000.0))
+            .analyze(panned, &|| Ok(()))
+            .unwrap();
+        assert_eq!(separate.work.reused_columns, 0);
+        assert!(separate.work.computed_columns > 0);
+    }
+    #[test]
+    fn cancellation_keeps_complete_cached_columns_without_publishing_partial_results() {
+        let audio = tone(1000.0);
+        let mut session = Analyzer::new(audio.clone());
+        let checks = Cell::new(0);
+        let result = session.analyze(request(), &|| {
+            checks.set(checks.get() + 1);
+            if checks.get() > 20 {
+                Err(AppError::new("Cancelled", "test"))
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(result.err().unwrap().code, "Cancelled");
+        let next = session.analyze(request(), &|| Ok(())).unwrap();
+        let fresh = Analyzer::new(audio).analyze(request(), &|| Ok(())).unwrap();
+        assert_eq!(
+            next.spectrum.unwrap().magnitudes,
+            fresh.spectrum.unwrap().magnitudes
+        );
+        assert!(next.work.cache_bytes <= CACHE_BYTES);
+    }
+    #[test]
+    fn thirty_two_channels_and_padding_stay_within_output_and_cache_budgets() {
+        let mut audio = tone(1000.0);
+        audio.channels = 32;
+        audio.source_samples = (0..32).map(|_| audio.samples.clone()).collect();
+        let mut session = Analyzer::new(audio);
+        for offset in [0.0, 0.5, 1.0, 2.0] {
+            let r = session
+                .analyze(
+                    AnalysisRequest {
+                        start: offset,
+                        end: offset + 5.0,
+                        window_size: 8192,
+                        ..request()
+                    },
+                    &|| Ok(()),
+                )
+                .unwrap();
+            assert!(
+                r.channel_analyses
+                    .iter()
+                    .map(|a| a.spectrum.as_ref().unwrap().magnitudes.len())
+                    .sum::<usize>()
+                    <= MAX_MAGNITUDES
+            );
+            assert!(r.channel_analyses.iter().all(|a| a
+                .spectrum
+                .as_ref()
+                .unwrap()
+                .resolution_limited));
+            assert!(r.work.cache_bytes <= CACHE_BYTES);
+        }
     }
 }

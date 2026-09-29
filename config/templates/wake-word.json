@@ -1,9 +1,9 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "wake-word",
   "name": "唤醒词标注",
   "minimumDurationMs": 1,
-  "timePrecision": 9,
+  "timePrecision": 3,
   "fields": [
     {
       "key": "wake_word",
@@ -87,6 +87,13 @@
       "default": "no"
     },
     {
+      "key": "machine_wake_response",
+      "label": "包含机器唤醒应答声",
+      "kind": "boolean",
+      "required": false,
+      "default": "no"
+    },
+    {
       "key": "note",
       "label": "备注",
       "kind": "text",
@@ -98,5 +105,75 @@
         "唤醒过程中机器运动自噪"
       ]
     }
-  ]
+  ],
+  "revision": 1,
+  "presentation": {
+    "primaryField": "wake_word"
+  },
+  "ui": {
+    "groups": [
+      {
+        "id": "content",
+        "label": "标注内容",
+        "showHeading": false,
+        "items": [
+          {
+            "field": "wake_word",
+            "widget": "input"
+          },
+          {
+            "field": "speaker_type",
+            "widget": "radio"
+          },
+          {
+            "field": "acoustic_environment",
+            "widget": "radio"
+          }
+        ]
+      },
+      {
+        "id": "audio",
+        "label": "声音特征",
+        "showHeading": false,
+        "items": [
+          {
+            "field": "mixed_voice",
+            "widget": "checkbox",
+            "width": "half"
+          },
+          {
+            "field": "tts_interrupt_wake",
+            "widget": "checkbox",
+            "width": "half"
+          },
+          {
+            "field": "two_people_wake",
+            "widget": "checkbox",
+            "width": "half"
+          },
+          {
+            "field": "quiet_voice_low_snr",
+            "widget": "tristate",
+            "width": "half"
+          },
+          {
+            "field": "machine_wake_response",
+            "widget": "checkbox",
+            "width": "half"
+          }
+        ]
+      },
+      {
+        "id": "notes",
+        "label": "补充说明",
+        "showHeading": false,
+        "items": [
+          {
+            "field": "note",
+            "widget": "combobox"
+          }
+        ]
+      }
+    ]
+  }
 }

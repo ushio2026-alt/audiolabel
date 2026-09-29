@@ -1,4 +1,6 @@
-//! Uses the real Player/CPAL output pipeline, muted, against disposable test audio.
+#[path = "../src/playback_buffer.rs"]
+mod playback_buffer;
+// Uses the real Player/CPAL output pipeline, muted, against disposable test audio.
 #[path = "../src/playback.rs"]
 mod playback;
 use std::{
@@ -10,7 +12,8 @@ fn main() {
     let root = std::env::args().nth(1).expect("fixture path required");
     let root = Path::new(&root);
     assert!(root.join(".audiolabel-benchmark").is_file());
-    let player = playback::Player::new();
+    let player =
+        playback::Player::new(std::sync::Arc::new(audiolabel_core::tasks::TaskPool::new()));
     player
         .configure(playback::Mix {
             muted: true,

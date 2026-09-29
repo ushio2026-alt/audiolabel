@@ -30,7 +30,7 @@ export function NativeMenus({
     const update = () =>
       setEditing(
         !!document.activeElement?.closest(
-          'input,textarea,select,[role="combobox"],[role="slider"],[role="dialog"],[contenteditable="true"]',
+          'input,textarea,select,[role="combobox"],[role="slider"],[role="dialog"],[contenteditable="true"],[data-shortcut-recorder]',
         ),
       );
     const blur = () => queueMicrotask(update);
@@ -96,7 +96,12 @@ export function NativeMenus({
                     ...(item.checked === undefined
                       ? {}
                       : { checked: item.checked }),
-                    action: () => latest()?.action(),
+                    action: () => {
+                      // Menu replacement is async; an old accelerator must not
+                      // execute a command while the user is recording a key.
+                      if (document.activeElement?.closest('[data-shortcut-recorder]')) return;
+                      latest()?.action();
+                    },
                   },
             ];
           });
@@ -105,7 +110,7 @@ export function NativeMenus({
             text: "AudioLabel",
             items: [
               {
-                item: { About: { name: "AudioLabel", version: "0.1.0" } },
+                item: { About: { name: __APP_NAME__, version: __APP_VERSION__ } },
                 text: t("关于 AudioLabel"),
               },
               { item: "Separator" },

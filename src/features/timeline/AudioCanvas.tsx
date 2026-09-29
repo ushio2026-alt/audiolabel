@@ -1,11 +1,12 @@
+import type { AxisTick } from "./axis-ticks";
 import { roseus } from "./roseus";
+import { spectrumRaster } from "./spectrum-raster";
 import { t, useLocale } from "../../lib/i18n";
-import { memo, useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { Analysis } from "../../lib/contracts";
-import { amplitudeTicks, fractionAt, type Range, type TimeTick } from "./model";
+import { fractionAt, type Range, type TimeTick } from "./model";
 import {
-  spectrumRowBins,
-  frequencyTicks,
+  canvasColorTokens,
   spectrumExtent,
   type DisplaySettings,
 } from "./display-model";
@@ -23,11 +24,13 @@ export const AudioCanvas = memo(function AudioCanvas({
   display,
   channelLabel,
   rasterMaxHeight = 1024,
+  yTicks,
 }: {
   channelLabel?: string;
   rasterMaxHeight?: number;
   analysis: Analysis;
-  mode: ViewMode;
+  mode: Exclude<ViewMode, "both">;
+  yTicks: AxisTick[];
   theme: string;
   height: number;
   width: number;
@@ -45,22 +48,25 @@ export const AudioCanvas = memo(function AudioCanvas({
     key: string;
     bitmap: HTMLCanvasElement;
   } | null>(null);
-  useEffect(() => {
+  const draw = useCallback(() => {
     const element = canvas.current,
       ctx = element?.getContext("2d");
-    if (!element || !ctx) return;
+    if (!element || !ctx || width <= 0 || height <= 0) return;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    element.width = Math.round(width * dpr);
-    element.height = Math.round(height * dpr);
-    ctx.scale(element.width / width, element.height / height);
+    const pixelWidth = Math.round(width * dpr), pixelHeight = Math.round(height * dpr);
+    if (element.width !== pixelWidth) element.width = pixelWidth;
+    if (element.height !== pixelHeight) element.height = pixelHeight;
+    ctx.setTransform(element.width / width, 0, 0, element.height / height, 0, 0);
     const css = getComputedStyle(element),
       token = (name: string) => css.getPropertyValue(name).trim();
-    const waveHeight = mode === "both" ? height / 2 : height;
-    const spectralTop = mode === "both" ? waveHeight : 0;
-    ctx.fillStyle = display.spectrumBackground ?? token("--canvas");
+    const waveHeight = height;
+    const spectralTop = 0;
+    ctx.fillStyle =
+      display.spectrumBackground ?? token(canvasColorTokens.spectrumBackground);
     ctx.fillRect(0, 0, width, height);
     if (mode !== "spectrum") {
-      ctx.fillStyle = display.waveBackground ?? token("--canvas");
+      ctx.fillStyle =
+        display.waveBackground ?? token(canvasColorTokens.waveBackground);
       ctx.fillRect(0, 0, width, waveHeight);
     }
     if (mode !== "waveform" && analysis.spectrum) {
@@ -69,7 +75,7 @@ export const AudioCanvas = memo(function AudioCanvas({
         rasterMaxHeight,
         Math.max(64, Math.ceil((height - spectralTop) / 64) * 64),
       );
-      const key = `${rasterHeight}/${theme}/${display.palette}/${display.dynamicRange}/${display.frequencyScale}/${sampleRate}`;
+      const key = `${rasterHeight}/${theme}/${display.palette}/${display.dynamicRange}/${display.frequencyScale}/${display.minFrequency}/${display.maxFrequency}/${display.spectrumGain}/${display.frequencyGain}/${sampleRate}`;
       if (raster.current?.spectrum !== s || raster.current.key !== key) {
         const bitmap = document.createElement("canvas");
         bitmap.width = s.columns;
@@ -95,44 +101,7 @@ export const AudioCanvas = memo(function AudioCanvas({
                       .split(",")
                       .map(Number),
                   );
-        const palette = Array.from({ length: 256 }, (_, value) => {
-          const db = s.floorDb + (value / 255) * (s.ceilingDb - s.floorDb);
-          const scaled =
-            Math.max(
-              0,
-              Math.min(1, (db + display.dynamicRange) / display.dynamicRange),
-            ) *
-            (stops.length - 1);
-          const index = Math.min(stops.length - 2, Math.floor(scaled)),
-            mix = scaled - index;
-          return stops[index].map((v, i) =>
-            Math.round(v + (stops[index + 1][i] - v) * mix),
-          );
-        });
-        for (let y = 0; y < bitmap.height; y++) {
-          const [low, high] = spectrumRowBins(
-            y,
-            bitmap.height,
-            s.fftSize,
-            sampleRate,
-            display.frequencyScale,
-          );
-          for (let x = 0; x < s.columns; x++) {
-            let magnitude = 0;
-            for (let bin = low; bin <= high; bin++)
-              magnitude = Math.max(magnitude, s.magnitudes[x * s.bins + bin]);
-            const offset = (y * s.columns + x) * 4;
-            const color = palette[magnitude];
-            pixels.data[offset] = color[0];
-            pixels.data[offset + 1] = color[1];
-            pixels.data[offset + 2] = color[2];
-            pixels.data[offset + 3] =
-              s.floorDb + (magnitude / 255) * (s.ceilingDb - s.floorDb) <=
-              -display.dynamicRange
-                ? 0
-                : 255;
-          }
-        }
+        spectrumRaster(s, bitmap.height, sampleRate, display, stops, pixels.data);
         target.putImageData(pixels, 0, 0);
         raster.current = { spectrum: s, key, bitmap };
       }
@@ -154,7 +123,6 @@ export const AudioCanvas = memo(function AudioCanvas({
       );
     }
     // The exact same tick fractions drive axes AND grids in every view.
-    ctx.strokeStyle = token("--grid");
     ctx.lineWidth = 1;
     const line = (x1: number, y1: number, x2: number, y2: number) => {
       ctx.beginPath();
@@ -163,22 +131,23 @@ export const AudioCanvas = memo(function AudioCanvas({
       ctx.stroke();
     };
     if (mode !== "spectrum" && display.waveGrid) {
-      ctx.strokeStyle = display.waveGridColor ?? token("--grid");
+      ctx.strokeStyle =
+        display.waveGridColor ?? token(canvasColorTokens.waveGridColor);
       for (const tick of ticks.filter((t) => t.major))
         line(tick.fraction * width, 0, tick.fraction * width, waveHeight);
     }
     if (mode !== "waveform" && display.spectrumGrid) {
-      ctx.strokeStyle = display.spectrumGridColor ?? token("--grid");
+      ctx.strokeStyle =
+        display.spectrumGridColor ?? token(canvasColorTokens.spectrumGridColor);
       for (const tick of ticks.filter((t) => t.major))
         line(tick.fraction * width, spectralTop, tick.fraction * width, height);
     }
     if (mode !== "spectrum") {
-      ctx.strokeStyle = display.waveGridColor ?? token("--grid");
+      ctx.strokeStyle =
+        display.waveGridColor ?? token(canvasColorTokens.waveGridColor);
       if (display.waveGrid)
-        for (const tick of amplitudeTicks(
-          amplitudeZoom,
-          waveHeight,
-          display.amplitudeScale,
+        for (const tick of yTicks.filter(
+          (tick) => tick.fraction > 0 && tick.fraction < 1,
         ))
           line(
             0,
@@ -207,8 +176,11 @@ export const AudioCanvas = memo(function AudioCanvas({
       ctx.stroke();
     }
     if (mode !== "waveform" && display.spectrumGrid) {
-      ctx.strokeStyle = display.spectrumGridColor ?? token("--grid");
-      for (const tick of frequencyTicks(sampleRate / 2, display.frequencyScale))
+      ctx.strokeStyle =
+        display.spectrumGridColor ?? token(canvasColorTokens.spectrumGridColor);
+      for (const tick of yTicks.filter(
+        (tick) => tick.fraction > 0 && tick.fraction < 1,
+      ))
         line(
           0,
           spectralTop + tick.fraction * (height - spectralTop),
@@ -216,6 +188,8 @@ export const AudioCanvas = memo(function AudioCanvas({
           spectralTop + tick.fraction * (height - spectralTop),
         );
     }
+    // Hide the static placeholder only after the new spectrum has actually been painted.
+    element.dataset.ready = String(mode === "waveform" || !!analysis.spectrum);
   }, [
     analysis,
     mode,
@@ -228,7 +202,12 @@ export const AudioCanvas = memo(function AudioCanvas({
     sampleRate,
     display,
     rasterMaxHeight,
+    yTicks,
   ]);
+  // Overview peaks are already available. Paint them before exposing the new file.
+  useLayoutEffect(() => { if (mode === "waveform") draw(); }, [draw, mode]);
+  // Color rasterization stays out of the synchronous layout effect.
+  useEffect(() => { if (mode === "spectrum") draw(); }, [draw, mode]);
   return (
     <canvas
       ref={canvas}

@@ -22,7 +22,7 @@ it("places each FFT center at the waveform time without stretching the viewport"
   expect(extent.x).toBeLessThan(0);
 });
 it("uses invertible frequency coordinates and actual dB positions", () => {
-  for (const scale of ["linear", "log"] as const)
+  for (const scale of ["linear", "log", "mel"] as const)
     for (const t of frequencyTicks(8000, scale))
       expect(frequencyAt(t.fraction, 8000, scale)).toBeCloseTo(t.value, 6);
   const db = amplitudeTicks(1, 700).find((t) => t.label === "-6")!;
@@ -36,7 +36,7 @@ it("uses invertible frequency coordinates and actual dB positions", () => {
 });
 it("carries rounded time over minute/hour boundaries and supports microseconds", () => {
   expect(
-    formatTime(3599.9999996, { ...defaultTimeDisplay, precision: "6" }),
+    formatTime(3599.9999996, { format: "clock", precision: "6" }),
   ).toBe("1:00:00.000000");
   expect(formatTime(1.0000625, { format: "seconds", precision: "6" })).toBe(
     "1.000063",
@@ -47,13 +47,13 @@ it("carries rounded time over minute/hour boundaries and supports microseconds",
 });
 it("does not drop a narrow spectral peak between downsampled image rows", async () => {
   const { spectrumRowBins } = await import("./display-model");
-  for (const scale of ["linear", "log"] as const) {
+  for (const scale of ["linear", "log", "mel"] as const) {
     const ranges = Array.from({ length: 80 }, (_, y) =>
       spectrumRowBins(y, 80, 8192, 16000, scale),
     );
     for (const hz of [100, 997, 2000, 7990]) {
       const bin = Math.round((hz * 8192) / 16000);
-      expect(ranges.some(([lo, hi]) => lo <= bin && bin <= hi)).toBe(true);
+      expect(ranges.some(([lo, hi]) => lo <= bin && bin < hi)).toBe(true);
     }
   }
 });
@@ -76,3 +76,57 @@ it("places linear amplitude labels at equal intervals in short and tall panes", 
       ).toBe(true);
     }
 });
+it("adds frequency detail with height and keeps logarithmic labels apart including endpoints", () => {
+  for (const scale of ["linear", "log", "mel"] as const) {
+    const short = frequencyTicks(8000, scale, 80);
+    const tall = frequencyTicks(8000, scale, 640);
+    expect(tall.length).toBeGreaterThan(short.length);
+    for (const height of [48, 80, 192, 640]) {
+      const ticks = frequencyTicks(8000, scale, height);
+      expect(ticks[0].fraction).toBeCloseTo(0);
+      expect(ticks.at(-1)!.fraction).toBeCloseTo(1);
+      for (let i = 1; i < ticks.length; i++)
+        expect(
+          (ticks[i].fraction - ticks[i - 1].fraction) * height,
+        ).toBeGreaterThanOrEqual(23.99);
+      expect(new Set(ticks.map((t) => t.label)).size).toBe(ticks.length);
+      for (const tick of ticks)
+        expect(frequencyAt(tick.fraction, 8000, scale)).toBeCloseTo(tick.value);
+    }
+  }
+});
+it("uses taller waveform panes for finer amplitude ticks without label collisions", () => {
+  expect(amplitudeTicks(1, 640, "linear").length).toBeGreaterThan(
+    amplitudeTicks(1, 192, "linear").length,
+  );
+  for (const scale of ["linear", "db"] as const)
+    for (const height of [48, 80, 192, 640]) {
+      const ticks = amplitudeTicks(1, height, scale).sort(
+        (a, b) => a.fraction - b.fraction,
+      );
+      for (let i = 1; i < ticks.length; i++)
+        expect(
+          (ticks[i].fraction - ticks[i - 1].fraction) * height,
+        ).toBeGreaterThanOrEqual(23.99);
+    }
+});
+it("reserves label spacing when a small pane uses an enlarged interface font", () => {
+  const ticks = amplitudeTicks(1, 44, "linear", 26);
+  expect(ticks).toHaveLength(2);
+  expect(frequencyTicks(8000, "linear", 44, 26)).toHaveLength(2);
+});
+it("keeps frequency labels unique for speech, music and high-rate sources", () => {
+  for (const nyquist of [4000, 8000, 11025, 22050, 24000, 96000])
+    for (const scale of ["linear", "log", "mel"] as const)
+      for (const height of [48, 96, 400, 1200]) {
+        const ticks = frequencyTicks(nyquist, scale, height);
+        expect(new Set(ticks.map((t) => t.label)).size).toBe(ticks.length);
+        for (const tick of ticks)
+          expect(frequencyAt(tick.fraction, nyquist, scale)).toBeCloseTo(
+            tick.value,
+            6,
+          );
+      }
+});
+
+it("defaults the ruler, selection and playback display to seconds", () => { expect(formatTime(61.25, defaultTimeDisplay)).toBe("61.250"); });

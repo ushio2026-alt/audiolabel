@@ -5,7 +5,7 @@ import { Separator } from "./separator";
 import * as Primitive from "@radix-ui/react-menubar";
 import { Check, ChevronRight } from "lucide-react";
 export type MenuAction = {
-  id?: ActionId;
+  id?: ActionId | `quick:${string}`;
   children?: MenuAction[];
   separatorBefore?: boolean;
   label: string;
@@ -111,4 +111,11 @@ export function menuLeaves(items: MenuAction[]): MenuAction[] {
         }))
       : [item],
   );
+}
+
+/** Blocking a modal must never mutate the commands used inside that modal. */
+export function blockMenus(menus: { label: string; items: MenuAction[] }[], blocked: boolean) {
+  const block = (item: MenuAction): MenuAction => ({ ...item, disabled: blocked || item.disabled,
+    ...(item.children ? { children: item.children.map(block) } : {}) });
+  return menus.map((menu) => ({ ...menu, items: menu.items.map(block) }));
 }

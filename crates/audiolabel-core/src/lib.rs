@@ -1,7 +1,10 @@
 pub mod analysis;
+pub mod analysis_wire;
+pub mod annotation_files;
 pub mod audio;
 pub mod audio_cache;
 pub mod config;
+pub mod checks;
 pub mod database;
 pub mod document;
 pub mod extensions;
@@ -50,3 +53,10 @@ impl From<rusqlite::Error> for AppError {
     }
 }
 pub type Result<T> = std::result::Result<T, AppError>;
+
+pub mod statistics;
+pub mod tasks;
+
+pub mod focus;
+
+pub mod templates;

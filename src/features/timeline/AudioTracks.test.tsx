@@ -1,0 +1,74 @@
+// @vitest-environment jsdom
+import { act, useLayoutEffect } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { AudioTracks } from './AudioTracks';
+import { AudioCanvas } from './AudioCanvas';
+import { defaultDisplay } from './display-model';
+import type { Analysis } from '../../lib/contracts';
+const analysis: Analysis = { start: 0, end: 8, peaks: [[-0.5, 0.5]], spectrum: null };
+const shared = { theme: 'dark', ticks: [], amplitudeZoom: 1, view: [0, 8] as [number, number], sampleRate: 16000, display: defaultDisplay };
+let host: HTMLDivElement;
+let root: ReturnType<typeof createRoot>;
+let draws: { width: number; height: number }[];
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 180));
+  draws = [];
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function(this: HTMLCanvasElement) {
+    return { scale() {}, setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
+      fillRect: () => draws.push({ width: this.width, height: this.height }),
+      createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+      putImageData() {}, drawImage() {},
+    } as unknown as CanvasRenderingContext2D;
+  });
+  host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+});
+
+it('marks a spectrum ready only after drawing, and resets readiness for the next file', () => {
+  const ready: Analysis = { ...analysis, spectrum: { columns: 1, bins: 3, fftSize: 4, firstCenter: 0, frameStep: 1, floorDb: -160, ceilingDb: 0, magnitudes: new Uint8Array([0, 160, 120]), sampledOverview: false } };
+  const render = (key: string, data: Analysis, analysisError = false) => act(() => root.render(<AudioTracks key={key} {...shared} analysis={data} channels={1} mode="spectrum" selectedChannels={[]} selection={[0, 0]} controls={() => null} viewportHeight={180} onHeightChange={() => {}} analysisError={analysisError} />));
+  render('a', analysis);
+  expect(host.querySelector('canvas')?.getAttribute('data-ready')).toBe('false');
+  render('a', ready);
+  expect(host.querySelector('canvas')?.getAttribute('data-ready')).toBe('true');
+  render('b', analysis);
+  expect(host.querySelector('canvas')?.getAttribute('data-ready')).toBe('false');
+  render('b', analysis, true);
+  expect(host.textContent).toContain('频谱暂不可用');
+  expect(host.textContent).not.toContain('频谱准备中');
+});
+afterEach(() => { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+
+it('paints at the measured size on both initial mount and a file remount without waiting for ResizeObserver', () => {
+  const render = (key: string) => act(() => root.render(<AudioTracks key={key} {...shared} analysis={analysis} channels={1} mode="waveform" selectedChannels={[]} selection={[0, 0]} controls={() => null} viewportHeight={180} onHeightChange={() => {}} />));
+  render('a');
+  const first = host.querySelector('canvas');
+  render('b');
+  expect(host.querySelector('canvas')).not.toBe(first);
+  expect(draws.length).toBeGreaterThan(0);
+  expect(draws.every(draw => draw.width === 600 && draw.height === 180)).toBe(true);
+});
+
+it('paints a ready waveform before the parent layout phase completes', () => {
+  let paintedBeforeLayout = false;
+  function Parent() {
+    useLayoutEffect(() => { paintedBeforeLayout = draws.length > 0; }, []);
+    return <AudioCanvas {...shared} analysis={analysis} mode="waveform" height={180} width={600} yTicks={[]} />;
+  }
+  act(() => root.render(<Parent />));
+  expect(paintedBeforeLayout).toBe(true);
+});
+
+it('keeps expensive spectrum paint out of the layout phase and shows a static pending state', () => {
+  let drawsInLayout = -1;
+  function Parent() {
+    useLayoutEffect(() => { drawsInLayout = draws.length; }, []);
+    return <AudioTracks {...shared} analysis={analysis} channels={1} mode="spectrum" selectedChannels={[]} selection={[0, 0]} controls={() => null} viewportHeight={180} onHeightChange={() => {}} />;
+  }
+  act(() => root.render(<Parent />));
+  expect(drawsInLayout).toBe(0);
+  expect(host.textContent).toContain('频谱准备中');
+  expect(host.querySelector('.spectrum-placeholder .spinner')).toBeNull();
+});

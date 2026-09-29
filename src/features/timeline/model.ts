@@ -1,3 +1,4 @@
+import { axisDivisions, axisTickGap } from "./axis-ticks";
 export type Range = [number, number];
 export function constrainView(
   start: number,
@@ -128,30 +129,36 @@ export function amplitudeTicks(
   zoom: number,
   pixels: number,
   scale: "linear" | "db" = "db",
+  gap = axisTickGap,
 ) {
   if (scale === "linear") {
-    const divisions = pixels >= 160 ? 8 : pixels >= 80 ? 4 : 2;
+    const divisions = axisDivisions(pixels, gap);
     return Array.from({ length: divisions + 1 }, (_, i) => {
       const fraction = i / divisions;
       const value = (1 - 2 * fraction) / zoom;
-      return { fraction, label: `${value > 0 ? "+" : ""}${+value.toFixed(4)}` };
+      return { fraction, label: `${value > 0 ? "+" : ""}${+value.toFixed(6)}` };
     });
   }
   const result = [{ fraction: 0.5, label: "−∞" }];
-  let previous = -Infinity;
-  for (const db of [0, -3, -6, -9, -12, -18, -24, -36, -48]) {
+  // Keep familiar 6 dB landmarks stable, then fill available space with finer ticks.
+  const candidates = [
+    ...new Set([
+      ...Array.from({ length: 11 }, (_, i) => -i * 6),
+      ...Array.from({ length: 21 }, (_, i) => -i * 3),
+      ...(pixels >= 400 ? Array.from({ length: 61 }, (_, i) => -i) : []),
+    ]),
+  ];
+  for (const db of candidates) {
     const fraction = (1 - 10 ** (db / 20) * zoom) / 2;
     if (
       fraction >= 0 &&
-      (fraction - previous) * pixels >= 14 &&
-      (0.5 - fraction) * pixels >= 14
+      result.every((tick) => Math.abs(tick.fraction - fraction) * pixels >= gap)
     ) {
       result.push(
         { fraction, label: String(db) },
         { fraction: 1 - fraction, label: String(db) },
       );
-      previous = fraction;
     }
   }
-  return result;
+  return result.sort((a, b) => a.fraction - b.fraction);
 }

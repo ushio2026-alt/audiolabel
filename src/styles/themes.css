@@ -1,7 +1,4 @@
 @theme {
-  --font-sans:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-    "Microsoft YaHei", sans-serif;
   --color-background: var(--surface);
   --color-foreground: var(--text);
   --color-primary: var(--accent);
@@ -18,10 +15,20 @@
   --separator: #c7cfd4;
   --motion-fast: 120ms;
   --motion-popup: 160ms;
+  --motion-panel: 180ms;
+  --motion-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
   --surface: #eef0f2;
   --panel: #f8f9fa;
+  --settings-group-background: #ffffff;
+  --settings-group-border: #dce1e5;
+  --settings-group-divider: #e8ecef;
   --raised: #fff;
   --canvas: #f5f8f7;
+  --wave-background: #f8fafc;
+  --wave-grid: #d5dce3;
+  /* Spectral intensity keeps the same dark reference in both UI themes. */
+  --spectrum-background: #080a10;
+  --spectrum-grid: #303640;
   --titlebar: #e7e9ec;
   --input-surface: #fff;
   --text: #26343c;
@@ -49,7 +56,18 @@
   --grid: #b4c6bc77;
   --selection: #34886820;
   --playhead: #236c98;
+  --default-playhead: #236c98;
+  --reference-line: #a86613;
+  --default-reference-line: #a86613;
   --marker: #9c6725;
+  --annotation-label-1-bg: #e8f1fc;
+  --annotation-label-1-fg: #285b90;
+  --annotation-label-2-bg: #e4f3eb;
+  --annotation-label-2-fg: #286749;
+  --annotation-label-3-bg: #eeeafa;
+  --annotation-label-3-fg: #65519a;
+  --annotation-label-4-bg: #fff0df;
+  --annotation-label-4-fg: #875326;
   --annotation-1: #277cb0;
   --annotation-2: #7957ad;
   --annotation-3: #21856b;
@@ -85,8 +103,13 @@
   --separator: #48525d;
   --surface: #22272e;
   --panel: #22272e;
+  --settings-group-background: #292f37;
+  --settings-group-border: #3b434d;
+  --settings-group-divider: #353d46;
   --raised: #2b3139;
   --canvas: #151a20;
+  --wave-background: #14181e;
+  --wave-grid: #303842;
   --titlebar: #2e3238;
   --input-surface: #1c2127;
   --text: #d0d5da;
@@ -108,7 +131,18 @@
   --grid: #50766740;
   --selection: #80bc9826;
   --playhead: #91c5db;
+  --default-playhead: #91c5db;
+  --reference-line: #f2bf69;
+  --default-reference-line: #f2bf69;
   --marker: #d2b278;
+  --annotation-label-1-bg: #233643;
+  --annotation-label-1-fg: #a8cef5;
+  --annotation-label-2-bg: #253b32;
+  --annotation-label-2-fg: #a5d6b9;
+  --annotation-label-3-bg: #342f46;
+  --annotation-label-3-fg: #c7bbed;
+  --annotation-label-4-bg: #443528;
+  --annotation-label-4-fg: #edc39e;
   --annotation-1: #8ac6f1;
   --annotation-2: #bea0e8;
   --annotation-3: #8bcbb0;
@@ -121,4 +155,46 @@
   --wave-amber: #d8b87c;
   --overview-frame: #879d94;
   --overview-fill: #a7c3b518;
+}
+
+/* Fixed preview scenes describe the two themes regardless of the active theme. */
+.theme-scene-light {
+  --thumbnail-background: #edeff1;
+  --thumbnail-sidebar: #dfe3e7;
+  --thumbnail-window: #fff;
+  --thumbnail-line: #cbd1d6;
+}
+.theme-scene-dark {
+  --thumbnail-background: #22272e;
+  --thumbnail-sidebar: #1b2026;
+  --thumbnail-window: #343b43;
+  --thumbnail-line: #67727d;
+}
+:root {
+  --chart-0: #5470c6;
+  --chart-1: #469a68;
+  --chart-2: #c99328;
+  --chart-3: #dc6860;
+  --chart-4: #429ab1;
+  --chart-5: #976cc2;
+  --chart-6: #c57438;
+  --chart-7: #bd6695;
+  --chart-8: #547e96;
+  --chart-9: #83953d;
+  --chart-10: #7b838e;
+  --chart-11: #427878;
+}
+:root[data-theme="dark"] {
+  --chart-0: #7996e5;
+  --chart-1: #73b88d;
+  --chart-2: #dbb053;
+  --chart-3: #e58a83;
+  --chart-4: #6eb6c8;
+  --chart-5: #b694d7;
+  --chart-6: #dc9b68;
+  --chart-7: #d393b6;
+  --chart-8: #83a9bf;
+  --chart-9: #a7b768;
+  --chart-10: #959eaa;
+  --chart-11: #76acac;
 }

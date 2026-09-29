@@ -22,7 +22,13 @@ export function nativeAccelerator(
   binding: string,
   sequenceSteps: ReadonlySet<string> = new Set(),
 ) {
+  // WebView scroll containers also interpret Space. Keep its dispatch and
+  // preventDefault together, including modified Space bindings.
   if (
+    // WKWebView consumes plain typing keys before AppKit menu dispatch. Keep
+    // physical-key actions (including Shift/Option variants) in the WebView.
+    !/(?:^|\+)(?:Control|Meta)\+/.test(binding) ||
+    binding.split("+").at(-1) === "Space" ||
     binding.includes(" ") ||
     sequenceSteps.has(normalizeBinding(binding) ?? "")
   )

@@ -9,6 +9,14 @@ export type RecentSource = {
   path: string;
 };
 
+/** History arrives newest first; each menu group has its own display budget. */
+export function groupRecentSources(sources: readonly RecentSource[]) {
+  return {
+    directories: sources.filter((source) => source.kind === "directory").slice(0, 6),
+    files: sources.filter((source) => source.kind === "file").slice(0, 6),
+  };
+}
+
 /** Synchronizes the Rust-owned history; preview history is limited to this page. */
 export function useRecentSources(
   active: FileItem | undefined,

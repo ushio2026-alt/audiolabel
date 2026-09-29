@@ -8,7 +8,7 @@ import type { AudioDevices } from "../../lib/contracts";
 import { useNotice } from "../notifications/notifications";
 import { t } from "../../lib/i18n";
 export type AudioSettingsHandle = { open: () => void; rescan: () => void };
-export function AudioSettings({ ref }: { ref?: Ref<AudioSettingsHandle> }) {
+export function AudioSettings({ ref, onPreferences }: { ref?: Ref<AudioSettingsHandle>; onPreferences: () => void }) {
   const [open, setOpen] = useState(false);
   const [devices, setDevices] = useState<AudioDevices>({
     devices: [],
@@ -61,6 +61,10 @@ export function AudioSettings({ ref }: { ref?: Ref<AudioSettingsHandle> }) {
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content className="menu-content" sideOffset={5}>
+          <Menu.Item className="menu-item" onSelect={onPreferences}>
+            <AudioLines size={14} />{t("音频内存与波形设置…")}
+          </Menu.Item>
+          <Menu.Separator asChild><Separator /></Menu.Separator>
           <Menu.Sub>
             <Menu.SubTrigger
               className="menu-item"

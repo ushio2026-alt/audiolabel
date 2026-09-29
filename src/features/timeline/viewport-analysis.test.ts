@@ -32,7 +32,7 @@ it("shows the opening overview without IPC and reuses exact viewport analyses", 
   expect(receive).toHaveBeenLastCalledWith(result);
   module.dispose();
 });
-it("coalesces a moving viewport and suppresses a response after disposal", async () => {
+it("starts the first view immediately, coalesces subsequent movement and suppresses disposed replies", async () => {
   vi.useFakeTimers();
   let finish!: (value: Analysis) => void;
   const analyze = vi.fn(
@@ -48,9 +48,10 @@ it("coalesces a moving viewport and suppresses a response after disposal", async
       { view: [i / 100, 2], spectral: true, fftSize: 4096 },
       receive,
     );
+  expect(analyze).toHaveBeenCalledTimes(1);
+  expect(analyze).toHaveBeenCalledWith("a", 0, 2, 1024, true, 4096, 1);
   await vi.advanceTimersByTimeAsync(160);
   expect(analyze).toHaveBeenCalledTimes(1);
-  expect(analyze).toHaveBeenCalledWith("a", 0.99, 2, 1024, true, 4096);
   module.dispose();
   finish({ start: 0.99, end: 2, peaks: [], spectrum: null });
   await vi.advanceTimersByTimeAsync(1);
@@ -63,7 +64,8 @@ it("keeps ten thousand viewport changes bounded while an analysis is still runni
     () => new Promise<Analysis>((resolve) => finishes.push(resolve)),
   );
   const receive = vi.fn();
-  const module = new ViewportAnalysis({ analyze }, "stress", audio);
+  const cancelAnalysis = vi.fn(async () => {});
+  const module = new ViewportAnalysis({ analyze, cancelAnalysis }, "stress", audio);
   module.request({ view: [0, 2], spectral: true, fftSize: 4096 }, receive);
   await vi.advanceTimersByTimeAsync(160);
   for (let i = 0; i < 10000; i++)
@@ -73,6 +75,7 @@ it("keeps ten thousand viewport changes bounded while an analysis is still runni
     );
   await vi.advanceTimersByTimeAsync(160);
   expect(analyze).toHaveBeenCalledTimes(1);
+  expect(cancelAnalysis).toHaveBeenCalledTimes(1);
   finishes[0]({ start: 0, end: 2, peaks: [], spectrum: null });
   await vi.advanceTimersByTimeAsync(1);
   expect(analyze).toHaveBeenCalledTimes(2);
@@ -83,6 +86,7 @@ it("keeps ten thousand viewport changes bounded while an analysis is still runni
     1024,
     true,
     4096,
+    1,
   );
   expect(receive).not.toHaveBeenCalled();
   module.dispose();
@@ -90,4 +94,25 @@ it("keeps ten thousand viewport changes bounded while an analysis is still runni
   await vi.advanceTimersByTimeAsync(1);
   expect(receive).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it("reuses a width bucket but invalidates spectra for new density and padding", async () => {
+  vi.useFakeTimers();
+  const analyze = vi.fn(async (): Promise<Analysis> => ({ start: 1, end: 2, peaks: [], spectrum: null }));
+  const module = new ViewportAnalysis({ analyze }, "a", audio);
+  const request = { view: [1, 2] as [number, number], spectral: true, fftSize: 4096, zeroPadding: 2 as const, pixels: 700 };
+  module.request(request, () => {});
+  await vi.advanceTimersByTimeAsync(160);
+  expect(analyze).toHaveBeenLastCalledWith("a", 1, 2, 768, true, 4096, 2);
+  module.request({ ...request, pixels: 750 }, () => {});
+  await vi.advanceTimersByTimeAsync(160);
+  expect(analyze).toHaveBeenCalledTimes(1);
+  module.request({ ...request, pixels: 900 }, () => {});
+  await vi.advanceTimersByTimeAsync(160);
+  expect(analyze).toHaveBeenLastCalledWith("a", 1, 2, 1024, true, 4096, 2);
+  module.request({ ...request, zeroPadding: 1 }, () => {});
+  await vi.advanceTimersByTimeAsync(160);
+  expect(analyze).toHaveBeenLastCalledWith("a", 1, 2, 768, true, 4096, 1);
+  expect(analyze).toHaveBeenCalledTimes(3);
+  module.dispose();
 });

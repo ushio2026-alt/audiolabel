@@ -1,0 +1,65 @@
+import type { FileItem, TemplateRef } from "../../lib/contracts";
+import defaults from "../../../config/defaults.json";
+
+export type CheckOptions = { overlaps: boolean; singleRecord: boolean; minDuration: number; maxDuration: number; maxIssues: number };
+export const maxCheckIssues = 50000;
+export const defaultCheckOptions: CheckOptions = { overlaps: true, singleRecord: true, minDuration: 0.1, maxDuration: 10, maxIssues: defaults.annotationChecks.maxIssues };
+export type CheckIssue = { row: number | null; severity: "error" | "warning"; message: string };
+export type CheckReport = { revision: string; rows: number; issues: CheckIssue[]; issueCount: number; errors: number; warnings: number };
+export type CheckResult = CheckIssue & { fileId: string; fileName: string; revision: string };
+export type CheckFile = (fileId: string, template: TemplateRef, options: CheckOptions) => Promise<CheckReport>;
+type Snapshot = {
+  phase: "idle" | "running" | "ready" | "cancelled" | "error";
+  scanned: number; total: number; rows: number; emptyFiles: number;
+  issues: CheckResult[]; issueCount: number; errors: number; warnings: number; error: string;
+};
+const initial = (): Snapshot => ({ phase: "idle", scanned: 0, total: 0, rows: 0, emptyFiles: 0, issues: [], issueCount: 0, errors: 0, warnings: 0, error: "" });
+/** One request in flight per panel; stale replies never publish or start the next file. */
+export class ChecksSession {
+  private version = 0;
+  private state = initial();
+  private listeners = new Set<() => void>();
+  constructor(private check: CheckFile) {}
+  getSnapshot = () => this.state;
+  subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
+  private publish(state: Snapshot) { this.state = state; this.listeners.forEach(fn => fn()); }
+  cancel = () => { this.version++; if (this.state.phase === "running") this.publish({ ...this.state, phase: "cancelled" }); };
+  dispose = () => { this.version++; this.listeners.clear(); };
+  async run(files: readonly FileItem[], template: TemplateRef, options: CheckOptions) {
+    this.cancel();
+    const version = this.version;
+    if (!files.length || files.length > 50000 || !Number.isFinite(options.minDuration) ||
+      !Number.isFinite(options.maxDuration) || options.minDuration < 0 || options.maxDuration <= options.minDuration || options.maxDuration > 86400) {
+      this.publish({ ...this.state, phase: "error", error: "检查范围须为 1–50000 个文件，时长范围须有效且不超过 86400 秒" }); return;
+    }
+    if (!Number.isInteger(options.maxIssues) || options.maxIssues < 1 || options.maxIssues > maxCheckIssues) {
+      this.publish({ ...this.state, phase: "error", error: "结果保留上限须为 1–50000 的整数" }); return;
+    }
+    const input = [...files], settings = { ...options }, reference = { ...template };
+    let next: Snapshot = { ...initial(), phase: "running", total: input.length };
+    const retained: CheckResult[] = [];
+    const publish = () => this.publish({ ...next, issues: [...retained] });
+    this.publish(next);
+    let publishedAt = Date.now();
+    for (const file of input) {
+      let report: CheckReport;
+      try { report = await this.check(file.id, reference, { ...settings, maxIssues: Math.max(1, settings.maxIssues - retained.length) }); }
+      catch (error) {
+        report = { revision: "", rows: 0, issues: [{ row: null, severity: "error", message: error instanceof Error ? error.message : String((error as { message?: string })?.message ?? error) }], issueCount: 1, errors: 1, warnings: 0 };
+      }
+      if (version !== this.version) return;
+      retained.push(...report.issues.slice(0, settings.maxIssues - retained.length).map(issue => ({ ...issue, fileId: file.id, fileName: file.name, revision: report.revision })));
+      next = {
+        ...next, scanned: next.scanned + 1, rows: next.rows + report.rows,
+        emptyFiles: next.emptyFiles + (report.rows === 0 && report.errors === 0 ? 1 : 0),
+        errors: next.errors + report.errors, warnings: next.warnings + report.warnings,
+        issueCount: next.issueCount + report.issueCount,
+      };
+      if (Date.now() - publishedAt >= 50 || next.scanned === next.total) {
+        publish(); publishedAt = Date.now();
+      }
+    }
+    next = { ...next, phase: "ready" };
+    publish();
+  }
+}

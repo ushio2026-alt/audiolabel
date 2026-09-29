@@ -10,9 +10,9 @@
   },
   "workspace": {
     "theme": "dark",
-    "leftWidth": 256,
-    "rightWidth": 240,
-    "autoAdvance": false
+    "leftWidth": 288,
+    "rightWidth": 272,
+    "autoAdvance": true
   },
   "shortcuts": {},
   "providers": [],
@@ -28,5 +28,18 @@
       "enabled": false,
       "allowedOrigins": []
     }
-  ]
+  ],
+  "statistics": {
+    "maxFiles": 50000,
+    "maxGroupFields": 4
+  },
+  "annotationChecks": {
+    "maxIssues": 1000
+  },
+  "annotation": {
+    "timePrecision": "milliseconds",
+    "format": "txt",
+    "directory": null
+  },
+  "quickAnnotations": []
 }

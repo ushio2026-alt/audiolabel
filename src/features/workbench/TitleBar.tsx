@@ -8,6 +8,7 @@ import {
   Square,
   X,
   PanelLeft,
+  PanelRight,
   ArrowLeft,
   ArrowRight,
   Search,
@@ -24,9 +25,11 @@ export function TitleBar({
   menus,
   theme,
   left,
+  right,
   canBack,
   canForward,
   onLeft,
+  onRight,
   onBack,
   onForward,
   onSearch,
@@ -37,9 +40,11 @@ export function TitleBar({
   menus: AppMenu;
   theme: string;
   left: boolean;
+  right: boolean;
   canBack: boolean;
   canForward: boolean;
   onLeft: () => void;
+  onRight: () => void;
   onBack: () => void;
   onForward: () => void;
   onSearch: () => void;
@@ -80,7 +85,10 @@ export function TitleBar({
     >
       <NativeMenus menus={menus} platform={platform} onError={onError} />
       {mac ? (
-        <div className="traffic-light-space" aria-hidden="true" />
+        <>
+          <div className="traffic-light-space" aria-hidden="true" />
+          {navigation}
+        </>
       ) : (
         <>
           {navigation}
@@ -94,7 +102,6 @@ export function TitleBar({
         }}
         onDoubleClick={() => action("toggleMaximize")}
       />
-      {mac && navigation}
       <IconButton
         shortcutId="search"
         label={t("搜索文件与命令…")}
@@ -125,6 +132,15 @@ export function TitleBar({
           },
         ]}
       />
+      <IconButton
+        shortcutId="right"
+        label={right ? t("收起右侧栏") : t("展开右侧栏")}
+        aria-expanded={right}
+        aria-controls="extensions"
+        onClick={onRight}
+      >
+        <PanelRight />
+      </IconButton>
       {native && !mac && (
         <div className="window-actions">
           <IconButton

@@ -1,5 +1,19 @@
+import { BetweenVerticalStart } from "lucide-react";
+import configDefaults from "../config/defaults.json";
+import type { CheckResult } from "./features/checks/checks-session";
+import { blockMenus, menuLeaves } from "./components/ui/Menubar";
+import { QuickAnnotations } from "./features/quick-annotations/QuickAnnotations";
+import { quickAnnotationError } from "./features/quick-annotations/quick-annotations";
+import { AnnotationFilePreview } from "./features/workbench/AnnotationFilePreview";
+import { TemplateManager } from "./features/templates/TemplateManager";
+import { templateKey } from "./features/templates/template-model";
+import { useFileDrop } from "./features/session/use-file-drop";
+import { PomodoroCollection } from "./features/pomodoro/pomodoro-collection";
+import { focusStorage } from "./features/pomodoro/pomodoro-adapter";
+import { PomodoroPane, focusNotice } from "./features/pomodoro/PomodoroPane";
 import { useTheme } from "./features/settings/use-theme";
 import { editorDefaults } from "./features/settings/settings-model";
+import { type StatisticsMatch } from "./features/statistics/statistics-session";
 import { invoke } from "@tauri-apps/api/core";
 import { resolveBindings } from "./features/shortcuts/shortcuts";
 import {
@@ -14,6 +28,7 @@ import { AppearanceRoot } from "./features/settings/AppearanceRoot";
 import { updateViewport } from "./features/timeline/viewport-state";
 import {
   useRecentSources,
+  groupRecentSources,
   type RecentSource,
 } from "./features/session/recent-sources";
 import {
@@ -40,33 +55,33 @@ import {
   FileAudio2,
   PanelBottomClose,
   PanelBottomOpen,
-  PanelRight,
+  BarChart3,
   MousePointer2,
   Hand,
   Magnet,
   Tag,
   Undo2,
   Redo2,
-  Waves,
-  ChevronDown,
-  Command as CommandIcon,
+  SearchCheck,
 } from "lucide-react";
 import { Button } from "./components/ui/button";
+import { DrawingViewSelect } from "./features/timeline/DrawingViewSelect";
 import {
   IconButton,
   Panel,
-  Select,
   TooltipProvider,
-  Tooltip,
 } from "./components/ui/controls";
 import { Dropdown } from "./components/ui/Dropdown";
 import {
   ResizablePanelGroup,
   ResizablePanel,
+  CollapsiblePanel,
   ResizableHandle,
   usePanelRef,
 } from "./components/ui/resizable";
-import { Tabs, TabsList, TabsTrigger, TabsContent } from "./components/ui/tabs";
+import { SidebarTab, SidebarTabStrip } from "./features/workbench/SidebarTab";
+import { SidebarTabs, tabsToClose, type CloseTabs } from "./features/workbench/sidebar-tabs";
+import { Tabs, TabsContent } from "./components/ui/tabs";
 import { AlertDialog, AlertDialogCancel } from "./components/ui/alert-dialog";
 import { Toaster } from "./components/ui/sonner";
 import { Spinner } from "./components/ui/spinner";
@@ -74,18 +89,23 @@ import { notify, useNotice } from "./features/notifications/notifications";
 import { Settings } from "./components/Settings";
 import { AnnotationSession } from "./features/session/annotation-session";
 import { WorkspaceSession } from "./features/session/workspace-session";
-import { exportDocument } from "./features/session/export-document";
 import { AnnotationDialog } from "./features/workbench/AnnotationDialog";
 import { AnnotationTable } from "./features/workbench/AnnotationTable";
 import { FilePanel } from "./features/workbench/FilePanel";
 import { TitleBar } from "./features/workbench/TitleBar";
 import { StatusBar } from "./features/workbench/StatusBar";
+const StatisticsPane = lazy(() =>
+  import("./features/statistics/StatisticsPane").then((m) => ({
+    default: m.StatisticsPane,
+  })),
+);
+const ChecksPane = lazy(() => import("./features/checks/ChecksPane").then(m => ({ default: m.ChecksPane })));
 const SearchDialog = lazy(() =>
   import("./features/workbench/SearchDialog").then((m) => ({
     default: m.SearchDialog,
   })),
 );
-import { fileStatuses, statusLabels } from "./features/workbench/file-status";
+import { fileStatuses } from "./features/workbench/file-status";
 import { Timeline, type TimelineHandle } from "./features/timeline/Timeline";
 import {
   MonitoringControls,
@@ -109,6 +129,17 @@ export default function App() {
     () => new WorkspaceSession(client, session),
     [session],
   );
+  const pomodoro = useMemo(() => new PomodoroCollection(focusStorage, focusNotice, (id, message) => notify("error",message,`pomodoro-storage-${id}`)), []);
+  useEffect(() => {
+    void pomodoro.initialize().catch(() => notify("error",t("专注记录读取失败，请重试"),"pomodoro-load"));
+    const timer = window.setInterval(pomodoro.tick, 1000);
+    const unsubscribe = session.onSaved(event => {
+      workspace.recordAnnotation(event.fileId);
+      const current = workspace.getSnapshot();
+      pomodoro.recordSave(current.tabs.find(tab => tab.id === current.activeId), event.fileId, event.added);
+    });
+    return () => { clearInterval(timer); unsubscribe(); };
+  }, [pomodoro, session, workspace]);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const work = useSyncExternalStore(workspace.subscribe, workspace.getSnapshot);
   const { boot, active, opened, draft, error, selection, selected } = state;
@@ -125,6 +156,10 @@ export default function App() {
   const tab = work.tabs.find((t) => t.id === work.activeId);
   const timeline = useRef<TimelineHandle>(null),
     monitoring = useRef<MonitoringHandle>(null);
+  const [templatesOpen,setTemplatesOpen]=useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [settingsPage, setSettingsPage] = useState<"general" | "audio">("general");
   const [settings, setSettings] = useState(false),
     [search, setSearch] = useState(false),
     [deleteConfirm, setDeleteConfirm] = useState(false);
@@ -134,15 +169,96 @@ export default function App() {
   const [section, setSection] = useState<"files" | "history" | "remote">(
     "files",
   );
+  const statisticsTabs = useMemo(() => new SidebarTabs(), []);
+  const statisticsPages = useSyncExternalStore(
+    statisticsTabs.subscribe,
+    statisticsTabs.getSnapshot,
+  );
+  const [closePomodoroIds, setClosePomodoroIds] = useState<string[]>([]);
+  const [closingRightPages, setClosingRightPages] = useState(false);
+  const openStatistics = () => { setRight(true); statisticsTabs.open(); };
+  const openChecks = () => { setRight(true); statisticsTabs.open("checks"); };
+  const locateCheck = async (issue: CheckResult) => {
+    const workspaceId = tab?.id;
+    if (!workspaceId || locked) return;
+    const result = await workspace.openFile(workspaceId, issue.fileId);
+    const current = session.getSnapshot();
+    if (!result || workspace.getSnapshot().activeId !== workspaceId || current.active?.id !== issue.fileId) return;
+    if (issue.row !== null) {
+      if (!current.opened?.document) throw new Error(current.opened?.documentError || t("无法读取标注文件"));
+      if (current.opened?.document?.revision !== issue.revision) throw new Error(t("标注文件已变化，请重新检查后定位。"));
+      session.select(issue.row);
+      requestAnimationFrame(() => {
+        if (workspace.getSnapshot().activeId === workspaceId && session.getSnapshot().active?.id === issue.fileId) timeline.current?.zoomSelection();
+      });
+    }
+  };
+  const openPomodoro = () => {
+    setRight(true);
+    void pomodoro.create().then(page => statisticsTabs.restore(page)).catch(() => notify("error",t("专注记录读取失败，请重试"),"pomodoro-load"));
+  };
+  const finishClosingRightPages = async (ids: string[]) => {
+    setClosingRightPages(true);
+    try {
+      for (const id of ids) {
+        if (await pomodoro.close(id)) statisticsTabs.close(id);
+      }
+      setClosePomodoroIds([]);
+    } finally {
+      setClosingRightPages(false);
+    }
+  };
+  const closeRightPages = (id: string, scope: CloseTabs) => {
+    if (closingRightPages) return;
+    const ids = tabsToClose(statisticsTabs.getSnapshot().tabs, id, scope);
+    if (ids.some(id => pomodoro.get(id)?.getSnapshot().active)) {
+      setClosePomodoroIds(ids);
+    } else {
+      void finishClosingRightPages(ids);
+    }
+  };
+  const [statisticsMatch, setStatisticsMatch] = useState<StatisticsMatch>();
+  const clearStatisticsMatch = useCallback(
+    () => setStatisticsMatch(undefined),
+    [],
+  );
+  const applyStatisticsMatch = useCallback((value: StatisticsMatch) => {
+    setStatisticsMatch(value);
+    setSection("files");
+    setLeft(true);
+    setBottom(true);
+  }, []);
+  useEffect(
+    () => setStatisticsMatch(undefined),
+    [work.activeId, state.documentVersion, statisticsPages.activeId, right],
+  );
+  const matchedFiles = useMemo(
+    () =>
+      statisticsMatch?.workspaceId === tab?.id
+        ? new Set(statisticsMatch?.fileIds)
+        : undefined,
+    [statisticsMatch, tab?.id],
+  );
   const [drawingSettingsOpen, setDrawingSettingsOpen] = useState(false);
-  const sizes = useRef({ left: 260, right: 220, table: 168 });
+  const sizes = useRef({ left: configDefaults.workspace.leftWidth, right: configDefaults.workspace.rightWidth, table: 168 });
   const leftPanel = usePanelRef();
   const rightPanel = usePanelRef();
+  const bottomPanel = usePanelRef();
+  const restoreLayout = () => {
+    sizes.current = { left: configDefaults.workspace.leftWidth, right: configDefaults.workspace.rightWidth, table: 168 };
+    leftPanel.current?.resize(sizes.current.left);
+    rightPanel.current?.resize(sizes.current.right);
+    bottomPanel.current?.resize(sizes.current.table);
+    setLeft(true);
+    setRight(true);
+    setBottom(true);
+  };
   const [pickerError, setPickerError] = useState(""),
     [picking, setPicking] = useState(false);
   const [mode, setMode] = useState<ViewMode>("waveform"),
     [tool, setTool] = useState<"select" | "pan">("select");
   const [snap, setSnap] = useState(true),
+    [snapReferences, setSnapReferences] = useState(true),
     [markers, setMarkers] = useState(true),
     [display, setDisplay] = useState(defaultDisplay),
     [timeDisplay, setTimeDisplay] = useState(defaultTimeDisplay);
@@ -158,6 +274,7 @@ export default function App() {
   const locked =
       state.phase !== "idle" ||
       work.busy ||
+      !!work.reloadingId ||
       picking ||
       state.configuring ||
       !!draft,
@@ -188,6 +305,8 @@ export default function App() {
     rememberDirectory,
     clear: clearRecent,
   } = useRecentSources(active, setPickerError);
+  const recentGroups = groupRecentSources(recent);
+  const recentMenuSources = [...recentGroups.directories, ...recentGroups.files];
   const openRecent = async (source: RecentSource) => {
     setPicking(true);
     try {
@@ -231,6 +350,7 @@ export default function App() {
         const name = base
           ? `${base}${paths.length > 1 ? t(" 等 {0} 个文件", [paths.length]) : ""}`
           : t("演示工作区 {0}", [workspace.getSnapshot().tabs.length + 1]);
+        setPicking(false);
         const success = await workspace.openSource(paths, name);
         if (success && directory)
           await rememberDirectory(paths[0] ?? `demo-directory/${name}`, name);
@@ -244,6 +364,22 @@ export default function App() {
     },
     [workspace, session, rememberDirectory],
   );
+  const fileDropTarget = useRef<HTMLDivElement>(null);
+  const dropping = useRef(false);
+  const dropFiles = async (paths: string[]) => {
+    if (locked || dropping.current) return;
+    dropping.current = true;
+    setPickerError("");
+    try {
+      const base = paths[0].replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? t("本地文件");
+      const name = paths.length > 1 ? t("{0} 等 {1} 项", [base, paths.length]) : base;
+      if (await workspace.openSource(paths, name)) {
+        setSection("files");
+        setLeft(true);
+      }
+    } finally { dropping.current = false; }
+  };
+  const dropHovering = useFileDrop(fileDropTarget, left && !locked && !templatesOpen && !previewOpen && !settings && !search && !deleteConfirm && section === "files", dropFiles, setPickerError);
   useEffect(() => {
     void session.initialize();
   }, [session]);
@@ -257,8 +393,8 @@ export default function App() {
         left: boot.config.workspace.leftWidth,
         right: boot.config.workspace.rightWidth,
       };
-      leftPanel.current?.resize(boot.config.workspace.leftWidth);
-      rightPanel.current?.resize(boot.config.workspace.rightWidth);
+      if (left) leftPanel.current?.resize(boot.config.workspace.leftWidth);
+      if (right) rightPanel.current?.resize(boot.config.workspace.rightWidth);
     }
   }, [boot?.config.workspace.leftWidth, boot?.config.workspace.rightWidth]);
   const theme = useTheme(boot?.config.workspace.theme ?? "dark");
@@ -308,6 +444,7 @@ export default function App() {
   );
   useNotice(error?.message, "error", "session-error", error);
   useNotice(pickerError, "error", "picker-error");
+  useNotice(opened?.audio.source?.warning, "warning", "audio-header-warning", active?.id);
   useNotice(work.error, "error", "workspace-error");
   useNotice(
     state.notice &&
@@ -343,16 +480,6 @@ export default function App() {
         theme: theme === "dark" ? "light" : "dark",
       },
     });
-  const exportCurrent = async () => {
-    if (!active || !opened?.document || locked) return;
-    setPicking(true);
-    setPickerError("");
-    const r = await exportDocument(active, opened.document);
-    if (!r.ok) setPickerError(r.message);
-    else if (r.message !== "已取消导出")
-      notify("success", r.message, "export-success");
-    setPicking(false);
-  };
   const toggleSection = (value: typeof section) => {
     if (section === value) setLeft((v) => !v);
     else {
@@ -408,8 +535,9 @@ export default function App() {
           action: () => {},
           disabled: locked,
           children: [
-            ...(recent.length
-              ? recent.map((source) => ({
+            ...(recentMenuSources.length
+              ? recentMenuSources.map((source, index) => ({
+                  separatorBefore: index > 0 && index === recentGroups.directories.length,
                   label: `${t(source.kind === "directory" ? "目录" : "文件")} · ${source.path}`,
                   action: () => {
                     void openRecent(source);
@@ -434,18 +562,13 @@ export default function App() {
         },
         {
           separatorBefore: true,
-          id: "export",
-          label: t("导出标注 JSON…"),
-          action: () => void exportCurrent(),
-          disabled: !ready,
-        },
-        {
-          separatorBefore: true,
           id: "search",
           label: t("搜索文件与命令…"),
           action: () => setSearch(true),
           disabled: !!draft,
         },
+        { id: "templates", label: t("标注模板…"), action: () => setTemplatesOpen(true), disabled: locked },
+        { id: "previewLabels", label: t("预览标注文件"), action: () => setPreviewOpen(true), disabled: locked || !active || !opened },
         {
           separatorBefore: true,
           id: "settings",
@@ -549,6 +672,7 @@ export default function App() {
           id: "clearSelection",
           label: t("清除时间选区"),
           action: () => {
+            if (timeline.current?.cancelDivider()) return;
             const p = timeline.current?.getPosition() ?? 0;
             selectTime([p, p]);
           },
@@ -689,6 +813,9 @@ export default function App() {
     {
       label: t("窗口"),
       items: [
+        { id: "newStatistics", label: t("新建标注统计"), action: openStatistics, disabled: locked },
+        { id: "newChecks", label: t("新建标注检查"), action: openChecks, disabled: locked },
+        { id: "newPomodoro", label: t("新建认真工作番茄钟"), action: openPomodoro, disabled: locked },
         {
           id: "left",
           label: t("左侧栏"),
@@ -720,12 +847,7 @@ export default function App() {
         {
           id: "layout",
           label: t("恢复默认布局"),
-          action: () => {
-            setLeft(true);
-            setRight(true);
-            setBottom(true);
-            sizes.current = { left: 260, right: 220, table: 168 };
-          },
+          action: restoreLayout,
         },
       ],
     },
@@ -733,6 +855,8 @@ export default function App() {
   menus
     .find((m) => m.label === t("视图"))!
     .items.push(
+      { id: "addDivider", label: t("新增分隔线"), action: () => timeline.current?.addDivider(), disabled: !ready },
+      { id: "clearDividers", label: t("删除所有分隔线"), action: () => timeline.current?.clearDividers(), disabled: !ready },
       {
         id: "zoomIn",
         separatorBefore: true,
@@ -762,6 +886,8 @@ export default function App() {
   menus
     .find((m) => m.label === t("播放"))!
     .items.push(
+      { id: "auditionStart", label: t("试听选区起点"), action: () => timeline.current?.audition("start"), disabled: !ready || selection[1] <= selection[0] },
+      { id: "auditionEnd", label: t("试听选区终点"), action: () => timeline.current?.audition("end"), disabled: !ready || selection[1] <= selection[0] },
       {
         id: "pause",
         separatorBefore: true,
@@ -815,16 +941,17 @@ export default function App() {
         separatorBefore: true,
         label: t("选择工具"),
         checked: tool === "select",
-        action: () => setTool("select"),
+        action: () => { timeline.current?.cancelDivider(); setTool("select"); },
         disabled: !ready,
       },
       {
         id: "panTool",
         label: t("平移工具"),
         checked: tool === "pan",
-        action: () => setTool("pan"),
+        action: () => { timeline.current?.cancelDivider(); setTool("pan"); },
         disabled: !ready,
       },
+      { id: "resetCanvas", label: t("重置画布布局"), action: () => timeline.current?.resetCanvas(), disabled: !ready },
       {
         id: "drawingSettings",
         label: t("绘制设置"),
@@ -888,12 +1015,22 @@ export default function App() {
         disabled: !ready,
       },
     );
+  menus.find((m) => m.label === t("编辑"))!.items.push(
+    { id: "quickAnnotations", label: t("快捷标注…"), action: () => setQuickOpen(true), disabled: locked },
+    ...(boot.config.quickAnnotations ?? []).map((preset) => ({
+      id: `quick:${preset.id}` as const,
+      label: `${t("快捷标注")} · ${preset.name}`,
+      action: () => session.beginQuickAnnotation(preset),
+      disabled: !canAddAnnotation || !!quickAnnotationError(preset, boot.template),
+    })),
+  );
   const bindings = resolveBindings(boot.config.shortcuts);
+  for (const preset of boot.config.quickAnnotations ?? []) bindings[`quick:${preset.id}`] = preset.binding;
   for (const menu of menus)
     for (const item of menu.items) {
       if (item.id) item.shortcut = bindings[item.id];
-      if (settings || search || deleteConfirm) item.disabled = true;
     }
+  const modalMenus = blockMenus(menus, settings || templatesOpen || previewOpen || search || deleteConfirm || closePomodoroIds.length > 0 || closingRightPages);
   const newItems = [
     {
       id: "openDirectory" as const,
@@ -911,30 +1048,34 @@ export default function App() {
   return (
     <ShortcutProvider bindings={bindings}>
       <KeyboardActions
-        items={menus.flatMap((m) => m.items)}
-        blocked={locked || search || settings || deleteConfirm}
+        items={menus.flatMap((m) => menuLeaves(m.items))}
+        blocked={locked || search || settings || templatesOpen || previewOpen || deleteConfirm || closePomodoroIds.length > 0 || closingRightPages}
       />
       <TooltipProvider delayDuration={300}>
         <div className="app-shell">
           <TitleBar
             platform={boot.platform ?? "browser"}
-            menus={menus}
+            menus={modalMenus}
             theme={theme}
             left={left}
+            right={right}
             canBack={!locked && !!tab && tab.cursor > 0}
             canForward={!locked && !!tab && tab.cursor < tab.visits.length - 1}
             onBack={() => void workspace.visit(-1)}
             onForward={() => void workspace.visit(1)}
             onLeft={() => setLeft((v) => !v)}
+            onRight={() => setRight((v) => !v)}
             onSearch={() => setSearch(true)}
             onTheme={changeTheme}
             onError={setPickerError}
           />
           <Toaster />
-          {(work.busy ||
+          {(work.operation === "source" ||
             picking ||
             state.configuring ||
-            state.phase !== "idle") && (
+            state.phase === "saving" ||
+            state.phase === "booting" ||
+            (state.phase === "loading" && !state.opening)) && (
             <div className="workspace-busy" role="status">
               <Spinner />
               <span>
@@ -969,6 +1110,12 @@ export default function App() {
               <div className="activity-spacer" />
               <Dropdown
                 label={t("设置菜单")}
+                onCloseAutoFocus={(event) => {
+                  if (quickOpen) {
+                    event.preventDefault();
+                    document.querySelector<HTMLElement>(".quick-annotations")?.focus();
+                  }
+                }}
                 icon={<SettingsIcon size={22} />}
                 side="right"
                 items={[
@@ -978,6 +1125,8 @@ export default function App() {
                     action: () => setSettings(true),
                     disabled: locked,
                   },
+                  {id:"templates",label:t("标注模板…"),action:()=>setTemplatesOpen(true),disabled:locked},
+                  {id:"quickAnnotations",label:t("快捷标注…"),action:()=>setQuickOpen(true),disabled:locked},
                   {
                     id: "search",
                     label: t("搜索文件与命令…"),
@@ -991,78 +1140,77 @@ export default function App() {
                   },
                   {
                     label: t("恢复默认布局"),
-                    action: () => {
-                      setLeft(true);
-                      setRight(true);
-                      setBottom(true);
-                    },
+                    action: restoreLayout,
                   },
                 ]}
               />
             </nav>
             <ResizablePanelGroup orientation="horizontal" id="workspace-panels">
-              {left && (
-                <ResizablePanel
+                <CollapsiblePanel
+                  open={left}
                   id="files"
                   panelRef={leftPanel}
                   defaultSize={sizes.current.left}
                   minSize={180}
                   maxSize="35%"
-                  onResize={(size) => (sizes.current.left = size.inPixels)}
+                  onResize={(size) => { if (size.inPixels > 0) sizes.current.left = size.inPixels; }}
                 >
                   <aside className="left-sidebar">
                     <div
-                      className="sidebar-content"
+                      ref={fileDropTarget}
+                      className="sidebar-content file-drop-target"
                       hidden={section !== "files"}
+                      onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = native ? "copy" : "none"; }}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        if (!native) setPickerError(t("请在桌面应用中拖入 WAV 文件或目录"));
+                      }}
                     >
+                      {dropHovering && <div className="file-drop-overlay" role="status"><FolderOpen size={32} /><span>{t("松开以打开 WAV 文件或目录")}</span><small>{t("创建新工作区，目录将递归扫描")}</small></div>}
                       <Tabs
                         className="workspace-tab-root"
                         value={work.activeId ?? ""}
                         onValueChange={(id) => void workspace.switchTab(id)}
                       >
-                        <TabsList
-                          className="workspace-tabs"
-                          aria-label={t("文件工作区")}
+                        <SidebarTabStrip
+                          label={t("文件工作区")}
+                          actions={
+                            <Dropdown
+                              label={t("打开新工作区")}
+                              icon={<Plus size={18} />}
+                              items={newItems}
+                              disabled={locked}
+                            />
+                          }
                         >
-                          {work.tabs.map((workspaceItem) => (
-                            <div
-                              className={`workspace-tab ${workspaceItem.id === work.activeId ? "active" : ""}`}
+                          {work.tabs.map((workspaceItem, position) => (
+                            <SidebarTab
                               key={workspaceItem.id}
-                            >
-                              <Tooltip content={workspaceItem.name}>
-                                <TabsTrigger asChild value={workspaceItem.id}>
-                                  <Button
-                                    aria-selected={
-                                      workspaceItem.id === work.activeId
-                                    }
-                                    variant="ghost"
-                                    disabled={locked}
-                                  >
-                                    <FolderOpen size={14} />
-                                    <span>{workspaceItem.name}</span>
-                                  </Button>
-                                </TabsTrigger>
-                              </Tooltip>
-                              <IconButton
-                                label={t("关闭工作区 {0}", [
-                                  workspaceItem.name,
-                                ])}
-                                disabled={locked}
-                                onClick={() =>
-                                  void workspace.closeTab(workspaceItem.id)
-                                }
-                              >
-                                <X size={13} />
-                              </IconButton>
-                            </div>
+                              id={workspaceItem.id}
+                              label={workspaceItem.name}
+                              icon={
+                                work.reloadingId === workspaceItem.id ? (
+                                  <Spinner />
+                                ) : (
+                                  <FolderOpen size={14} />
+                                )
+                              }
+                              active={workspaceItem.id === work.activeId}
+                              position={position}
+                              count={work.tabs.length}
+                              disabled={locked}
+                              closeLabel={t("关闭工作区 {0}", [
+                                workspaceItem.name,
+                              ])}
+                              onClose={(scope) =>
+                                void workspace.closeTab(workspaceItem.id, scope)
+                              }
+                              onReload={() =>
+                                void workspace.reloadTab(workspaceItem.id)
+                              }
+                            />
                           ))}
-                          <Dropdown
-                            label={t("打开新工作区")}
-                            icon={<Plus size={18} />}
-                            items={newItems}
-                            disabled={locked}
-                          />
-                        </TabsList>
+                        </SidebarTabStrip>
                         {tab ? (
                           <TabsContent
                             className="workspace-tab-content"
@@ -1070,6 +1218,8 @@ export default function App() {
                           >
                             <FilePanel
                               tab={tab}
+                              matchedFiles={matchedFiles}
+                              onClearMatch={clearStatisticsMatch}
                               activeId={active?.id}
                               statuses={statuses}
                               durations={state.durations}
@@ -1077,13 +1227,18 @@ export default function App() {
                               onOpen={(f) =>
                                 void workspace.openFile(tab.id, f.id)
                               }
+                              onReveal={native ? (file) => {
+                                setPickerError("");
+                                void client.revealFile(file.id).catch((error) => setPickerError(errorText(error)));
+                              } : undefined}
+                              onRemove={(file, neighborId) => workspace.removeFile(tab.id, file.id, neighborId)}
                               onChange={(v) => workspace.updateTab(v)}
                             />
                           </TabsContent>
                         ) : (
                           <div className="empty-state">
                             <FolderOpen size={28} />
-                            <p>{t("打开目录或音频文件")}</p>
+                            <p>{t("打开或拖入 WAV 文件、目录")}</p>
                             <Button
                               variant="outline"
                               onClick={() => void openSource(true)}
@@ -1132,11 +1287,16 @@ export default function App() {
                       </Panel>
                     )}
                   </aside>
-                </ResizablePanel>
-              )}
+                </CollapsiblePanel>
               {left && <ResizableHandle aria-label={t("调整左侧栏宽度")} />}
               <ResizablePanel id="editor" minSize={300}>
-                <main className="editor-column">
+                <main className="editor-column" aria-busy={!!state.opening}>
+                  {state.opening?.slow && work.operation !== "source" && (
+                    <div className="editor-loading" role="status">
+                      <Spinner />
+                      <span>{t("正在打开音频…")}</span>
+                    </div>
+                  )}
                   {active && opened ? (
                     <>
                       <header className="editor-heading">
@@ -1170,6 +1330,7 @@ export default function App() {
                                 <dd>{opened.audio.channels}</dd>
                                 <dt>{t("采样帧数")}</dt>
                                 <dd>{opened.audio.frameCount}</dd>
+                                {opened.audio.source && <><dt>{t("读取方式")}</dt><dd>{opened.audio.source.streamed ? t("分块读取") : t("内存缓存")}</dd></>}
                                 <dt>{t("路径")}</dt>
                                 <dd>{active.path}</dd>
                               </dl>
@@ -1207,35 +1368,20 @@ export default function App() {
                           role="toolbar"
                           aria-label={t("音频编辑工具")}
                         >
-                          <Select
-                            label={t("绘制视图")}
-                            value={mode}
-                            onChange={(v) => setMode(v as ViewMode)}
-                            trigger={
-                              <>
-                                <Waves size={17} />
-                                <ChevronDown size={12} />
-                              </>
-                            }
-                            options={[
-                              { value: "waveform", label: t("波形") },
-                              { value: "spectrum", label: t("频谱") },
-                              { value: "both", label: t("多视图") },
-                            ]}
-                          />
+                          <DrawingViewSelect compact value={mode} onChange={setMode} />
                           <span className="toolbar-separator" />
                           {[
                             {
                               name: t("选择工具"),
                               icon: MousePointer2,
                               pressed: tool === "select",
-                              action: () => setTool("select"),
+                              action: () => { timeline.current?.cancelDivider(); setTool("select"); },
                             },
                             {
                               name: t("平移工具"),
                               icon: Hand,
                               pressed: tool === "pan",
-                              action: () => setTool("pan"),
+                              action: () => { timeline.current?.cancelDivider(); setTool("pan"); },
                             },
                             {
                               name: t("吸附工具"),
@@ -1260,6 +1406,12 @@ export default function App() {
                             </IconButton>
                           ))}
                           <span className="toolbar-separator" />
+                          <Dropdown label={t("分隔线工具")} icon={<BetweenVerticalStart size={17} />} disabled={!ready}
+                            items={[
+                              { id: "addDivider", label: t("新增分隔线"), action: () => timeline.current?.addDivider() },
+                              { id: "clearDividers", label: t("删除所有分隔线"), action: () => timeline.current?.clearDividers() },
+                              { label: t("选区吸附到分隔线"), separatorBefore: true, checked: snapReferences, action: () => setSnapReferences(value => !value) },
+                            ]} />
                           <IconButton
                             shortcutId="undo"
                             label={t("撤销")}
@@ -1278,6 +1430,7 @@ export default function App() {
                           </IconButton>
                           <span className="toolbar-separator" />
                           <MonitoringControls
+                            onAudioPreferences={() => { setSettingsPage("audio"); setSettings(true); }}
                             ref={monitoring}
                             session={listening}
                           />
@@ -1300,6 +1453,8 @@ export default function App() {
                             ref={timeline}
                             fileId={active.id}
                             listening={listening}
+                            referenceSettings={editorDefaults(boot.config).references}
+                            template={boot.template}
                             audio={opened.audio}
                             rows={rows}
                             selection={selection}
@@ -1311,6 +1466,7 @@ export default function App() {
                             theme={theme}
                             tool={tool}
                             snap={snap}
+                            snapReferences={snapReferences}
                             markers={markers}
                             initialView={
                               tab?.activeId === active.id ? tab.view : undefined
@@ -1331,15 +1487,14 @@ export default function App() {
                         {bottom && (
                           <ResizableHandle aria-label={t("调整标注表高度")} />
                         )}
-                        {bottom && (
-                          <ResizablePanel
+                          <CollapsiblePanel
+                            open={bottom}
                             id="annotations"
+                            panelRef={bottomPanel}
                             defaultSize={sizes.current.table}
                             minSize={100}
                             maxSize="45%"
-                            onResize={(size) =>
-                              (sizes.current.table = size.inPixels)
-                            }
+                            onResize={(size) => { if (size.inPixels > 0) sizes.current.table = size.inPixels; }}
                           >
                             <div className="annotation-dock">
                               {opened.audio.channels > 1 && (
@@ -1350,6 +1505,14 @@ export default function App() {
                                 </p>
                               )}
                               <AnnotationTable
+                                fileId={active?.id}
+                                onPreview={() => setPreviewOpen(true)}
+                                statisticsConditions={
+                                  statisticsMatch?.workspaceId === tab?.id &&
+                                  matchedFiles?.has(active?.id ?? "")
+                                    ? statisticsMatch?.conditions
+                                    : undefined
+                                }
                                 timeDisplay={timeDisplay}
                                 rows={rows}
                                 template={boot.template}
@@ -1360,19 +1523,17 @@ export default function App() {
                                 onEdit={edit}
                                 onAdd={add}
                                 onDelete={() => setDeleteConfirm(true)}
-                                onExport={() => void exportCurrent()}
-                                onClose={() => setBottom(false)}
+                                  onClose={() => setBottom(false)}
                               />
                             </div>
-                          </ResizablePanel>
-                        )}
+                          </CollapsiblePanel>
                       </ResizablePanelGroup>
                     </>
                   ) : (
                     <div className="editor-empty">
                       <AudioLines size={40} />
                       <h1>
-                        {locked ? t("正在打开音频…") : t("选择音频，开始标注")}
+                        {t("选择音频，开始标注")}
                       </h1>
                       <p>{t("打开工作区，在文件列表选择 WAV 音频")}</p>
                       <div>
@@ -1402,43 +1563,120 @@ export default function App() {
                 </main>
               </ResizablePanel>
               {right && <ResizableHandle aria-label={t("调整右侧栏宽度")} />}
-              {right && (
-                <ResizablePanel
-                  id="extensions"
-                  panelRef={rightPanel}
-                  defaultSize={sizes.current.right}
-                  minSize={180}
-                  maxSize="30%"
-                  onResize={(size) => (sizes.current.right = size.inPixels)}
-                >
-                  <aside className="right-sidebar">
+              <CollapsiblePanel
+                open={right}
+                keepMounted
+                id="extensions"
+                panelRef={rightPanel}
+                defaultSize={sizes.current.right}
+                minSize={180}
+                maxSize="30%"
+                onResize={(size) => {
+                  if (size.inPixels > 0) sizes.current.right = size.inPixels;
+                }}
+              >
+                <aside className="right-sidebar">
+                  <Tabs
+                    className="statistics-tabs"
+                    value={statisticsPages.activeId ?? ""}
+                    onValueChange={statisticsTabs.activate}
+                  >
                     <div className="sidebar-heading">
-                      <span>
-                        <PanelRight size={15} />
-                        {t("扩展")}
-                      </span>
-                      <IconButton
-                        label={t("关闭右侧栏")}
-                        onClick={() => setRight(false)}
+                      <SidebarTabStrip
+                        label={t("右侧标签页")}
+                        actions={
+                          <Dropdown
+                            label={t("添加右侧标签页")}
+                            icon={<Plus size={18} />}
+                            items={[
+                              {
+                                label: t("标注统计"),
+                                icon: <BarChart3 size={15} />,
+                                action: openStatistics,
+                                id: "newStatistics",
+                                disabled: locked,
+                              },
+                              {
+                                label: t("标注检查"), icon: <SearchCheck size={15} />, action: openChecks, id: "newChecks", disabled: locked,
+                              },
+                              {
+                                label: t("认真工作番茄钟"),
+                                icon: <span aria-hidden="true">🍅</span>,
+                                action: openPomodoro,
+                                id: "newPomodoro",
+                                disabled: locked,
+                              },
+                            ]}
+                          />
+                        }
                       >
-                        <X size={16} />
-                      </IconButton>
+                        {statisticsPages.tabs.map((page, position) => (
+                          <SidebarTab
+                            key={page.id}
+                            id={page.id}
+                            label={page.kind === "checks" ? t("标注检查 {0}", [page.ordinal]) : page.kind === "pomodoro" ? t("番茄钟 {0}", [page.ordinal]) : t("标注统计 {0}", [page.ordinal])}
+                            icon={page.kind === "checks" ? <SearchCheck size={14} /> : page.kind === "pomodoro" ? <span aria-hidden="true">🍅</span> : <BarChart3 size={14} />}
+                            active={page.id === statisticsPages.activeId}
+                            position={position}
+                            count={statisticsPages.tabs.length}
+                            closeLabel={page.kind === "checks" ? t("关闭标注检查 {0}", [page.ordinal]) : page.kind === "pomodoro" ? t("关闭番茄钟页面") : t("关闭标注统计 {0}", [page.ordinal])}
+                            onClose={(scope) =>
+                              closeRightPages(page.id, scope)
+                            }
+                            onReload={() => statisticsTabs.reload(page.id)}
+                            reloadDisabled={page.kind === "pomodoro" || !tab}
+                          />
+                        ))}
+                      </SidebarTabStrip>
                     </div>
-                    <div className="empty-state">
-                      <CommandIcon size={30} />
-                      <p>{t("敬请期待")}</p>
-                    </div>
-                  </aside>
-                </ResizablePanel>
-              )}
+                    {statisticsPages.tabs.map((page) => (
+                      <TabsContent
+                        key={page.id}
+                        className="statistics-tab-content"
+                        value={page.id}
+                        forceMount
+                      >
+                        <Suspense fallback={<Spinner />}>
+                          {page.kind === "checks" ? <ChecksPane
+                            key={`${tab?.id}/${templateKey(boot.template)}/${JSON.stringify(boot.config.annotation)}`}
+                            files={tab?.files ?? []} activeId={active?.id} template={boot.template}
+                            documentVersion={state.documentVersion} enabled={right && page.id === statisticsPages.activeId}
+                            reloadVersion={page.reloadVersion} dirty={!!draft} onLocate={locateCheck}
+                            maxIssues={boot.config.annotationChecks?.maxIssues}
+                          /> : page.kind === "pomodoro" ? <PomodoroPane session={pomodoro.get(page.id)!} workspace={tab} ordinal={page.ordinal} closing={closingRightPages} /> : <StatisticsPane
+                            key={`${tab?.id}/${templateKey(boot.template)}`}
+                            enabled={
+                              right && page.id === statisticsPages.activeId
+                            }
+                            reloadVersion={page.reloadVersion}
+                            tab={tab}
+                            template={boot.template}
+                            activeId={active?.id}
+                            maxGroupFields={
+                              boot.config.statistics?.maxGroupFields ?? 4
+                            }
+                            maxFiles={boot.config.statistics?.maxFiles ?? 50000}
+                            version={state.documentVersion}
+                            dirty={!!draft?.changed}
+                            onMatch={applyStatisticsMatch}
+                            onClearMatch={clearStatisticsMatch}
+                          />}
+                        </Suspense>
+                      </TabsContent>
+                    ))}
+                    {!statisticsPages.tabs.length && (
+                      <div className="empty-state">
+                        <BarChart3 size={28} />
+                        <p>{t("点击＋添加扩展页")}</p>
+                      </div>
+                    )}
+                  </Tabs>
+                </aside>
+              </CollapsiblePanel>
             </ResizablePanelGroup>
           </div>
           <StatusBar
             name={active?.name}
-            status={
-              active ? statusLabels[statuses[active.id] ?? "pending"] : ""
-            }
-            duration={opened?.audio.duration ?? 0}
             count={rows.length}
             selection={selection}
             onSelection={selectTime}
@@ -1481,6 +1719,20 @@ export default function App() {
             />
           )}
           <AlertDialog
+            open={closePomodoroIds.length > 0}
+            onClose={() => { if (!closingRightPages) setClosePomodoroIds([]); }}
+            title={t("结束并关闭番茄钟？")}
+            description={t("所选标签包含尚未结束的番茄钟。关闭会结束计时并保存记录，关闭后无法恢复。")}
+            footer={<>
+              <AlertDialogCancel asChild>
+                <Button variant="outline" disabled={closingRightPages}>{t("取消")}</Button>
+              </AlertDialogCancel>
+              <Button variant="destructive" disabled={closingRightPages} onClick={() => void finishClosingRightPages(closePomodoroIds)}>
+                {t(closingRightPages ? "正在保存…" : "结束并关闭")}
+              </Button>
+            </>}
+          />
+          <AlertDialog
             open={deleteConfirm}
             onClose={() => setDeleteConfirm(false)}
             title={t("删除选中标注？")}
@@ -1503,11 +1755,19 @@ export default function App() {
             }
           />
           <AppearanceRoot config={boot.config} theme={theme} />
+          {previewOpen && active && <AnnotationFilePreview key={active.id} fileId={active.id} onClose={() => setPreviewOpen(false)} />}
+          {templatesOpen && <TemplateManager active={boot.template} client={client} workspace={tab?.name} onApply={ref=>workspace.applyTemplate(ref)} onClose={()=>setTemplatesOpen(false)}/>}
+          {quickOpen && <QuickAnnotations
+            config={boot.config} template={boot.template} canUse={!!canAddAnnotation}
+            onSave={(value) => workspace.configure(value)}
+            onUse={(preset) => session.beginQuickAnnotation(preset)} onClose={() => setQuickOpen(false)}
+          />}
           <Settings
             open={settings}
-            onOpenChange={setSettings}
+            onOpenChange={(open) => { setSettings(open); if (!open) setSettingsPage("general"); }}
+            initialPage={settingsPage}
             boot={boot}
-            onSave={(v) => session.configure(v)}
+            onSave={(v) => workspace.configure(v)}
           />
         </div>
       </TooltipProvider>

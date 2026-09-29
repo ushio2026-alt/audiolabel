@@ -1,9 +1,10 @@
 import { useInterfaceFont } from "../../components/ui/use-theme-color";
 import { t, useLocale } from "../../lib/i18n";
-import { memo, useMemo } from "react";
-import { FileAudio2, Search, ListFilter, ArrowUpDown } from "lucide-react";
+import { memo, useMemo, type CSSProperties } from "react";
+import { FileAudio2, Search, ListFilter, ArrowUpDown, FolderOpen, ListMinus } from "lucide-react";
 import { Input, Select } from "../../components/ui/controls";
 import { Button } from "../../components/ui/button";
+import { ContextMenu, ContextMenuTrigger, ContextMenuPortal, ContextMenuContent, ContextMenuItem } from "../../components/ui/context-menu";
 import { VirtualList } from "../../components/ui/VirtualList";
 import type { FileItem } from "../../lib/contracts";
 import type { WorkspaceTab } from "../session/workspace-session";
@@ -11,25 +12,34 @@ import { statusLabels, statusEmoji, type FileStatus } from "./file-status";
 const fileCollator = new Intl.Collator("zh-CN", { numeric: true });
 export const FilePanel = memo(function FilePanel({
   tab,
+  matchedFiles,
+  onClearMatch,
   activeId,
   statuses,
   durations,
   disabled,
   onOpen,
   onChange,
+  onReveal,
+  onRemove,
 }: {
   tab: WorkspaceTab;
+  matchedFiles?: Set<string>;
+  onClearMatch?: () => void;
   activeId?: string;
   statuses: Record<string, FileStatus>;
   durations: Record<string, number>;
   disabled: boolean;
   onOpen: (file: FileItem) => void;
+  onReveal?: (file: FileItem) => void;
+  onRemove?: (file: FileItem, neighborId?: string) => Promise<unknown> | void;
   onChange: (
     v: Partial<Pick<WorkspaceTab, "query" | "filter" | "ascending">>,
   ) => void;
 }) {
   useLocale();
-  const interfaceFont = useInterfaceFont();
+  const indexDigits = Math.max(3, String(tab.files.length).length);
+  const interfaceFont = useInterfaceFont(".file-row");
   const contentWidth = useMemo(() => {
     const ctx = document.createElement("canvas").getContext("2d");
     if (ctx) ctx.font = interfaceFont;
@@ -41,9 +51,12 @@ export const FilePanel = memo(function FilePanel({
             Math.max(max, ctx?.measureText(f.name).width ?? f.name.length * 12),
           0,
         ),
-      ) + 218,
+      ) +
+        218 +
+        (ctx?.measureText("0".repeat(indexDigits)).width ?? indexDigits * 12) +
+        12,
     );
-  }, [tab.files, interfaceFont]);
+  }, [tab.files, interfaceFont, indexDigits]);
   const ordered = useMemo(
     () =>
       [...tab.files].sort(
@@ -56,10 +69,11 @@ export const FilePanel = memo(function FilePanel({
     const query = tab.query.toLocaleLowerCase();
     return ordered.filter(
       (f) =>
+        (!matchedFiles || matchedFiles.has(f.id)) &&
         f.name.toLocaleLowerCase().includes(query) &&
         (tab.filter === "all" || statuses[f.id] === tab.filter),
     );
-  }, [ordered, tab.query, tab.filter, statuses]);
+  }, [ordered, tab.query, tab.filter, statuses, matchedFiles]);
   const totals = useMemo(() => {
     const result: Record<string, number> = {};
     for (const f of tab.files)
@@ -67,7 +81,13 @@ export const FilePanel = memo(function FilePanel({
     return result;
   }, [tab.files, statuses]);
   return (
-    <section className="files-panel" aria-label={t("文件列表")}>
+    <section
+      className="files-panel"
+      aria-label={t("文件列表")}
+      style={
+        { "--file-index-width": `calc(${indexDigits}ch + 12px)` } as CSSProperties
+      }
+    >
       <div className="file-tools">
         <div className="search-field">
           <Search size={14} />
@@ -92,56 +112,118 @@ export const FilePanel = memo(function FilePanel({
           ]}
         />
       </div>
-      {visible.length ? (
-        <VirtualList
-          backToTop
-          items={visible}
-          minWidth={contentWidth}
-          rowHeight={28}
-          label={t("音频文件")}
-          itemKey={(f) => f.id}
-          activeIndex={visible.findIndex((f) => f.id === activeId)}
-          header={
-            <div className="file-columns">
-              <Button
-                size="small"
-                variant="ghost"
-                onClick={() => onChange({ ascending: !tab.ascending })}
-              >
-                {t("名称")}
-                <ArrowUpDown size={12} />
-              </Button>
-              <span className="file-duration">{t("时长")}</span>
-              <span className="file-count">{t("状态")}</span>
-            </div>
-          }
-          render={(f) => (
-            <Button
-              className="file-row"
-              variant="ghost"
-              aria-pressed={f.id === activeId}
-              disabled={disabled}
-              onClick={() => onOpen(f)}
-            >
-              <span className="file-name">
-                <FileAudio2 size={14} />
-                <span>{f.name}</span>
-              </span>
-              <span className="file-duration">
-                {durations[f.id] === undefined
-                  ? "—"
-                  : `${Math.floor(durations[f.id] / 60)}:${(durations[f.id] % 60).toFixed(2).padStart(5, "0")}`}
-              </span>
-              <span className={`file-count status-${statuses[f.id]}`}>
-                <span aria-hidden="true">{statusEmoji[statuses[f.id]]}</span>
-                {t(statusLabels[statuses[f.id]])}
-              </span>
-            </Button>
-          )}
-        />
-      ) : (
-        <div className="empty-state">{t("没有匹配的文件")}</div>
+      {matchedFiles && (
+        <div className="statistics-filter">
+          <span>{t("统计匹配：{0} 个文件", [matchedFiles.size])}</span>
+          <Button size="small" variant="ghost" onClick={onClearMatch}>
+            {t("清除")}
+          </Button>
+        </div>
       )}
+      <VirtualList
+        backToTop
+        empty={<div className="empty-state">{t("没有匹配的文件")}</div>}
+        recent={{
+          index: visible.findIndex((file) => file.id === tab.lastAnnotatedId),
+          disabled:
+            disabled ||
+            !tab.files.some((file) => file.id === tab.lastAnnotatedId),
+          onJump: () => {
+            const file = tab.files.find(
+              (file) => file.id === tab.lastAnnotatedId,
+            );
+            if (!file) return;
+            if (!visible.some((item) => item.id === file.id)) {
+              onClearMatch?.();
+              onChange({ query: "", filter: "all" });
+            }
+            onOpen(file);
+          },
+        }}
+        items={visible}
+        minWidth={contentWidth}
+        rowHeight={28}
+        label={t("音频文件")}
+        itemKey={(f) => f.id}
+        activeIndex={visible.findIndex((f) => f.id === activeId)}
+        header={
+          <div className="file-columns">
+            <span className="file-index">{t("序号")}</span>
+            <Button
+              size="small"
+              variant="ghost"
+              onClick={() => onChange({ ascending: !tab.ascending })}
+            >
+              {t("名称")}
+              <ArrowUpDown size={12} />
+            </Button>
+            <span className="file-duration">{t("时长")}</span>
+            <span className="file-count">{t("状态")}</span>
+          </div>
+        }
+        render={(f, index) => (
+          <ContextMenu>
+          <ContextMenuTrigger asChild disabled={disabled}>
+          <Button
+            className="file-row"
+            data-file-id={f.id}
+            variant="ghost"
+            aria-pressed={f.id === activeId}
+            disabled={disabled}
+            onClick={() => onOpen(f)}
+          >
+            <span className="file-index">{index + 1}</span>
+            <span className="file-name">
+              <FileAudio2 size={14} />
+              <span>{f.name}</span>
+            </span>
+            <span className="file-duration">
+              {durations[f.id] === undefined
+                ? "—"
+                : `${Math.floor(durations[f.id] / 60)}:${(durations[f.id] % 60).toFixed(2).padStart(5, "0")}`}
+            </span>
+            <span className={`file-count status-${statuses[f.id]}`}>
+              <span aria-hidden="true">{statusEmoji[statuses[f.id]]}</span>
+              {t(statusLabels[statuses[f.id]])}
+            </span>
+          </Button>
+          </ContextMenuTrigger>
+          <ContextMenuPortal>
+            <ContextMenuContent className="menu-content" aria-label={t("文件操作")}
+              onCloseAutoFocus={(event) => {
+                // A removed virtual row no longer owns a focusable trigger.
+                event.preventDefault();
+                requestAnimationFrame(() => {
+                  const rows = document.querySelectorAll<HTMLButtonElement>(".file-row");
+                  const target = Array.from(rows).find((row) => row.dataset.fileId === f.id)
+                    ?? document.querySelector<HTMLButtonElement>('.file-row[aria-pressed="true"]')
+                    ?? document.querySelector<HTMLButtonElement>(".file-row, .file-columns button");
+                  target?.focus({ preventScroll: true });
+                });
+              }}>
+              <ContextMenuItem className="menu-item" disabled={disabled || !onReveal} onSelect={() => onReveal?.(f)}>
+                <FolderOpen size={16} /><span>{t("打开文件所在位置")}</span>
+              </ContextMenuItem>
+              <ContextMenuItem className="menu-item" disabled={disabled || !onRemove}
+                onSelect={() => {
+                  void Promise.resolve(onRemove?.(f, visible[index + 1]?.id ?? visible[index - 1]?.id)).then(() => {
+                    requestAnimationFrame(() => {
+                      if (document.activeElement === document.body) {
+                        const target = document.querySelector<HTMLButtonElement>('.file-row[aria-pressed="true"]')
+                          ?? document.querySelector<HTMLButtonElement>('.file-row, .file-columns button');
+                        target?.focus({ preventScroll: true });
+                      }
+                    });
+                  });
+                }}>
+                <ListMinus size={16} /><span>{t("在列表中移除")}</span>
+              </ContextMenuItem>
+            </ContextMenuContent>
+          </ContextMenuPortal>
+          </ContextMenu>
+        )}
+      />
+
       <div className="file-summary">
         <span>
           {visible.length} / {tab.files.length} {t("文件数")}

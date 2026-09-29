@@ -8,3 +8,10 @@ edition = "2021"
 
 [profile.dev]
 debug = 1
+
+# Keep the desktop shell quick to rebuild, but run DSP at interactive speed in dev.
+[profile.dev.package.audiolabel-core]
+opt-level = 3
+
+[profile.dev.package.rustfft]
+opt-level = 3

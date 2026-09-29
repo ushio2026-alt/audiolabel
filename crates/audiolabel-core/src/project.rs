@@ -28,6 +28,7 @@ pub struct FileSummary {
 #[derive(Default)]
 pub struct Project {
     files: HashMap<String, PathBuf>,
+    annotation_files: crate::annotation_files::AnnotationFiles,
 }
 pub struct LocalSource;
 impl LocalSource {
@@ -80,6 +81,24 @@ impl InputSource for LocalSource {
     }
 }
 impl Project {
+    pub fn with_annotation_files(
+        annotation_files: crate::annotation_files::AnnotationFiles,
+    ) -> Self {
+        Self {
+            annotation_files,
+            ..Self::default()
+        }
+    }
+    pub fn set_annotation_files(&mut self, value: crate::annotation_files::AnnotationFiles) {
+        self.annotation_files = value;
+    }
+    pub fn catalog_for(
+        &self,
+        template: &crate::config::Template,
+        settings: &crate::annotation_files::AnnotationFiles,
+    ) -> Vec<FileItem> {
+        self.catalog_with(template, settings)
+    }
     pub fn import(&mut self, paths: Vec<String>, db: &Database) -> Result<Vec<FileItem>> {
         let assets = LocalSource.resolve(&InputLocator::Local { paths })?;
         let assets: Vec<_> = assets
@@ -101,7 +120,7 @@ impl Project {
         db: &Database,
         template: &crate::config::Template,
     ) -> Result<Vec<FileItem>> {
-        let mut batch = Self::default();
+        let mut batch = Self::with_annotation_files(self.annotation_files.clone());
         batch.import(paths, db)?;
         let catalog = batch.catalog(template);
         self.files.extend(batch.files);
@@ -134,21 +153,23 @@ impl Project {
     }
     /// Header/TSV-only catalog: no decoded PCM retained, one bounded document at a time.
     pub fn catalog(&self, template: &crate::config::Template) -> Vec<FileItem> {
+        self.catalog_with(template, &self.annotation_files)
+    }
+    fn catalog_with(
+        &self,
+        template: &crate::config::Template,
+        settings: &crate::annotation_files::AnnotationFiles,
+    ) -> Vec<FileItem> {
         self.items()
             .into_iter()
             .map(|mut item| {
                 let path = std::path::Path::new(&item.path);
-                let header = hound::WavReader::open(path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|r| {
-                        if r.spec().sample_rate == 0 || r.spec().channels == 0 || r.duration() == 0
-                        {
-                            Err("WAV 采样率、声道或时长无效".into())
-                        } else {
-                            Ok(r.duration() as f64 / r.spec().sample_rate as f64)
-                        }
-                    });
-                let doc = crate::document::read_limited(path, template, 4 * 1024 * 1024);
+                let header = crate::audio::probe_duration(path).map_err(|error| error.message);
+                let doc = crate::document::read_limited_at(
+                    &settings.path(path),
+                    template,
+                    4 * 1024 * 1024,
+                );
                 item.summary = Some(FileSummary {
                     rows: doc.as_ref().map(|d| d.rows.len()).unwrap_or(0),
                     duration: header.as_ref().ok().copied(),

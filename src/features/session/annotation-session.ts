@@ -1,3 +1,5 @@
+import { quickAnnotationError } from "../quick-annotations/quick-annotations";
+import { parseTemplate, templateRef } from "../templates/template-model";
 import { shortcutError } from "../shortcuts/shortcuts";
 import { defaults, makeRow } from "../../lib/annotation";
 import type {
@@ -7,6 +9,8 @@ import type {
   FileItem,
   Opened,
   Row,
+  TemplateRef,
+  QuickAnnotation,
 } from "../../lib/contracts";
 import validateConfig from "../../lib/generated/config-validator.js";
 
@@ -24,6 +28,7 @@ export type SessionSnapshot = {
   files: FileItem[];
   active?: FileItem;
   opened?: Opened;
+  opening?: { file: FileItem; slow: boolean };
   phase: "booting" | "idle" | "loading" | "saving";
   selection: [number, number];
   selected: number | null;
@@ -73,6 +78,15 @@ export class AnnotationSession {
     documentVersion: 0,
   };
   private listeners = new Set<() => void>();
+  private savedListeners = new Set<
+    (event: { fileId: string; added: number }) => void
+  >();
+  onSaved = (fn: (event: { fileId: string; added: number }) => void) => {
+    this.savedListeners.add(fn);
+    return () => {
+      this.savedListeners.delete(fn);
+    };
+  };
   private edits: Edit[] = [];
   private cursor = 0;
   private configBusy = false;
@@ -96,7 +110,7 @@ export class AnnotationSession {
   }
   dismissError = () => this.patch({ error: undefined });
   private available(draftAllowed = false): boolean {
-    if (this.state.phase !== "idle") {
+    if (this.state.phase !== "idle" || this.configBusy) {
       this.fail(new Error("请等待当前操作完成"));
       return false;
     }
@@ -122,7 +136,7 @@ export class AnnotationSession {
       .bootstrap()
       .then((boot) => {
         this.patch({
-          boot,
+          boot: { ...boot, template: parseTemplate(boot.template) },
           phase: "idle",
           error: undefined,
           notice: boot.warnings.join("；"),
@@ -138,6 +152,36 @@ export class AnnotationSession {
       });
     return this.initializing;
   }
+  async useTemplate(
+    workspace: string,
+    fileIds: string[],
+    reference?: TemplateRef,
+  ): Promise<Outcome> {
+    if (!this.available()) return { ok: false, error: this.state.error! };
+    if (!this.client.activateTemplate || !this.state.boot) return success;
+    this.patch({ phase: "saving", error: undefined });
+    try {
+      const template = await this.client.activateTemplate(
+        workspace,
+        fileIds,
+        reference,
+      );
+      if (reference) {
+        this.edits = [];
+        this.cursor = 0;
+      }
+      this.patch({
+        boot: { ...this.state.boot, template },
+        ...this.historyState(),
+        documentVersion: this.state.documentVersion + 1,
+      });
+      return success;
+    } catch (e) {
+      return this.fail(e);
+    } finally {
+      this.patch({ phase: "idle" });
+    }
+  }
   async activateFiles(files: FileItem[], targetId?: string): Promise<Outcome> {
     if (!this.available()) return { ok: false, error: this.state.error! };
     const target = files.find((f) => f.id === targetId);
@@ -148,6 +192,19 @@ export class AnnotationSession {
       const result = await this.closeAudio();
       if (!result.ok) return result;
     }
+    this.updateCatalog(files);
+    return success;
+  }
+  /** Removing another row must preserve the current audio, selection and undo history. */
+  async removeFromList(fileId: string, replacementId?: string): Promise<Outcome> {
+    if (!this.available()) return { ok: false, error: this.state.error! };
+    const files = this.state.files.filter((file) => file.id !== fileId);
+    if (this.state.active?.id === fileId)
+      return this.activateFiles(files, replacementId);
+    this.updateCatalog(files);
+    return success;
+  }
+  private updateCatalog(files: FileItem[]) {
     this.patch({
       files,
       counts: Object.fromEntries(
@@ -176,7 +233,6 @@ export class AnnotationSession {
         ]),
       ),
     });
-    return success;
   }
   async closeAudio(): Promise<Outcome> {
     if (!this.available()) return { ok: false, error: this.state.error! };
@@ -267,13 +323,22 @@ export class AnnotationSession {
   }
   async open(file: FileItem): Promise<Outcome> {
     if (!this.available()) return { ok: false, error: this.state.error! };
-    this.patch({ phase: "loading", error: undefined });
+    // Keep the previous document visible; only announce slow single-file opens.
+    this.patch({
+      phase: "loading",
+      opening: { file, slow: false },
+      error: undefined,
+    });
+    const timer = setTimeout(() => {
+      this.patch({ opening: { file, slow: true } });
+    }, 200);
     try {
       const opened = await this.client.openAudio(file.id);
       this.edits = [];
       this.cursor = 0;
       this.patch({
         opened,
+        opening: undefined,
         active: file,
         phase: "idle",
         selected: null,
@@ -303,9 +368,12 @@ export class AnnotationSession {
     } catch (e) {
       this.patch({
         phase: "idle",
+        opening: undefined,
         fileErrors: { ...this.state.fileErrors, [file.id]: failure(e).message },
       });
       return this.fail(e);
+    } finally {
+      clearTimeout(timer);
     }
   }
   select(index: number) {
@@ -338,8 +406,15 @@ export class AnnotationSession {
       selected: null,
     });
   }
-  beginEdit(index: number | null = null) {
-    if (index === null && !(this.state.selection[1] > this.state.selection[0])) return;
+  beginQuickAnnotation(preset: QuickAnnotation) {
+    if (!this.available() || !this.state.boot) return;
+    const error = quickAnnotationError(preset, this.state.boot.template);
+    if (error) { this.fail(new Error(error)); return; }
+    this.beginEdit(null, preset.values);
+  }
+  beginEdit(index: number | null = null, preset?: Row) {
+    if (index === null && !(this.state.selection[1] > this.state.selection[0]))
+      return;
     if (this.state.opened && this.state.opened.audio.channels !== 1) {
       this.fail(
         new Error("多通道文件仅支持查看和试听；标注仅支持单通道文件。"),
@@ -350,7 +425,7 @@ export class AnnotationSession {
       return;
     const row =
       index === null
-        ? defaults(this.state.boot.template)
+        ? { ...defaults(this.state.boot.template), ...preset }
         : this.state.opened.document.rows[index];
     if (!row) return;
     const [start, end] =
@@ -400,6 +475,7 @@ export class AnnotationSession {
         draft.end,
         opened.audio.duration,
         opened.audio.sampleRate,
+        boot.config.annotation?.timePrecision ?? "milliseconds",
       );
       const rows = [...opened.document.rows];
       if (draft.index === null) rows.push(row);
@@ -459,6 +535,7 @@ export class AnnotationSession {
         position,
         opened.audio.duration,
         opened.audio.sampleRate,
+        boot.config.annotation?.timePrecision ?? "milliseconds",
       );
       const right = makeRow(
         boot.template,
@@ -467,6 +544,7 @@ export class AnnotationSession {
         Number(row.end_sec),
         opened.audio.duration,
         opened.audio.sampleRate,
+        boot.config.annotation?.timePrecision ?? "milliseconds",
       );
       const rows = [...opened.document.rows];
       rows.splice(selected, 1, left, right);
@@ -504,7 +582,22 @@ export class AnnotationSession {
         active.id,
         opened.document.revision,
         rows,
+        this.state.boot ? templateRef(this.state.boot.template) : undefined,
       );
+      // Emit only after durable label success; undo/redo never count as newly created work.
+      const savedEvent = {
+        fileId: active.id,
+        added: historyDirection
+          ? 0
+          : Math.max(0, result.document.rows.length - before.length),
+      };
+      for (const listener of this.savedListeners) {
+        try {
+          listener(savedEvent);
+        } catch {
+          /* Observers cannot turn a successful label write into failure. */
+        }
+      }
       let historyNotice = "";
       if (historyDirection) this.cursor += historyDirection;
       else {
@@ -556,6 +649,8 @@ export class AnnotationSession {
   }
   async configure(config: AppConfig): Promise<Outcome> {
     if (this.configBusy) return this.fail(new Error("配置正在保存"));
+    const storageChanged = JSON.stringify([this.state.boot?.config.annotation?.format ?? "txt", this.state.boot?.config.annotation?.directory ?? null]) !== JSON.stringify([config.annotation?.format ?? "txt", config.annotation?.directory ?? null]);
+    if (storageChanged && (this.state.draft || this.state.phase !== "idle")) return this.fail(new Error("请先完成当前操作，保存或放弃标注编辑。"));
     this.configBusy = true;
     this.patch({ configuring: true });
     try {
@@ -563,9 +658,23 @@ export class AnnotationSession {
         throw new Error(
           `配置不符合 schema：${validateConfig.errors?.map((e) => e.instancePath || "/").join(", ")}`,
         );
-      const bindingError = shortcutError(config.shortcuts);
+      const bindingError = shortcutError(config.shortcuts, config.quickAnnotations);
       if (bindingError) throw new Error(bindingError);
-      await this.client.saveConfig(config);
+      const refreshed = await this.client.saveConfig(config);
+      if (storageChanged) {
+        const catalog = new Map(refreshed?.files?.map(file => [file.id, file]));
+        this.edits = []; this.cursor = 0;
+        this.patch({
+          ...this.historyState(), selected: null,
+          documentVersion: this.state.documentVersion + 1,
+          ...(refreshed?.files ? {
+            files: this.state.files.map(file => catalog.get(file.id) ?? file),
+            counts: Object.fromEntries(refreshed.files.map(f => [f.id, f.summary?.rows ?? 0])),
+            fileErrors: Object.fromEntries(refreshed.files.map(f => [f.id, f.summary?.error ?? undefined])),
+          } : {}),
+          ...(this.state.opened ? { opened: { ...this.state.opened, document: refreshed?.document ?? null, documentError: refreshed?.document ? null : "标注文件设置已更改，请重新打开音频" } } : {}),
+        });
+      }
       this.patch({
         boot: this.state.boot ? { ...this.state.boot, config } : undefined,
       });

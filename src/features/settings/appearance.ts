@@ -2,7 +2,7 @@ import type { AppConfig } from "../../lib/contracts";
 export const appearanceDefaults = {
   fontFamily: "",
   monoFontFamily: "",
-  fontSize: 12,
+  fontSize: 13,
   accentColor: null as string | null,
   reducedMotion: false,
 };
@@ -50,8 +50,8 @@ export function appearanceVariables(
       ? `${JSON.stringify(value.fontFamily)}, var(--font-sans)`
       : "var(--font-sans)",
     "--ui-mono-family": value.monoFontFamily
-      ? `${JSON.stringify(value.monoFontFamily)}, monospace`
-      : "ui-monospace, SFMono-Regular, Consolas, monospace",
+      ? `${JSON.stringify(value.monoFontFamily)}, var(--font-mono)`
+      : "var(--font-mono)",
     "--ui-font-size": `${value.fontSize}px`,
     ...(value.accentColor
       ? {

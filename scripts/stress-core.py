@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Generate disposable fixtures; sample the benchmark PID (not unrelated processes)."""
 import argparse, json, os, platform, subprocess, sys, threading, time, wave, math, struct, pathlib, statistics
-p=argparse.ArgumentParser();p.add_argument('--fixtures',required=True);p.add_argument('--output',required=True);p.add_argument('--binary',required=True);p.add_argument('--soak',action='store_true');a=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--fixtures',required=True);p.add_argument('--output',required=True);p.add_argument('--binary',required=True)
+mode=p.add_mutually_exclusive_group();mode.add_argument('--soak',action='store_true');mode.add_argument('--pan',action='store_true');mode.add_argument('--read-only-root');a=p.parse_args()
 root=pathlib.Path(a.fixtures);root.mkdir(parents=True,exist_ok=True)
 if any(root.iterdir()) and not (root/'.audiolabel-benchmark').exists(): raise SystemExit('Refuse a nonempty non-fixture directory')
 (root/'.audiolabel-benchmark').touch()
@@ -37,7 +38,7 @@ for n in [500,5000]:
    with wave.open(str(path),'wb') as w:w.setparams((1,2,16000,0,'NONE','not compressed'));w.writeframes(b'\0'*320)
   if i%5==0 and not path.with_suffix('.txt').exists():path.with_suffix('.txt').write_text(labels(10))
 out=pathlib.Path(a.output);out.mkdir(parents=True,exist_ok=True)
-process=subprocess.Popen(['/usr/bin/time','-l',a.binary,str(root)]+(['soak'] if a.soak else []),stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,bufsize=1)
+process=subprocess.Popen(['/usr/bin/time','-l',a.binary,str(root)]+(['soak'] if a.soak else ['pan'] if a.pan else [a.read_only_root] if a.read_only_root else []),stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,bufsize=1)
 records=[];samples=[];stage='startup';stop=False
 # /usr/bin/time execs its child; obtain only descendants of the controlled benchmark wrapper.
 def sample():

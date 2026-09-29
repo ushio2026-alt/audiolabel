@@ -2,7 +2,8 @@ import { t } from "../../lib/i18n";
 import { useMemo, useRef } from "react";
 import { Maximize, Menu } from "lucide-react";
 import { Button } from "../../components/ui/button";
-import { IconButton, Popover, Slider } from "../../components/ui/controls";
+import { IconButton, Slider } from "../../components/ui/controls";
+import { Dropdown } from "../../components/ui/Dropdown";
 import type { AudioSnapshot } from "../../lib/contracts";
 import { constrainView, type Range } from "./model";
 export function Overview({
@@ -101,31 +102,11 @@ export function Overview({
         >
           <Maximize size={14} />
         </IconButton>
-        <Popover label={t("导航视图菜单")} trigger={<Menu size={13} />}>
-          <div className="popover-actions">
-            <Button
-              variant="ghost"
-              onClick={() => onChange([0, audio.duration])}
-            >
-              {t("显示完整音频")}
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={selection[1] <= selection[0]}
-              onClick={() =>
-                onChange(constrainView(...selection, audio.duration))
-              }
-            >
-              {t("缩放到选区")}
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() => shift(position - (view[0] + view[1]) / 2)}
-            >
-              {t("居中播放头")}
-            </Button>
-          </div>
-        </Popover>
+        <Dropdown label={t("导航视图菜单")} icon={<Menu size={13} />} items={[
+          { label: t("显示完整音频"), action: () => onChange([0, audio.duration]) },
+          { label: t("缩放到选区"), disabled: selection[1] <= selection[0], action: () => onChange(constrainView(...selection, audio.duration)) },
+          { label: t("居中播放头"), action: () => shift(position - (view[0] + view[1]) / 2) },
+        ]} />
       </div>
     </div>
   );

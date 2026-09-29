@@ -1,6 +1,8 @@
-use audiolabel_core::{audio::AudioData, AppError, Result};
+use crate::playback_buffer::{Buffer, Feeder};
+use audiolabel_core::{audio::AudioData, tasks::TaskPool, AppError, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Arc, Mutex};
 
 #[derive(Clone, Default, Serialize)]
@@ -171,7 +173,7 @@ pub struct Player {
     devices: Arc<Mutex<OutputDevices>>,
 }
 impl Player {
-    pub fn new() -> Self {
+    pub fn new(pool: Arc<TaskPool>) -> Self {
         let (sender, receiver) = mpsc::channel();
         let status = Arc::new(Mutex::new(Status::default()));
         let output = status.clone();
@@ -179,12 +181,51 @@ impl Player {
         let controls = mix.clone();
         let devices = Arc::new(Mutex::new(OutputDevices::default()));
         let outputs = devices.clone();
+        let group = pool.latency_group().expect("playback task group");
         std::thread::spawn(move || {
             let mut stream = None;
-            while let Ok(command) = receiver.recv() {
+            let mut feeder: Option<Feeder> = None;
+            let _pool = pool;
+            loop {
+                if let Some(active) = &mut feeder {
+                    if let Err(error) = active.pump() {
+                        stream.take();
+                        feeder.take();
+                        let mut state = output.lock().unwrap();
+                        state.playing = false;
+                        state.error = Some(error.message);
+                    }
+                }
+                if feeder.is_some() && !output.lock().unwrap().playing {
+                    stream.take();
+                    feeder.take();
+                }
+                // No periodic wake-ups while idle or playing resident audio.
+                let received = if feeder.is_some() {
+                    receiver.recv_timeout(std::time::Duration::from_millis(5))
+                } else {
+                    receiver
+                        .recv()
+                        .map_err(|_| mpsc::RecvTimeoutError::Disconnected)
+                };
+                let command = match received {
+                    Ok(command) => command,
+                    Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                };
                 stream.take();
+                feeder.take();
                 *output.lock().unwrap() = Status::default();
                 if let Command::Play(audio, start, end, selected, ready) = command {
+                    if audio.stream.is_some() {
+                        match Feeder::new(audio.clone(), start, end, group.clone()) {
+                            Ok(value) => feeder = Some(value),
+                            Err(error) => {
+                                let _ = ready.send(Err(error));
+                                continue;
+                            }
+                        }
+                    }
                     match start_stream(
                         audio,
                         start,
@@ -192,6 +233,7 @@ impl Player {
                         selected,
                         output.clone(),
                         controls.clone(),
+                        feeder.as_ref().map(|f| f.buffer.clone()),
                         outputs
                             .lock()
                             .unwrap()
@@ -204,6 +246,7 @@ impl Player {
                             let _ = ready.send(Ok(()));
                         }
                         Err(_) => {
+                            feeder.take();
                             let message = "音频设备不可用或输出格式不支持";
                             *output.lock().unwrap() = Status {
                                 playing: false,
@@ -349,6 +392,7 @@ fn start_stream(
     selected: u32,
     status: Arc<Mutex<Status>>,
     mix: Arc<Mutex<Mix>>,
+    buffer: Option<Arc<Buffer>>,
     device: Option<cpal::Device>,
 ) -> std::result::Result<cpal::Stream, Box<dyn std::error::Error>> {
     let device = device
@@ -363,15 +407,15 @@ fn start_stream(
         ..Status::default()
     };
     let stream = match supported.sample_format() {
-        cpal::SampleFormat::F32 => {
-            build::<f32>(&device, &config, audio, start, end, selected, status, mix)?
-        }
-        cpal::SampleFormat::I16 => {
-            build::<i16>(&device, &config, audio, start, end, selected, status, mix)?
-        }
-        cpal::SampleFormat::U16 => {
-            build::<u16>(&device, &config, audio, start, end, selected, status, mix)?
-        }
+        cpal::SampleFormat::F32 => build::<f32>(
+            &device, &config, audio, start, end, selected, status, mix, buffer,
+        )?,
+        cpal::SampleFormat::I16 => build::<i16>(
+            &device, &config, audio, start, end, selected, status, mix, buffer,
+        )?,
+        cpal::SampleFormat::U16 => build::<u16>(
+            &device, &config, audio, start, end, selected, status, mix, buffer,
+        )?,
         _ => return Err("Unsupported output format".into()),
     };
     stream.play()?;
@@ -386,11 +430,12 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32>>(
     selected: u32,
     status: Arc<Mutex<Status>>,
     mix: Arc<Mutex<Mix>>,
+    buffer: Option<Arc<Buffer>>,
 ) -> std::result::Result<cpal::Stream, cpal::BuildStreamError> {
     let mut cursor = (start * audio.sample_rate as f64).floor();
     let stop = (end * audio.sample_rate as f64)
         .floor()
-        .min(audio.samples.len() as f64);
+        .min(audio.frame_count() as f64);
     let step = audio.sample_rate as f64 / config.sample_rate.0 as f64;
     let channels = config.channels as usize;
     let failed = status.clone();
@@ -410,13 +455,34 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32>>(
             let count = data.len();
             let mut channel_peaks = [0.0_f32; 2];
             let mut channel_energy = [0.0_f64; 2];
+            let blocks = buffer.as_ref().and_then(|b| b.blocks.try_lock().ok());
             for frame in data.chunks_mut(channels) {
                 let sample = if cursor < stop {
                     let i = cursor as usize;
-                    let a = source_sample(&audio, i, selected, current_sources);
+                    let resident = if buffer.is_some() {
+                        blocks
+                            .as_ref()
+                            .and_then(|blocks| {
+                                blocks.iter().find(|b| {
+                                    i >= b.first
+                                        && i < b.first + audiolabel_core::audio::BLOCK_FRAMES
+                                })
+                            })
+                            .map(|b| (&b.audio, i - b.first))
+                    } else {
+                        Some((&audio, i))
+                    };
+                    let Some((resident, index)) = resident else {
+                        // An underrun emits silence without skipping source frames.
+                        for out in frame {
+                            *out = T::from_sample(0.0);
+                        }
+                        continue;
+                    };
+                    let a = source_sample(resident, index, selected, current_sources);
                     let b = source_sample(
-                        &audio,
-                        (i + 1).min(audio.samples.len() - 1),
+                        resident,
+                        (index + 1).min(resident.samples.len() - 1),
                         selected,
                         current_sources,
                     );
@@ -437,6 +503,10 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32>>(
                     *out = T::from_sample(value);
                 }
             }
+            if let Some(buffer) = &buffer {
+                buffer.consumed.store(cursor as usize, Ordering::Relaxed);
+            }
+            drop(blocks);
             // Never block the device callback on a UI status read.
             if let Ok(mut state) = status.try_lock() {
                 state.position = cursor.min(stop) / audio.sample_rate as f64;
@@ -463,6 +533,7 @@ mod tests {
             samples: Arc::new(vec![0.45]),
             source_samples: (1..=8).map(|i| Arc::new(vec![i as f32 / 10.0])).collect(),
             source: None,
+            stream: None,
             sample_rate: 16000,
             channels: 8,
         };
@@ -486,7 +557,7 @@ mod tests {
     }
     #[test]
     fn stale_output_choice_keeps_previous_selection() {
-        let player = Player::new();
+        let player = Player::new(Arc::new(TaskPool::new()));
         assert_eq!(
             player
                 .select_device(Some("missing".into()))
@@ -552,6 +623,7 @@ mod tests {
             samples: Arc::new(vec![0.0; 16000]),
             source_samples: Vec::new(),
             source: None,
+            stream: None,
             sample_rate: 16000,
             channels: 1,
         };

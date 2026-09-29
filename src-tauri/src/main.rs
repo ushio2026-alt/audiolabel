@@ -1,7 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod log_export;
 mod playback;
+mod playback_buffer;
 
+use audiolabel_core::annotation_files::AnnotationFiles;
+use audiolabel_core::tasks::Priority;
 use audiolabel_core::{
     audio::{AudioData, AudioSnapshot},
     audio_cache::AudioCache,
@@ -13,6 +16,7 @@ use audiolabel_core::{
 };
 use serde::Serialize;
 use serde_json::Value;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -22,10 +26,13 @@ use tauri::Manager;
 struct Runtime {
     config: Value,
     template: Template,
+    default_template: Template,
+    template_workspaces: std::collections::BTreeMap<String, (Template, Vec<String>)>,
     project: Project,
     database: Database,
     loaded: Option<(String, AudioData)>,
-    audio_cache: AudioCache,
+    analyzer: Option<Arc<Mutex<audiolabel_core::analysis::Analyzer>>>,
+    audio_cache: Arc<Mutex<AudioCache>>,
     config_dir: PathBuf,
     log_dir: PathBuf,
     warnings: Vec<String>,
@@ -33,6 +40,14 @@ struct Runtime {
 struct State {
     runtime: Arc<Mutex<Runtime>>,
     player: Arc<playback::Player>,
+    statistics: audiolabel_core::statistics::Statistics,
+    _background_tasks: Arc<audiolabel_core::tasks::TaskPool>,
+    commands: audiolabel_core::tasks::TaskGroup,
+    audio_tasks: audiolabel_core::tasks::TaskGroup,
+    device_tasks: audiolabel_core::tasks::TaskGroup,
+    check_tasks: audiolabel_core::tasks::TaskGroup,
+    open_generation: Arc<std::sync::atomic::AtomicU64>,
+    analysis_generation: Arc<std::sync::atomic::AtomicU64>,
     _log_guard: tracing_appender::non_blocking::WorkerGuard,
 }
 
@@ -68,7 +83,7 @@ async fn job<T: Send + 'static>(
     f: impl FnOnce(&mut Runtime) -> Result<T> + Send + 'static,
 ) -> Result<T> {
     let runtime = state.runtime.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    state.commands.spawn(0, Priority::Foreground, move |_ctx| {
         static NEXT_REQUEST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let request_id = NEXT_REQUEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let span = tracing::info_span!("command", operation, request_id, process_id = std::process::id());
@@ -82,10 +97,7 @@ async fn job<T: Send + 'static>(
             Err(e)=>tracing::warn!(operation,error_code=%e.code,elapsed_ms=start.elapsed().as_millis() as u64,"Command failed"),
         }
         result
-    }).await.map_err(|_| {
-        tracing::error!(operation, "Background command terminated unexpectedly");
-        AppError::new("Runtime","后台任务异常")
-    })?
+    })?.await
 }
 #[tauri::command]
 async fn bootstrap(state: tauri::State<'_, State>) -> Result<Bootstrap> {
@@ -95,12 +107,109 @@ async fn bootstrap(state: tauri::State<'_, State>) -> Result<Bootstrap> {
             config: r.config.clone(),
             template: r.template.clone(),
             config_path: r.config_dir.join("settings.json").display().to_string(),
-            template_path: r.config_dir.join("template.json").display().to_string(),
+            template_path: r.config_dir.join("templates.json").display().to_string(),
             log_path: r.log_dir.display().to_string(),
             warnings: r.warnings.clone(),
             agent_available: false,
             task_source_available: false,
         })
+    })
+    .await
+}
+#[tauri::command]
+async fn export_template(state: tauri::State<'_, State>, path: String, value: Value) -> Result<()> {
+    job(&state, "export_template", move |_| {
+        let template = config::parse_template(&value)?;
+        let path = std::path::Path::new(&path);
+        if !path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+        {
+            return Err(AppError::new(
+                "InvalidExport",
+                "模板导出目标必须为 JSON 文件",
+            ));
+        }
+        config::atomic_json(path, &serde_json::to_value(template)?)
+    })
+    .await
+}
+#[tauri::command]
+async fn list_templates(state: tauri::State<'_, State>) -> Result<Vec<Template>> {
+    job(&state, "list_templates", |r| {
+        Ok(audiolabel_core::templates::Library::load(
+            &r.config_dir.join("templates.json"),
+            &r.default_template,
+        )?
+        .templates)
+    })
+    .await
+}
+#[tauri::command]
+async fn save_template(
+    state: tauri::State<'_, State>,
+    value: Value,
+    expected_revision: u32,
+) -> Result<Template> {
+    job(&state, "save_template", move |r| {
+        let path = r.config_dir.join("templates.json");
+        let library = audiolabel_core::templates::Library::load(&path, &r.default_template)?;
+        let (_, saved) = library.save(&path, value, expected_revision)?;
+        Ok(saved)
+    })
+    .await
+}
+#[tauri::command]
+async fn delete_template(
+    state: tauri::State<'_, State>,
+    reference: audiolabel_core::templates::TemplateRef,
+) -> Result<Vec<Template>> {
+    job(&state, "delete_template", move |r| {
+        let path = r.config_dir.join("templates.json");
+        let library = audiolabel_core::templates::Library::load(&path, &r.default_template)?;
+        let mut protected = vec![(&r.default_template).into(), (&r.template).into()];
+        protected.extend(r.template_workspaces.values().map(|(t, _)| t.into()));
+        Ok(library.remove(&path, &reference, &protected)?.templates)
+    })
+    .await
+}
+#[tauri::command]
+async fn activate_template(
+    state: tauri::State<'_, State>,
+    workspace: String,
+    file_ids: Vec<String>,
+    template: Option<audiolabel_core::templates::TemplateRef>,
+) -> Result<Template> {
+    job(&state, "activate_template", move |r| {
+        let path = r.config_dir.join("templates.json");
+        let library = audiolabel_core::templates::Library::load(&path, &r.default_template)?;
+        let next = match &template {
+            Some(reference) => library.resolve(reference)?,
+            None => library.bound(&workspace, &r.default_template)?,
+        };
+        for id in &file_ids {
+            r.project.path(id)?;
+        }
+        let selected: std::collections::HashSet<&str> =
+            file_ids.iter().map(String::as_str).collect();
+        for (key, (other, files)) in &r.template_workspaces {
+            if key != &workspace
+                && files.iter().any(|id| selected.contains(id.as_str()))
+                && !audiolabel_core::templates::compatible(other, &next)
+            {
+                return Err(AppError::new(
+                    "TemplateConflict",
+                    "同一文件已在其他工作区绑定不同的数据模板，请先关闭该工作区",
+                ));
+            }
+        }
+        if let Some(reference) = template {
+            library.bind(&path, &workspace, reference)?;
+        }
+        r.template_workspaces
+            .insert(workspace, (next.clone(), file_ids));
+        r.template = next.clone();
+        Ok(next)
     })
     .await
 }
@@ -128,14 +237,33 @@ async fn import_local(state: tauri::State<'_, State>, paths: Vec<String>) -> Res
     .await
 }
 #[tauri::command]
+async fn reveal_file(state: tauri::State<'_, State>, file_id: String) -> Result<()> {
+    let path = job(&state, "reveal_file", move |r| r.project.path(&file_id)).await?;
+    // Resolve imported identities under the runtime lock, but never hold it while
+    // waiting for Finder, Explorer or the desktop's D-Bus file manager.
+    tauri::async_runtime::spawn_blocking(move || {
+        if !path.is_file() {
+            return Err(AppError::new(
+                "MissingFile",
+                "文件已移动或不存在，请重新加载列表",
+            ));
+        }
+        tauri_plugin_opener::reveal_item_in_dir(&path)
+            .map_err(|e| AppError::new("RevealFile", format!("无法打开文件所在位置：{e}")))
+    })
+    .await
+    .map_err(|e| AppError::new("RevealFile", e.to_string()))?
+}
+#[tauri::command]
 async fn remove_local(state: tauri::State<'_, State>, file_id: String) -> Result<Vec<FileItem>> {
     state.player.stop()?;
     job(&state, "remove_local", move |r| {
         let removed = r.project.path(&file_id)?;
         r.project.remove(&file_id)?;
-        r.audio_cache.retain(|path| path != removed);
+        r.audio_cache.lock().unwrap().retain(|path| path != removed);
         if r.loaded.as_ref().is_some_and(|(id, _)| *id == file_id) {
             r.loaded = None;
+            r.analyzer = None;
         }
         Ok(r.project.catalog(&r.template))
     })
@@ -168,18 +296,61 @@ async fn clear_recent_sources(state: tauri::State<'_, State>) -> Result<()> {
 #[tauri::command]
 async fn open_audio(state: tauri::State<'_, State>, file_id: String) -> Result<Opened> {
     state.player.stop()?;
+    state.analysis_generation.fetch_add(1, Ordering::SeqCst);
+    let generation = state.open_generation.fetch_add(1, Ordering::SeqCst) + 1;
+    let epoch = state.open_generation.clone();
+    let id = file_id.clone();
+    let (path, cache, settings) = job(&state, "prepare_audio", move |r| {
+        Ok((
+            r.project.path(&id)?,
+            r.audio_cache.clone(),
+            r.config["audio"].clone(),
+        ))
+    })
+    .await?;
+    let expected_settings = settings.clone();
+    let expected_path = path.clone();
+    let (audio, snapshot) = state
+        .audio_tasks
+        .spawn(0, Priority::Foreground, move |ctx| {
+            let check = || {
+                ctx.checkpoint()?;
+                if epoch.load(Ordering::SeqCst) != generation {
+                    return Err(AppError::new("Cancelled", "音频打开请求已替换"));
+                }
+                Ok(())
+            };
+            check()?;
+            cache
+                .lock()
+                .map_err(|_| AppError::new("AudioCache", "音频缓存不可用"))?
+                .open_with_check(
+                    &path,
+                    settings["maxDecodedMiB"].as_u64().unwrap(),
+                    settings["waveformBins"].as_u64().unwrap() as usize,
+                    &check,
+                )
+        })?
+        .await?;
+    let epoch = state.open_generation.clone();
     job(&state, "open_audio", move |r| {
-        let path = r.project.path(&file_id)?;
-        let (audio, snapshot) = r.audio_cache.open(
-            &path,
-            r.config["audio"]["maxDecodedMiB"].as_u64().unwrap(),
-            r.config["audio"]["waveformBins"].as_u64().unwrap() as usize,
-        )?;
-        let (document, document_error) = match document::read(&path, &r.template) {
+        if epoch.load(Ordering::SeqCst) != generation
+            || r.config["audio"] != expected_settings
+            || r.project.path(&file_id)? != expected_path
+        {
+            return Err(AppError::new("StaleSession", "音频打开请求已过期，请重试"));
+        }
+        let (document, document_error) = match document::read_at(
+            &AnnotationFiles::from_config(&r.config)?.path(&expected_path),
+            &r.template,
+        ) {
             Ok(doc) => (Some(doc), None),
             Err(e) => (None, Some(e.message)),
         };
         r.database.record_visit(&file_id)?;
+        r.analyzer = Some(Arc::new(Mutex::new(
+            audiolabel_core::analysis::Analyzer::new(audio.clone()),
+        )));
         r.loaded = Some((file_id, audio));
         Ok(Opened {
             audio: snapshot,
@@ -189,14 +360,22 @@ async fn open_audio(state: tauri::State<'_, State>, file_id: String) -> Result<O
     })
     .await
 }
+
 #[tauri::command]
 async fn save_labels(
     state: tauri::State<'_, State>,
     file_id: String,
     expected_revision: String,
     rows: Vec<Row>,
+    template: audiolabel_core::templates::TemplateRef,
 ) -> Result<Saved> {
     job(&state, "save_labels", move |r| {
+        if audiolabel_core::templates::TemplateRef::from(&r.template) != template {
+            return Err(AppError::new(
+                "TemplateConflict",
+                "模板已切换，请重新打开标注后保存",
+            ));
+        }
         let (_, audio) = r
             .loaded
             .as_ref()
@@ -209,9 +388,11 @@ async fn save_labels(
             ));
         }
         let path = r.project.path(&file_id)?;
-        let document = document::save(
-            &path,
-            &r.template,
+        let mut save_template = r.template.clone();
+        save_template.time_precision = config::saved_time_precision(&r.config, audio.sample_rate);
+        let document = document::save_at(
+            &AnnotationFiles::from_config(&r.config)?.path(&path),
+            &save_template,
             &expected_revision,
             rows,
             audio.duration(),
@@ -239,36 +420,39 @@ async fn export_logs(state: tauri::State<'_, State>, path: String) -> Result<log
     .await
 }
 #[tauri::command]
-async fn export_labels(
+async fn preview_labels(
     state: tauri::State<'_, State>,
     file_id: String,
-    expected_revision: String,
-    path: String,
-) -> Result<()> {
-    job(&state, "export_labels", move |r| {
-        let source = r.project.path(&file_id)?;
-        let destination = std::path::PathBuf::from(path);
-        if !destination
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
-        {
-            return Err(AppError::new("InvalidExport", "导出目标必须是 .json 文件"));
-        }
-        let document = document::read(&source, &r.template)?;
-        if document.revision != expected_revision {
-            return Err(AppError::new(
-                "Conflict",
-                "标注已被外部修改，请重新加载后导出",
-            ));
-        }
-        let value = serde_json::json!({
-            "fileName": source.file_name().unwrap_or_default().to_string_lossy(),
-            "fields": document.fields,
-            "rows": document.rows
-        });
-        config::atomic_json(&destination, &value)
+) -> Result<document::FilePreview> {
+    job(&state, "preview_labels", move |r| {
+        document::preview_at(
+            &AnnotationFiles::from_config(&r.config)?.path(&r.project.path(&file_id)?),
+        )
     })
     .await
+}
+#[tauri::command]
+async fn check_annotations(
+    state: tauri::State<'_, State>,
+    file_id: String,
+    template: audiolabel_core::templates::TemplateRef,
+    options: audiolabel_core::checks::Options,
+) -> Result<audiolabel_core::checks::Report> {
+    options.validate()?;
+    let runtime = state.runtime.clone();
+    state.check_tasks.spawn(file_id.len() + 256, Priority::Background, move |context| {
+        let (audio, labels, current) = {
+            let r = runtime.lock().map_err(|_| AppError::new("Runtime", "运行状态不可用"))?;
+            let current_ref: audiolabel_core::templates::TemplateRef = (&r.template).into();
+            if current_ref != template { return Err(AppError::new("StaleTemplate", "模板已切换，请重新检查")); }
+            let audio = r.project.path(&file_id)?;
+            let labels = AnnotationFiles::from_config(&r.config)?.path(&audio);
+            (audio, labels, r.template.clone())
+        };
+        context.checkpoint()?;
+        // File I/O is outside the runtime lock and never decodes PCM or touches playback.
+        audiolabel_core::checks::inspect(&audio, &labels, &current, &options)
+    })?.await
 }
 #[tauri::command]
 async fn play_audio(
@@ -292,11 +476,12 @@ async fn play_audio(
             .clone()
     };
     let player = state.player.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        player.play(audio, start, end, channels.unwrap_or_default())
-    })
-    .await
-    .map_err(|_| AppError::new("Playback", "播放任务异常终止"))?
+    state
+        .device_tasks
+        .spawn(0, Priority::Foreground, move |_| {
+            player.play(audio, start, end, channels.unwrap_or_default())
+        })?
+        .await
 }
 #[tauri::command]
 async fn audio_devices(
@@ -304,16 +489,20 @@ async fn audio_devices(
     rescan: bool,
 ) -> Result<playback::DeviceList> {
     let player = state.player.clone();
-    tauri::async_runtime::spawn_blocking(move || player.list_devices(rescan))
+    state
+        .device_tasks
+        .spawn(0, Priority::Foreground, move |_| {
+            player.list_devices(rescan)
+        })?
         .await
-        .map_err(|_| AppError::new("Playback", "设备扫描任务异常终止"))?
 }
 #[tauri::command]
 async fn select_audio_device(state: tauri::State<'_, State>, id: Option<String>) -> Result<()> {
     let player = state.player.clone();
-    tauri::async_runtime::spawn_blocking(move || player.select_device(id))
+    state
+        .device_tasks
+        .spawn(0, Priority::Foreground, move |_| player.select_device(id))?
         .await
-        .map_err(|_| AppError::new("Playback", "设备选择任务异常终止"))?
 }
 #[tauri::command]
 fn stop_audio(state: tauri::State<'_, State>) -> Result<()> {
@@ -342,21 +531,59 @@ fn new_window() -> Result<()> {
 }
 
 #[tauri::command]
-async fn save_configuration(state: tauri::State<'_, State>, value: Value) -> Result<()> {
+async fn load_focus_records(
+    state: tauri::State<'_, State>,
+) -> Result<Vec<audiolabel_core::focus::Record>> {
+    job(&state, "load_focus_records", |r| {
+        audiolabel_core::focus::Journal::open(&r.config_dir.join("focus.sqlite3"))?.load()
+    })
+    .await
+}
+#[tauri::command]
+async fn save_focus_record(
+    state: tauri::State<'_, State>,
+    record: audiolabel_core::focus::Record,
+) -> Result<()> {
+    job(&state, "save_focus_record", move |r| {
+        audiolabel_core::focus::Journal::open(&r.config_dir.join("focus.sqlite3"))?.save(record)
+    })
+    .await
+}
+#[tauri::command]
+async fn save_configuration(state: tauri::State<'_, State>, value: Value) -> Result<Value> {
     job(&state, "save_configuration", move |r| {
         config::validate_config(&value)?;
+        let files = AnnotationFiles::from_config(&value)?;
+        let changed = files != AnnotationFiles::from_config(&r.config)?;
+        // Read the candidate document before publishing settings: bad sources preserve the old state.
+        let mut refreshed = serde_json::json!({});
+        if changed {
+            if let Some((id, _)) = &r.loaded {
+                refreshed["document"] = serde_json::to_value(document::read_at(
+                    &files.path(&r.project.path(id)?),
+                    &r.template,
+                )?)?;
+            }
+            refreshed["files"] = serde_json::to_value(r.project.catalog_for(&r.template, &files))?;
+        }
         config::atomic_json(&r.config_dir.join("settings.json"), &value)?;
+        r.project.set_annotation_files(files);
         if r.config.get("audio") != value.get("audio") {
-            r.audio_cache = AudioCache::default();
+            r.audio_cache = Arc::new(Mutex::new(AudioCache::default()));
         }
         r.config = value;
         tracing::info!(
             event = "configuration.saved",
             "Configuration saved; log filter takes effect on restart"
         );
-        Ok(())
+        Ok(refreshed)
     })
     .await
+}
+
+#[tauri::command]
+fn cancel_audio_analysis(state: tauri::State<'_, State>) {
+    state.analysis_generation.fetch_add(1, Ordering::SeqCst);
 }
 
 #[tauri::command]
@@ -368,8 +595,9 @@ async fn analyze_audio(
     pixels: usize,
     spectral: bool,
     fft_size: Option<usize>,
-) -> Result<audiolabel_core::analysis::Analysis> {
-    let audio = {
+    zero_padding: Option<usize>,
+) -> Result<tauri::ipc::Response> {
+    let analyzer = {
         let r = state
             .runtime
             .lock()
@@ -377,25 +605,166 @@ async fn analyze_audio(
         r.loaded
             .as_ref()
             .filter(|(id, _)| *id == file_id)
-            .map(|(_, audio)| audio.clone())
+            .and_then(|_| r.analyzer.clone())
             .ok_or_else(|| AppError::new("StaleSession", "请重新打开要分析的音频"))?
     };
-    tauri::async_runtime::spawn_blocking(move || {
-        audiolabel_core::analysis::analyze(&audio, start, end, pixels, spectral, fft_size)
-    })
-    .await
-    .map_err(|_| AppError::new("Analysis", "音频分析失败，请重试"))?
+    let generation = state.analysis_generation.fetch_add(1, Ordering::SeqCst) + 1;
+    let epoch = state.analysis_generation.clone();
+    state
+        .audio_tasks
+        .spawn(0, Priority::Foreground, move |ctx| {
+            let analysis = analyzer
+                .lock()
+                .map_err(|_| AppError::new("Analysis", "音频分析缓存不可用"))?
+                .analyze(
+                    audiolabel_core::analysis::AnalysisRequest {
+                        start,
+                        end,
+                        pixels,
+                        spectral,
+                        window_size: fft_size.unwrap_or(4096),
+                        zero_padding: zero_padding.unwrap_or(1),
+                    },
+                    &|| {
+                        ctx.checkpoint()?;
+                        if epoch.load(Ordering::SeqCst) != generation {
+                            return Err(AppError::new("Cancelled", "分析请求已替换"));
+                        }
+                        Ok(())
+                    },
+                )?;
+            ctx.checkpoint()?;
+            let packet = audiolabel_core::analysis_wire::encode(analysis)?;
+            ctx.checkpoint()?;
+            if epoch.load(Ordering::SeqCst) != generation {
+                return Err(AppError::new("Cancelled", "分析请求已替换"));
+            }
+            Ok(tauri::ipc::Response::new(packet))
+        })?
+        .await
 }
 
 #[tauri::command]
-async fn retain_local(state: tauri::State<'_, State>, file_ids: Vec<String>) -> Result<()> {
+fn open_statistics_session(state: tauri::State<'_, State>) -> Result<u64> {
+    state.statistics.open_session()
+}
+#[tauri::command]
+fn close_statistics_session(state: tauri::State<'_, State>, session: u64) {
+    state.statistics.close_session(session);
+}
+#[tauri::command]
+fn set_statistics_active(
+    state: tauri::State<'_, State>,
+    session: u64,
+    revision: u64,
+    active: bool,
+) {
+    state.statistics.set_active(session, revision, active);
+}
+#[tauri::command]
+fn start_statistics(
+    state: tauri::State<'_, State>,
+    session: u64,
+    generation: u64,
+    file_ids: Vec<String>,
+    query: audiolabel_core::statistics::Query,
+    refresh: bool,
+) -> Result<()> {
+    let runtime = state.runtime.clone();
+    let input_bytes = file_ids.iter().map(|id| id.len() + 32).sum();
+    state.statistics.start_resolved(
+        audiolabel_core::statistics::TaskId {
+            session,
+            generation,
+        },
+        file_ids.len(),
+        input_bytes,
+        query,
+        refresh,
+        move |context| {
+            let r = runtime
+                .lock()
+                .map_err(|_| AppError::new("Runtime", "运行状态不可用"))?;
+            let limits = audiolabel_core::statistics::Limits {
+                max_files: r.config["statistics"]["maxFiles"]
+                    .as_u64()
+                    .map(|n| n as usize)
+                    .unwrap_or(audiolabel_core::statistics::DEFAULT_MAX_FILES),
+                max_group_fields: r.config["statistics"]["maxGroupFields"]
+                    .as_u64()
+                    .map(|n| n as usize)
+                    .unwrap_or(audiolabel_core::statistics::DEFAULT_MAX_GROUP_FIELDS),
+            };
+            audiolabel_core::statistics::validate_scope_size(file_ids.len(), limits.max_files)?;
+            let mut scope_bytes = 0usize;
+            let mut files = Vec::new();
+            for (index, id) in file_ids.into_iter().enumerate() {
+                if index % 256 == 0 {
+                    context.checkpoint()?;
+                }
+                let path = r.project.path(&id)?;
+                scope_bytes = scope_bytes.saturating_add(id.len() + path.as_os_str().len() + 128);
+                if scope_bytes > 32 * 1024 * 1024 {
+                    return Err(AppError::new(
+                        "StatisticsLimit",
+                        "统计文件路径超过 32 MiB，请缩小范围",
+                    ));
+                }
+                files.push((id, AnnotationFiles::from_config(&r.config)?.path(&path)));
+            }
+            Ok(audiolabel_core::statistics::Scope {
+                files,
+                template: r.template.clone(),
+                limits,
+            })
+        },
+    )
+}
+#[tauri::command]
+fn statistics_status(
+    state: tauri::State<'_, State>,
+    session: u64,
+    generation: u64,
+    include_report: bool,
+) -> audiolabel_core::statistics::Snapshot {
+    state.statistics.status(
+        audiolabel_core::statistics::TaskId {
+            session,
+            generation,
+        },
+        include_report,
+    )
+}
+#[tauri::command]
+fn cancel_statistics(state: tauri::State<'_, State>, session: u64, generation: u64) {
+    state
+        .statistics
+        .cancel(audiolabel_core::statistics::TaskId {
+            session,
+            generation,
+        });
+}
+
+#[tauri::command]
+async fn retain_local(
+    state: tauri::State<'_, State>,
+    file_ids: Vec<String>,
+    workspaces: Option<Vec<String>>,
+) -> Result<()> {
     job(&state, "retain_local", move |r| {
         let keep: std::collections::HashSet<_> = file_ids.into_iter().collect();
         r.project.retain(&keep);
+        r.template_workspaces.retain(|key, (_, files)| {
+            files.retain(|id| keep.contains(id));
+            !files.is_empty() && workspaces.as_ref().is_none_or(|keys| keys.contains(key))
+        });
         r.audio_cache
+            .lock()
+            .unwrap()
             .retain(|path| r.project.contains_path(path));
         if r.loaded.as_ref().is_some_and(|(id, _)| !keep.contains(id)) {
             r.loaded = None;
+            r.analyzer = None;
         }
         Ok(())
     })
@@ -437,6 +806,19 @@ fn main() {
                     config::parse_template(&serde_json::from_str(config::DEFAULT_TEMPLATE)?)?
                 }
             };
+            // Once migrated, the library owns immutable snapshots. The legacy file is import-only.
+            let template = match audiolabel_core::templates::Library::load(
+                &config_dir.join("templates.json"),
+                &template,
+            ) {
+                Ok(library) => library.templates[0].clone(),
+                Err(_) => {
+                    warnings.push(
+                        "模板库无效，原文件已保留；模板管理暂不可用，请修复配置后重试".into(),
+                    );
+                    template
+                }
+            };
             let appender = tracing_appender::rolling::Builder::new()
                 .rotation(tracing_appender::rolling::Rotation::DAILY)
                 .filename_prefix("runtime")
@@ -460,34 +842,54 @@ fn main() {
             for warning in &warnings {
                 tracing::warn!(event = "configuration.fallback", message = %warning);
             }
+            let annotation_files = AnnotationFiles::from_config(&config)?;
             let runtime = Runtime {
                 config,
+                default_template: template.clone(),
+                template_workspaces: Default::default(),
                 template,
-                project: Project::default(),
+                project: Project::with_annotation_files(annotation_files),
                 database: Database::open(&data_dir.join("index.sqlite3"))?,
                 loaded: None,
-                audio_cache: AudioCache::default(),
+                analyzer: None,
+                audio_cache: Arc::new(Mutex::new(AudioCache::default())),
                 config_dir,
                 log_dir,
                 warnings,
             };
+            let background_tasks = Arc::new(audiolabel_core::tasks::TaskPool::new());
             app.manage(State {
                 runtime: Arc::new(Mutex::new(runtime)),
-                player: Arc::new(playback::Player::new()),
+                player: Arc::new(playback::Player::new(background_tasks.clone())),
+                commands: background_tasks.group(1)?,
+                audio_tasks: background_tasks.group(2)?,
+                device_tasks: background_tasks.group(1)?,
+                check_tasks: background_tasks.group(1)?,
+                open_generation: Arc::new(AtomicU64::new(0)),
+                analysis_generation: Arc::new(AtomicU64::new(0)),
+                statistics: audiolabel_core::statistics::Statistics::new(background_tasks.clone())?,
+                _background_tasks: background_tasks,
                 _log_guard: guard,
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             bootstrap,
+            list_templates,
+            export_template,
+            save_template,
+            delete_template,
+            activate_template,
             import_local,
             remove_local,
+            reveal_file,
             open_audio,
             recent_sources,
             record_recent_directory,
             clear_recent_sources,
             save_labels,
-            export_labels,
+            preview_labels,
+            check_annotations,
             export_logs,
             play_audio,
             stop_audio,
@@ -496,9 +898,18 @@ fn main() {
             audio_devices,
             select_audio_device,
             save_configuration,
+            load_focus_records,
+            save_focus_record,
             new_window,
             analyze_audio,
-            retain_local
+            cancel_audio_analysis,
+            retain_local,
+            open_statistics_session,
+            close_statistics_session,
+            set_statistics_active,
+            start_statistics,
+            statistics_status,
+            cancel_statistics
         ])
         .run(tauri::generate_context!())
         .expect("Unable to run AudioLabel");

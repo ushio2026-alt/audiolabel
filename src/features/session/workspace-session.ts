@@ -1,12 +1,20 @@
 import type { RecentSource } from "./recent-sources";
-import type { DesktopClient, FileItem } from "../../lib/contracts";
+import type { AppConfig, DesktopClient, FileItem, TemplateRef } from "../../lib/contracts";
 import { AnnotationSession } from "./annotation-session";
 import type { Range } from "../timeline/model";
+import {
+  remainingTabs,
+  tabsToClose,
+  type CloseTabs,
+} from "../workbench/sidebar-tabs";
 export type WorkspaceTab = {
   id: string;
   name: string;
+  sourcePaths: string[];
+  revision: number;
   files: FileItem[];
   activeId?: string;
+  lastAnnotatedId?: string;
   query: string;
   filter: string;
   ascending: boolean;
@@ -19,6 +27,8 @@ type Snapshot = {
   tabs: WorkspaceTab[];
   activeId?: string;
   busy: boolean;
+  operation?: "source" | "navigation";
+  reloadingId?: string;
   error: string;
 };
 /** Owns catalog isolation and navigation transactions; only the active audio is decoded. */
@@ -44,10 +54,19 @@ export class WorkspaceSession {
     this.listeners.forEach((fn) => fn());
   }
   dismissError = () => this.patch({ error: "" });
-  private async transaction(work: () => Promise<void>, foreground = true) {
+  private async transaction(
+    work: () => Promise<void>,
+    options: {
+      foreground?: boolean;
+      reloadingId?: string;
+      source?: boolean;
+    } = {},
+  ) {
+    const { foreground = true, reloadingId, source = false } = options;
     const session = this.annotations.getSnapshot();
     if (
       this.operating ||
+      session.configuring ||
       session.phase !== "idle" ||
       (foreground && session.draft)
     ) {
@@ -55,7 +74,12 @@ export class WorkspaceSession {
       return false;
     }
     this.operating = true;
-    this.patch({ busy: foreground, error: "" });
+    this.patch({
+      busy: foreground,
+      operation: foreground ? (source ? "source" : "navigation") : undefined,
+      reloadingId,
+      error: "",
+    });
     try {
       await work();
       return true;
@@ -64,15 +88,66 @@ export class WorkspaceSession {
       return false;
     } finally {
       this.operating = false;
-      if (foreground) this.patch({ busy: false });
+      if (foreground || reloadingId)
+        this.patch({
+          busy: false,
+          operation: undefined,
+          reloadingId: undefined,
+        });
     }
   }
+  async configure(config: AppConfig) {
+    if (this.operating) return { ok: false as const, error: { code: "Busy", message: "请等待当前操作完成" } };
+    const before = this.annotations.getSnapshot().documentVersion;
+    const result = await this.annotations.configure(config);
+    const state = this.annotations.getSnapshot();
+    if (result.ok && before !== state.documentVersion) this.patch({ tabs: this.state.tabs.map(tab => ({ ...tab, revision: tab.revision + 1, files: tab.files.map(file => ({ ...file, summary: { rows: state.counts[file.id] ?? 0, duration: file.summary?.duration ?? null, error: state.fileErrors[file.id] ?? null } })) })) });
+    return result;
+  }
+  private templateWorkspace(tab: WorkspaceTab) {
+    return JSON.stringify([...tab.sourcePaths].sort());
+  }
+  async applyTemplate(reference: TemplateRef) {
+    return this.transaction(async () => {
+      const tab = this.state.tabs.find((t) => t.id === this.state.activeId);
+      if (!tab) throw new Error("请先打开一个工作区");
+      const result = await this.annotations.useTemplate(
+        this.templateWorkspace(tab),
+        tab.files.map((f) => f.id),
+        reference,
+      );
+      if (!result.ok) throw new Error(result.error.message);
+      this.patch({
+        tabs: this.state.tabs.map((t) =>
+          t.id === tab.id ? { ...t, revision: t.revision + 1 } : t,
+        ),
+      });
+    });
+  }
   private async activate(tab: WorkspaceTab) {
+    const previous = this.state.tabs.find((t) => t.id === this.state.activeId);
+    if (
+      this.client.activateTemplate &&
+      (previous?.id !== tab.id || previous.files !== tab.files)
+    ) {
+      const binding = await this.annotations.useTemplate(
+        this.templateWorkspace(tab),
+        tab.files.map((f) => f.id),
+      );
+      if (!binding.ok) throw new Error(binding.error.message);
+    }
     const result = await this.annotations.activateFiles(
       tab.files,
       tab.activeId,
     );
-    if (!result.ok) throw new Error(result.error.message);
+    if (!result.ok) {
+      if (previous)
+        await this.annotations.useTemplate(
+          this.templateWorkspace(previous),
+          previous.files.map((f) => f.id),
+        );
+      throw new Error(result.error.message);
+    }
     this.annotations.setSelection(tab.selection);
     if (tab.view) this.views.set(tab.id, tab.view);
     else this.views.delete(tab.id);
@@ -137,46 +212,101 @@ export class WorkspaceSession {
       this.capture();
   }
   private async retain() {
-    await this.client.retainLocal([
-      ...new Set(this.state.tabs.flatMap((t) => t.files.map((f) => f.id))),
-    ]);
+    await this.client.retainLocal(
+      [...new Set(this.state.tabs.flatMap((t) => t.files.map((f) => f.id)))],
+      this.state.tabs.map((t) => this.templateWorkspace(t)),
+    );
   }
   openSource(paths: string[], name: string) {
-    return this.transaction(async () => {
-      if (this.state.tabs.length >= 12)
-        throw new Error("最多打开 12 个工作区，请先关闭一个标签。");
-      this.capture();
-      const files = await this.client.importLocal(paths);
-      const tab: WorkspaceTab = {
-        id: `workspace-${++this.serial}`,
-        name,
-        files,
-        activeId: files[0]?.id,
-        query: "",
-        filter: "all",
-        ascending: true,
-        selection: [0, 0],
-        visits: files[0] ? [files[0].id] : [],
-        cursor: files[0] ? 0 : -1,
-      };
-      const result = await this.annotations.activateFiles(files, tab.activeId);
-      if (!result.ok) {
+    return this.transaction(
+      async () => {
+        this.capture();
+        const files = await this.client.importLocal(paths);
+        const tab: WorkspaceTab = {
+          id: `workspace-${++this.serial}`,
+          name,
+          sourcePaths: [...paths],
+          revision: 0,
+          files,
+          activeId: files[0]?.id,
+          query: "",
+          filter: "all",
+          ascending: true,
+          selection: [0, 0],
+          visits: files[0] ? [files[0].id] : [],
+          cursor: files[0] ? 0 : -1,
+        };
+        try {
+          await this.activate(tab);
+        } catch (e) {
+          await this.retain();
+          throw e;
+        }
+        this.patch({
+          tabs: [...this.state.tabs, tab],
+          activeId: tab.id,
+          error: "",
+        });
         await this.retain();
-        throw new Error(result.error.message);
-      }
-      this.patch({
-        tabs: [...this.state.tabs, tab],
-        activeId: tab.id,
-        error: "",
-      });
-      await this.retain();
-    });
+      },
+      { source: true },
+    );
   }
   openRecentSource(source: RecentSource) {
     // Reimport directories to discover files added or removed since the previous visit.
     return source.kind === "directory"
       ? this.openSource([source.path], source.name)
       : this.openRecentFile(source.path, source.name);
+  }
+  reloadTab(id: string) {
+    const foreground = id === this.state.activeId;
+    return this.transaction(
+      async () => {
+        if (foreground) this.capture();
+        const target = this.state.tabs.find((tab) => tab.id === id);
+        if (!target) return;
+        const files = await this.client.importLocal(target.sourcePaths);
+        const available = new Set(files.map((file) => file.id));
+        const activeId =
+          !target.activeId || available.has(target.activeId)
+            ? target.activeId
+            : files[0]?.id;
+        const sameFile = activeId === target.activeId;
+        const visits = sameFile
+          ? target.visits.filter((id) => available.has(id))
+          : activeId
+            ? [activeId]
+            : [];
+        const next: WorkspaceTab = {
+          ...target,
+          files,
+          activeId,
+          visits,
+          revision: target.revision + 1,
+          cursor: sameFile
+            ? target.visits
+                .slice(0, target.cursor + 1)
+                .filter((id) => available.has(id)).length - 1
+            : visits.length - 1,
+          view: sameFile ? target.view : undefined,
+          selection: sameFile ? target.selection : [0, 0],
+        };
+        if (foreground) {
+          try {
+            await this.activate(next);
+          } catch (error) {
+            await this.retain();
+            throw error;
+          }
+          next.selection = this.annotations.getSnapshot().selection;
+        }
+        this.patch({
+          tabs: this.state.tabs.map((tab) => (tab.id === id ? next : tab)),
+        });
+        await this.retain();
+      },
+      { foreground, reloadingId: id, source: true },
+    );
   }
   openRecentFile(path: string, name: string) {
     const tabs = this.state.tabs;
@@ -251,6 +381,15 @@ export class WorkspaceSession {
       });
     });
   }
+  recordAnnotation(fileId: string) {
+    const tab = this.state.tabs.find((tab) => tab.id === this.state.activeId);
+    if (!tab?.files.some((file) => file.id === fileId)) return;
+    this.patch({
+      tabs: this.state.tabs.map((item) =>
+        item.id === tab.id ? { ...item, lastAnnotatedId: fileId } : item,
+      ),
+    });
+  }
   updateView(view: Range) {
     if (this.state.activeId) this.views.set(this.state.activeId, view);
   }
@@ -279,25 +418,83 @@ export class WorkspaceSession {
       });
     });
   }
-  closeTab(id: string) {
-    const foreground = this.state.activeId === id;
+  removeFile(tabId: string, fileId: string, neighborId?: string) {
     return this.transaction(async () => {
-      if (foreground) this.capture();
-      const index = this.state.tabs.findIndex((t) => t.id === id);
-      if (index < 0) return;
-      const remaining = this.state.tabs.filter((t) => t.id !== id);
-      if (this.state.activeId === id) {
-        const next = remaining[Math.min(index, remaining.length - 1)];
-        if (next) await this.activate(next);
-        else {
-          const r = await this.annotations.activateFiles([]);
-          if (!r.ok) throw new Error(r.error.message);
-          this.patch({ activeId: undefined });
+      this.capture();
+      const tab = this.state.tabs.find((item) => item.id === tabId);
+      if (!tab || tabId !== this.state.activeId)
+        throw new Error("请先切换到此工作区");
+      if (!tab.files.some((file) => file.id === fileId)) return;
+      const files = tab.files.filter((file) => file.id !== fileId);
+      const removingActive = tab.activeId === fileId;
+      let activeId = tab.activeId;
+      if (removingActive) {
+        activeId = files.find((file) => file.id === neighborId)?.id;
+        if (!activeId) {
+          const collator = new Intl.Collator("zh-CN", { numeric: true });
+          const ordered = [...tab.files].sort((a, b) =>
+            collator.compare(a.name, b.name) * (tab.ascending ? 1 : -1),
+          );
+          const index = ordered.findIndex((file) => file.id === fileId);
+          activeId = ordered[index + 1]?.id ?? ordered[index - 1]?.id;
         }
       }
-      this.views.delete(id);
-      this.patch({ tabs: remaining });
+      const binding = await this.annotations.useTemplate(
+        this.templateWorkspace(tab), files.map((file) => file.id),
+      );
+      if (!binding.ok) throw new Error(binding.error.message);
+      const result = await this.annotations.removeFromList(fileId, activeId);
+      if (!result.ok) {
+        await this.annotations.useTemplate(this.templateWorkspace(tab), tab.files.map((file) => file.id));
+        throw new Error(result.error.message);
+      }
+      const visits = tab.visits.filter((id) => id !== fileId);
+      let cursor = tab.visits.slice(0, tab.cursor + 1).filter((id) => id !== fileId).length - 1;
+      if (removingActive && activeId) {
+        visits.splice(cursor + 1);
+        visits.push(activeId);
+        cursor = visits.length - 1;
+      }
+      const next: WorkspaceTab = {
+        ...tab, files, activeId, visits, cursor,
+        revision: tab.revision + 1,
+        lastAnnotatedId: tab.lastAnnotatedId === fileId ? undefined : tab.lastAnnotatedId,
+        selection: removingActive ? [0, 0] : tab.selection,
+        view: removingActive ? undefined : tab.view,
+      };
+      if (removingActive) this.views.delete(tab.id);
+      this.patch({ tabs: this.state.tabs.map((item) => item.id === tab.id ? next : item) });
       await this.retain();
-    }, foreground);
+    });
+  }
+  closeTab(id: string, scope: CloseTabs = "current") {
+    const closed = tabsToClose(this.state.tabs, id, scope);
+    const foreground = closed.includes(this.state.activeId ?? "");
+    return this.transaction(
+      async () => {
+        if (foreground) this.capture();
+        if (!closed.length) return;
+        const remaining = remainingTabs(
+          this.state.tabs,
+          this.state.activeId,
+          closed,
+        );
+        if (foreground) {
+          const next = remaining.tabs.find(
+            (tab) => tab.id === remaining.activeId,
+          );
+          if (next) await this.activate(next);
+          else {
+            const r = await this.annotations.activateFiles([]);
+            if (!r.ok) throw new Error(r.error.message);
+            this.patch({ activeId: undefined });
+          }
+        }
+        closed.forEach((id) => this.views.delete(id));
+        this.patch(remaining);
+        await this.retain();
+      },
+      { foreground },
+    );
   }
 }

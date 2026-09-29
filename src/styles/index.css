@@ -1,8 +1,13 @@
 @import "tailwindcss";
 @import "./themes.css";
 @import "./base.css";
+@import "./font.css";
 @import "../components/ui/controls.css";
 @import "../features/workbench/workbench.css";
 @import "../features/timeline/timeline.css";
 @import "../components/settings.css";
 @import "../features/notifications/notifications.css";
+
+@import "../features/statistics/statistics.css";
+
+@import "../features/pomodoro/pomodoro.css";

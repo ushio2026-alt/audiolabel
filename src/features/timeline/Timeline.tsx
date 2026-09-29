@@ -1,6 +1,15 @@
+import { ReferenceLines, defaultReferences, type ReferenceSettings } from "./reference-lines";
+import { ReferenceOverlay } from "./ReferenceOverlay";
+import { observeSettledSize } from "../../components/ui/panel-motion";
+import { RotateCcw } from "lucide-react";
+import { OutputMeters } from "./OutputMeters";
+import { labelFor } from "../templates/template-model";
+import type { Template } from "../../lib/contracts";
+import { MarkerOverlay } from "./MarkerOverlay";
 import { ListeningSession } from "./listening-session";
 import { ViewportAnalysis, overviewAnalysis } from "./viewport-analysis";
 import { SelectionGesture } from "./selection-gesture";
+import { snapSelectionTime } from "./selection-snapping";
 import { updateSelectionPreview } from "./selection-preview";
 import { t, useLocale } from "../../lib/i18n";
 import { Spinner } from "../../components/ui/spinner";
@@ -9,12 +18,14 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   useImperativeHandle,
   type Ref,
+  type CSSProperties,
 } from "react";
 import {
   Maximize,
@@ -33,8 +44,10 @@ import {
   ArrowRightToLine,
   ArrowUpFromLine,
   ArrowDownToLine,
-  X,
   Clock3,
+  Headphones,
+  ArrowLeftFromLine,
+  ArrowRightFromLine,
 } from "lucide-react";
 import {
   IconButton,
@@ -46,25 +59,29 @@ import { Button } from "../../components/ui/button";
 import { client, native } from "../../lib/desktop";
 import type { Analysis, AudioSnapshot, Row } from "../../lib/contracts";
 import { Overview } from "./Overview";
-import { AudioCanvas, type ViewMode } from "./AudioCanvas";
+import type { ViewMode } from "./AudioCanvas";
+import { AudioTracks, channelAtPosition } from "./AudioTracks";
 import {
   constrainView,
   fractionAt,
   timeAt,
   timeTicks,
-  amplitudeTicks,
   zoomView,
   type Range,
 } from "./model";
 import {
   formatTime,
-  frequencyTicks,
   type DisplaySettings,
   type TimeDisplay,
 } from "./display-model";
 import { TransportSession } from "./transport-session";
 import { updatePlaybackView } from "./playback-view";
 export type TimelineHandle = {
+  audition: (edge: "start" | "end") => void;
+  addDivider: () => void;
+  clearDividers: () => void;
+  cancelDivider: () => boolean;
+  resetCanvas: () => void;
   openTimeSettings: () => void;
   getPosition: () => number;
   toggleLoop: () => void;
@@ -80,6 +97,8 @@ export type TimelineHandle = {
 };
 export const Timeline = memo(function Timeline({
   fileId,
+  referenceSettings = defaultReferences,
+  template,
   listening,
   audio,
   rows,
@@ -96,12 +115,15 @@ export const Timeline = memo(function Timeline({
   disabled,
   tool,
   snap,
+  snapReferences = true,
   markers,
   onViewChange,
   initialView,
   onDelete,
   ref,
 }: {
+  template: Template;
+  referenceSettings?: ReferenceSettings;
   initialView?: Range;
   ref?: Ref<TimelineHandle>;
   onDelete: (index: number) => void;
@@ -118,6 +140,7 @@ export const Timeline = memo(function Timeline({
   theme: string;
   tool: "select" | "pan";
   snap: boolean;
+  snapReferences?: boolean;
   markers: boolean;
   onViewChange: (range: Range) => void;
   onSelection: (range: Range) => void;
@@ -126,6 +149,10 @@ export const Timeline = memo(function Timeline({
   disabled: boolean;
 }) {
   useLocale();
+  const references = useMemo(() => new ReferenceLines(), [fileId]);
+  const referenceState = useSyncExternalStore(references.subscribe, references.getSnapshot);
+  useLayoutEffect(() => { references.configure(referenceSettings.maxLines); }, [references, referenceSettings.maxLines]);
+  useEffect(() => { references.cancel(); }, [references, tool, disabled]);
   const [timeSettingsOpen, setTimeSettingsOpen] = useState(false);
   const timeFormat = timeDisplay.format;
   const clockText = (v: number) => formatTime(v, timeDisplay);
@@ -143,12 +170,14 @@ export const Timeline = memo(function Timeline({
   const [analysis, setAnalysis] = useState<Analysis | undefined>(() =>
     overviewAnalysis(audio),
   );
-  const [analysisPending, setAnalysisPending] = useState(true);
+  const [analysisPending, setAnalysisPending] = useState(false);
   const [analysisError, setAnalysisError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [layoutVersion, setLayoutVersion] = useState(0);
+  const openingView = useRef<Range>(initialView ?? [0, audio.duration]);
+  const [tracksHeight, setTracksHeight] = useState<number>();
   const [size, setSize] = useState({
-    width: 600,
-    height: 300,
+    width: 0,
     viewportHeight: 300,
   });
   const transport = useMemo(
@@ -163,6 +192,7 @@ export const Timeline = memo(function Timeline({
     error: playError,
   } = useSyncExternalStore(transport.subscribe, transport.getSnapshot);
   const [loop, setLoop] = useState(false);
+  const [boundaryPadding, setBoundaryPadding] = useState("0.25");
   transport.loop = loop;
 
   const { value: sourceMix } = useSyncExternalStore(
@@ -174,16 +204,14 @@ export const Timeline = memo(function Timeline({
   const previousChannels = useRef<number[]>([]);
   const channelSelectionRef = useRef(channelSelection);
   channelSelectionRef.current = channelSelection;
-  const pointerChannel = (y: number) => {
-    const bounds = plot.current!.getBoundingClientRect();
-    return Math.max(
-      0,
-      Math.min(
-        audio.channels - 1,
-        Math.floor(((y - bounds.top) / bounds.height) * audio.channels),
+  const pointerChannel = (y: number) =>
+    channelAtPosition(
+      y,
+      Array.from(
+        plot.current!.querySelectorAll<HTMLElement>("[data-audio-channel]"),
+        (lane) => lane.getBoundingClientRect(),
       ),
     );
-  };
   const selectChannels = (first: number, last: number) => {
     const channels = Array.from(
       { length: Math.abs(last - first) + 1 },
@@ -227,6 +255,7 @@ export const Timeline = memo(function Timeline({
   const plot = useRef<HTMLDivElement>(null);
   const selectionCommit = useRef(onSelection);
   selectionCommit.current = onSelection;
+  const gestureSelection = useRef<Range | null>(null);
   const [selectionPreview, setSelectionPreview] = useState<Range | null>(null);
   const gesture = useMemo(
     () =>
@@ -236,13 +265,17 @@ export const Timeline = memo(function Timeline({
           updateSelectionPreview(range);
         },
         (range) => {
-          transport.seek(range[0]);
+          gestureSelection.current = range;
           selectionCommit.current(range);
+          transport.seek(range[0], { keepPlaying: true, channels: channelSelectionRef.current });
         },
+        undefined,
+        () => { void transport.stop(false); },
       ),
     [transport],
   );
   useEffect(() => () => gesture.cancel(), [gesture]);
+  useEffect(() => { if (referenceState.armed) gesture.cancel(); }, [gesture, referenceState.armed]);
   useEffect(() => {
     updatePlaybackView({ position, playing, loop });
   }, [position, playing, loop]);
@@ -255,38 +288,44 @@ export const Timeline = memo(function Timeline({
     [fileId, audio],
   );
   useEffect(() => () => analysisSession.dispose(), [analysisSession]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = plot.current;
     if (!element) return;
-    const observer = new ResizeObserver(() =>
-      setSize({
-        width: Math.max(1, element.clientWidth),
-        height: Math.max(1, element.clientHeight),
-        viewportHeight: element.parentElement?.clientHeight ?? 300,
-      }),
-    );
-    observer.observe(element);
-    if (element.parentElement) observer.observe(element.parentElement);
-    return () => observer.disconnect();
+    const surface = element.querySelector<HTMLElement>(".plot-overlays")!;
+    const measure = () => {
+      const width = Math.max(1, surface.getBoundingClientRect().width);
+      const viewportHeight = element.parentElement?.clientHeight ?? 300;
+      setSize(previous => previous.width === width && previous.viewportHeight === viewportHeight ? previous : { width, viewportHeight });
+    };
+    return observeSettledSize([element, surface, ...(element.parentElement ? [element.parentElement] : [])], measure);
   }, []);
+  const analysisPixels = size.width <= 0 ? 0 : mode === "waveform" ? 1024 : Math.max(128, Math.min(1024, Math.ceil(size.width / 128) * 128));
   useEffect(() => {
+    if (analysisPixels === 0) return;
     setAnalysisError("");
-    setAnalysisPending(true);
+    setAnalysisPending(false);
+    const pendingTimer = setTimeout(() => setAnalysisPending(true), 240);
     analysisSession.request(
-      { view, spectral: mode !== "waveform", fftSize: display.fftSize },
+      { view, spectral: mode !== "waveform", fftSize: display.fftSize, zeroPadding: display.zeroPadding, pixels: analysisPixels },
       (result) => {
+        clearTimeout(pendingTimer);
         setAnalysisPending(false);
         if (result instanceof Error) setAnalysisError(result.message);
         else setAnalysis(result);
       },
     );
-    return () => analysisSession.cancel();
-  }, [view, mode, display.fftSize, analysisSession, retry]);
+    return () => { clearTimeout(pendingTimer); analysisSession.cancel(); };
+  }, [view, mode, display.fftSize, display.zeroPadding, analysisPixels, analysisSession, retry]);
   useEffect(() => {
+    gestureSelection.current = null;
     transport.activate();
     return () => transport.dispose();
   }, [transport]);
   useEffect(() => {
+    const committed = gestureSelection.current;
+    gestureSelection.current = null;
+    // The pointer commit has already positioned playback; don't stop its resumed audition.
+    if (committed && committed[0] === selection[0] && committed[1] === selection[1]) return;
     transport.seek(selection[0]);
   }, [selection, transport]);
   useEffect(() => {
@@ -300,9 +339,26 @@ export const Timeline = memo(function Timeline({
       void transport.toggle(selection, channelSelectionRef.current);
   }, [disabled, transport, selection]);
   const seek = useCallback((next: number) => transport.seek(next), [transport]);
+  const resetCanvas = useCallback(() => {
+    gesture.cancel();
+    setView([...openingView.current]);
+    setAmplitudeZoom(1);
+    setTickStep("0");
+    setTracksHeight(undefined);
+    setLayoutVersion((version) => version + 1);
+    plot.current?.parentElement?.scrollTo({
+      top: 0,
+      behavior: "instant",
+    });
+  }, [gesture]);
   useImperativeHandle(
     ref,
     () => ({
+      audition: edge => { if (!disabled) void transport.audition(selection, edge, Number(boundaryPadding), channelSelectionRef.current); },
+      addDivider: () => { if (!disabled) references.arm(); },
+      clearDividers: references.clear,
+      cancelDivider: references.cancel,
+      resetCanvas,
       openTimeSettings: () => setTimeSettingsOpen(true),
       getPosition: () => position,
       toggleLoop: () => setLoop((v) => !v),
@@ -324,44 +380,32 @@ export const Timeline = memo(function Timeline({
           setAmplitudeZoom((v) => Math.max(0.25, Math.min(8, v * factor)));
       },
     }),
-    [play, transport, selection, audio.duration, seek, position, view, mode],
+    [play, transport, selection, audio.duration, seek, position, view, mode, resetCanvas, references, disabled, boundaryPadding],
   );
-  const pointerTime = (x: number) => {
+  const pointerTime = (x: number, selection = false) => {
     const bounds = plot.current!.getBoundingClientRect();
-    let time = timeAt((x - bounds.left) / bounds.width, view);
-    if (snap) {
-      const threshold = ((view[1] - view[0]) * 6) / bounds.width;
-      let nearest = threshold;
-      const rawTime = time;
-      for (const row of rows)
-        for (const edge of [Number(row.start_sec), Number(row.end_sec)]) {
-          const distance = Math.abs(edge - rawTime);
-          if (distance < nearest) {
-            nearest = distance;
-            time = edge;
-          }
-        }
-    }
-    return Math.round(time * audio.sampleRate) / audio.sampleRate;
-  };
-  const { visibleMarkers, shownMarkers } = useMemo(() => {
-    const visibleMarkers = rows
-      .map((row, index) => ({ row, index }))
-      .filter(
-        ({ row }) =>
-          Number(row.end_sec) >= view[0] && Number(row.start_sec) <= view[1],
-      );
-    const laneEnds: number[] = [];
-    const shownMarkers = visibleMarkers.slice(0, 100).map((marker) => {
-      const left = Number(marker.row.start_sec),
-        right = Number(marker.row.end_sec);
-      let lane = laneEnds.findIndex((end) => end <= left);
-      if (lane < 0) lane = Math.min(2, laneEnds.length);
-      laneEnds[lane] = right;
-      return { ...marker, lane };
+    const time = timeAt((x - bounds.left) / size.width, view);
+    return snapSelectionTime(time, view, size.width, audio.sampleRate, {
+      rows: snap ? rows : [],
+      references: selection && snapReferences ? referenceState.lines : [],
     });
-    return { visibleMarkers, shownMarkers };
-  }, [rows, view]);
+  };
+  const visibleMarkers = useMemo(
+    () =>
+      rows
+        .map((row, index) => ({ row, index }))
+        .filter(
+          ({ row }) =>
+            Number(row.end_sec) >= view[0] && Number(row.start_sec) <= view[1],
+        )
+        .sort(
+          (a, b) =>
+            Number(a.row.start_sec) - Number(b.row.start_sec) ||
+            Number(a.row.end_sec) - Number(b.row.end_sec) ||
+            a.index - b.index,
+        ),
+    [rows, view],
+  );
   const startX = Math.max(
       0,
       Math.min(1, fractionAt((selectionPreview ?? selection)[0], view)),
@@ -374,7 +418,12 @@ export const Timeline = memo(function Timeline({
     analysis?.spectrum ?? analysis?.channelAnalyses?.[0]?.spectrum;
   const cursorX = fractionAt(selectionPreview?.[0] ?? position, view);
   return (
-    <div className="timeline">
+    <div className="timeline" style={{
+      "--playhead": display.playheadColor ?? "var(--default-playhead)",
+      "--selection-boundary": display.selectionBoundaryColor ?? "var(--accent)",
+      "--selection": "color-mix(in srgb, var(--selection-boundary) 16%, transparent)",
+      "--reference-line": display.referenceLineColor ?? "var(--default-reference-line)",
+    } as CSSProperties}>
       {audio.channels > 1 && (
         <div className="channel-actions">
           <Button
@@ -406,6 +455,15 @@ export const Timeline = memo(function Timeline({
       />
       <div className="ruler-row">
         <div className="ruler-settings">
+          <IconButton
+            label={t("重置画布布局")}
+            shortcutId="resetCanvas"
+            size="small"
+            disabled={disabled}
+            onClick={resetCanvas}
+          >
+            <RotateCcw size={14} />
+          </IconButton>
           <Popover
             label={t("时间格式与刻度设置")}
             open={timeSettingsOpen}
@@ -538,84 +596,57 @@ export const Timeline = memo(function Timeline({
       </div>
       <div
         className={`plot-row ${audio.channels > 1 ? "multichannel" : ""}`}
-        style={
-          {
-            "--tracks-height": `${audio.channels * (mode === "both" ? 192 : 112)}px`,
-          } as React.CSSProperties
-        }
+        style={{ maxHeight: tracksHeight }}
       >
-        <div
-          className="level-gutter"
-          style={
-            audio.channels > 1 ? { height: size.viewportHeight } : undefined
-          }
-          aria-label={t("实际输出电平 dBFS")}
-        >
-          <span>dBFS</span>
-          <div className="level-scale">
-            {Array.from({ length: 11 }, (_, i) => -i * 6).map((n) => (
-              <span key={n}>{n}</span>
-            ))}
-            <div className="stereo-meters">
-              {["L", "R"].map((label, i) => (
-                <div key={label} className="channel-meter">
-                  <div
-                    className="meter-track"
-                    role="meter"
-                    aria-label={t("{0} 声道实际输出峰值", [label])}
-                    aria-valuemin={-60}
-                    aria-valuemax={0}
-                    aria-valuenow={Math.max(
-                      -60,
-                      20 * Math.log10(meter.peaks[i] || 1e-6),
-                    )}
-                    aria-valuetext={
-                      meter.channels === 1 && i === 1
-                        ? t("输出设备只有单声道")
-                        : undefined
-                    }
-                  >
-                    <i
-                      style={{
-                        height: `${Math.max(0, 1 + (20 * Math.log10(meter.levels[i] || 1e-6)) / 60) * 100}%`,
-                      }}
-                    />
-                    <b
-                      style={{
-                        bottom: `${Math.max(0, 1 + (20 * Math.log10(meter.peaks[i] || 1e-6)) / 60) * 100}%`,
-                      }}
-                    />
-                  </div>
-                  <small>{meter.channels === 1 && i === 1 ? "—" : label}</small>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        <OutputMeters
+          height={size.viewportHeight}
+          levels={meter.levels}
+          peaks={meter.peaks}
+          channels={meter.channels}
+        />
         <div
           className="plot"
-          data-tool={tool}
+          tabIndex={-1}
+          data-markers={markers && visibleMarkers.length > 0}
+          data-tool={referenceState.armed ? "divider" : tool}
           ref={plot}
+          onPointerDownCapture={(e) => {
+            if (!referenceState.armed || disabled || e.button !== 0 ||
+              (e.target instanceof Element && e.target.closest(".amplitude-axis,[role=separator],.channel-label,button"))) return;
+            const bounds = plot.current!.getBoundingClientRect();
+            if (e.clientX < bounds.left || e.clientX > bounds.left + size.width) return;
+            e.preventDefault();
+            e.stopPropagation();
+            e.currentTarget.focus({ preventScroll: true });
+            // Placement is exact to a source sample and independent of annotation snapping.
+            references.place(timeAt((e.clientX - bounds.left) / size.width, view), audio.duration, audio.sampleRate);
+          }}
           onPointerDown={(e) => {
-            if (disabled || e.button !== 0) return;
+            if (
+              disabled ||
+              e.button !== 0 ||
+              (e.target instanceof Element &&
+                e.target.closest(".amplitude-axis,[role=separator]"))
+            )
+              return;
+            e.preventDefault();
+            e.currentTarget.focus({ preventScroll: true });
             e.currentTarget.setPointerCapture(e.pointerId);
             if (tool === "pan") {
               panAnchor.current = { x: e.clientX, view };
               return;
             }
-            void transport.stop(false);
             previousChannels.current = channelSelectionRef.current;
             channelAnchor.current = pointerChannel(e.clientY);
             selectChannels(channelAnchor.current, channelAnchor.current);
-            gesture.begin(pointerTime(e.clientX));
+            gesture.begin(pointerTime(e.clientX, true), e.clientX);
           }}
           onPointerMove={(e) => {
             if (disabled) return;
             if (panAnchor.current) {
               const { x, view: initial } = panAnchor.current;
               const delta =
-                ((x - e.clientX) / e.currentTarget.clientWidth) *
-                (initial[1] - initial[0]);
+                ((x - e.clientX) / size.width) * (initial[1] - initial[0]);
               setView(
                 constrainView(
                   initial[0] + delta,
@@ -631,13 +662,13 @@ export const Timeline = memo(function Timeline({
                   channelAnchor.current,
                   pointerChannel(e.clientY),
                 );
-              gesture.move(pointerTime(e.clientX));
+              gesture.move(pointerTime(e.clientX, true), e.clientX);
             }
           }}
           onPointerUp={(e) => {
             if (channelAnchor.current !== undefined)
               selectChannels(channelAnchor.current, pointerChannel(e.clientY));
-            gesture.finish(pointerTime(e.clientX));
+            gesture.finish(pointerTime(e.clientX, true), e.clientX);
             channelAnchor.current = undefined;
             panAnchor.current = undefined;
           }}
@@ -661,35 +692,24 @@ export const Timeline = memo(function Timeline({
           }}
         >
           {analysis ? (
-            (analysis.channelAnalyses?.length
-              ? analysis.channelAnalyses
-              : [analysis]
-            ).map((track, index, tracks) => (
-              <div
-                key={index}
-                className="channel-lane"
-                style={{ height: `${100 / tracks.length}%` }}
-              >
-                <AudioCanvas
-                  analysis={track}
-                  mode={mode}
-                  theme={theme}
-                  ticks={ticks}
-                  amplitudeZoom={amplitudeZoom}
-                  view={view}
-                  sampleRate={audio.sampleRate}
-                  display={display}
-                  width={size.width}
-                  height={size.height / (analysis.channelAnalyses?.length || 1)}
-                  rasterMaxHeight={Math.max(
-                    64,
-                    Math.floor(1024 / audio.channels),
-                  )}
-                  channelLabel={
-                    audio.channels > 1 ? `CH${index + 1}` : undefined
-                  }
-                />
-                {audio.channels > 1 && (
+            <AudioTracks
+              key={layoutVersion}
+              analysis={analysis}
+              channels={audio.channels}
+              viewportHeight={size.viewportHeight}
+              onHeightChange={setTracksHeight}
+              mode={mode}
+              theme={theme}
+              ticks={ticks}
+              amplitudeZoom={amplitudeZoom}
+              view={view}
+              sampleRate={audio.sampleRate}
+              display={display}
+              selectedChannels={channelSelection}
+              analysisError={!!analysisError}
+              selection={[startX, endX]}
+              controls={(index) =>
+                audio.channels > 1 ? (
                   <div
                     className="channel-label"
                     onPointerDown={(e) => e.stopPropagation()}
@@ -740,9 +760,9 @@ export const Timeline = memo(function Timeline({
                       M
                     </Button>
                   </div>
-                )}
-              </div>
-            ))
+                ) : null
+              }
+            />
           ) : (
             <div className="plot-message" role="status">
               {!analysisError && <Spinner />}
@@ -759,7 +779,7 @@ export const Timeline = memo(function Timeline({
               )}
             </div>
           )}
-          {analysis && analysisPending && (
+          {analysis && analysisPending && (mode === "waveform" || analysis.spectrum) && (
             <div className="analysis-updating" role="status">
               <Spinner />
               {t("正在分析当前视窗…")}
@@ -777,131 +797,29 @@ export const Timeline = memo(function Timeline({
               </Button>
             </div>
           )}
-          {endX > startX && (
-            <div
-              className="time-selection"
-              style={{
-                top: channelSelection.length
-                  ? `${(Math.min(...channelSelection) / audio.channels) * 100}%`
-                  : 0,
-                height: channelSelection.length
-                  ? `${(channelSelection.length / audio.channels) * 100}%`
-                  : "100%",
-                bottom: "auto",
-                left: `${startX * 100}%`,
-                width: `${(endX - startX) * 100}%`,
-              }}
-            />
-          )}
-          {markers &&
-            shownMarkers.map(({ row, index, lane }) => {
-              const left = Math.max(0, fractionAt(Number(row.start_sec), view)),
-                right = Math.min(1, fractionAt(Number(row.end_sec), view));
-              return (
-                <div
-                  key={index}
-                  className={`range-marker ${selected === index ? "selected" : ""}`}
-                  style={
-                    {
-                      "--marker": `var(--annotation-${(index % 6) + 1})`,
-                      left: `${left * 100}%`,
-                      width: `${Math.max(0, right - left) * 100}%`,
-                    } as React.CSSProperties
-                  }
-                >
-                  <div className="marker-chip" style={{ top: 12 + lane * 30 }}>
-                    <Button
-                      size="small"
-                      variant="ghost"
-                      className="marker-label"
-                      disabled={disabled}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={() => onSelect(index)}
-                      onDoubleClick={() => onEdit(index)}
-                      aria-label={t("选择标注 {0}", [index + 1])}
-                    >
-                      {row.wake_word || t("标注")}
-                    </Button>
-                    {(right - left) * size.width > 70 && (
-                      <IconButton
-                        className="marker-remove"
-                        label={t("删除标注 {0}", [index + 1])}
-                        disabled={disabled}
-                        onPointerDown={(e) => e.stopPropagation()}
-                        onClick={() => onDelete(index)}
-                      >
-                        <X size={12} />
-                      </IconButton>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          {cursorX >= 0 && cursorX <= 1 && (
-            <div className="playhead" style={{ left: `${cursorX * 100}%` }} />
-          )}
-        </div>
-        <div
-          className="amplitude-axis"
-          aria-label={
-            mode === "waveform"
-              ? display.amplitudeScale === "linear"
-                ? t("线性幅度")
-                : t("幅度 dBFS")
-              : t("频率 Hz")
-          }
-        >
-          {Array.from({ length: audio.channels }, (_, index) => (
-            <div key={index} style={{ height: `${100 / audio.channels}%` }}>
-              {mode !== "spectrum" && (
-                <div
-                  className="axis-part"
-                  style={{ height: mode === "both" ? "50%" : "100%" }}
-                >
-                  {amplitudeTicks(
-                    amplitudeZoom,
-                    mode === "both"
-                      ? size.height / audio.channels / 2
-                      : size.height / audio.channels,
-                    display.amplitudeScale,
-                  ).map((t) => (
-                    <span
-                      key={t.fraction}
-                      style={{ top: `${t.fraction * 100}%` }}
-                    >
-                      {t.label}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {mode !== "waveform" && (
-                <div
-                  className="axis-part"
-                  style={{ height: mode === "both" ? "50%" : "100%" }}
-                >
-                  {frequencyTicks(
-                    audio.sampleRate / 2,
-                    display.frequencyScale,
-                  ).map((t) => (
-                    <span
-                      key={t.value}
-                      style={{
-                        top: `${t.fraction * 100}%`,
-                        transform:
-                          t.fraction === 0
-                            ? "none"
-                            : t.fraction === 1
-                              ? "translateY(-100%)"
-                              : undefined,
-                      }}
-                    >
-                      {t.label}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
+          <div className="plot-overlays">
+            <ReferenceOverlay lines={referenceState.lines} view={view} selection={selectionPreview ?? selection}
+              unit={referenceSettings.unit} sampleRate={audio.sampleRate} armed={referenceState.armed} />
+            {markers && (
+              <MarkerOverlay
+                markers={visibleMarkers.map((m) => ({
+                  ...m,
+                  label: labelFor(template, m.row),
+                }))}
+                view={view}
+                width={size.width}
+                selected={selected}
+                disabled={disabled}
+                timeDisplay={timeDisplay}
+                onSelect={onSelect}
+                onEdit={onEdit}
+                onDelete={onDelete}
+              />
+            )}
+            {cursorX >= 0 && cursorX <= 1 && (
+              <div className="playhead" style={{ left: `${cursorX * 100}%` }} />
+            )}
+          </div>
         </div>
       </div>
       <div className="timeline-pan">
@@ -923,10 +841,11 @@ export const Timeline = memo(function Timeline({
         className="transport"
         aria-label={
           spectrum
-            ? t("FFT {0} · 显示 −{1}～0 dBFS{2}", [
-                spectrum.fftSize,
-                display.dynamicRange,
-                spectrum.sampledOverview
+            ? t("FFT 窗口 {0} · 显示 {1}～{2} dBFS{3}", [
+                spectrum.windowSize ?? spectrum.fftSize,
+                -display.spectrumGain - display.dynamicRange,
+                -display.spectrumGain,
+                spectrum.sampledOverview || spectrum.resolutionLimited
                   ? t(" · 时间采样概览，放大查看细节")
                   : "",
               ])
@@ -966,6 +885,17 @@ export const Timeline = memo(function Timeline({
           >
             <Pause size={15} className="transport-pause" />
           </IconButton>
+        </div>
+        <div className="transport-group" aria-label={t("边界精听")}>
+          <IconButton label={t("试听选区起点")} shortcutId="auditionStart" disabled={disabled || selection[1] <= selection[0]} onClick={() => void transport.audition(selection, "start", Number(boundaryPadding), channelSelectionRef.current)}><ArrowLeftFromLine size={15} /></IconButton>
+          <IconButton label={t("试听选区终点")} shortcutId="auditionEnd" disabled={disabled || selection[1] <= selection[0]} onClick={() => void transport.audition(selection, "end", Number(boundaryPadding), channelSelectionRef.current)}><ArrowRightFromLine size={15} /></IconButton>
+          <Popover label={t("边界精听设置")} trigger={<Headphones size={15} />} className="boundary-audition">
+            <p>{t("试听选区边界前后，不改变选区。循环使用工具栏的循环开关。")}</p>
+            <label>{t("边界前后各")}<Select label={t("精听范围")} value={boundaryPadding} onChange={setBoundaryPadding} options={[
+              { value: "0.1", label: "100 ms" }, { value: "0.25", label: "250 ms" },
+              { value: "0.5", label: "500 ms" }, { value: "1", label: "1 s" },
+            ]} /></label>
+          </Popover>
         </div>
         <div className="transport-group">
           <IconButton
@@ -1058,11 +988,13 @@ export const Timeline = memo(function Timeline({
           </IconButton>
         </div>
       </div>
-      {(spectrum?.sampledOverview || visibleMarkers.length > 100) && (
+      {(spectrum?.sampledOverview || spectrum?.resolutionLimited || visibleMarkers.length > 100) && (
         <div className="analysis-caption">
-          {spectrum?.sampledOverview
+          {spectrum?.resolutionLimited
+            ? t("频谱达到显示预算 · 可减小 FFT 或补零倍数以增加时间细节")
+            : spectrum?.sampledOverview
             ? t("时间采样概览 · 放大查看频谱细节")
-            : t("密集标注：画布显示前 100 条，完整记录见表格")}
+            : t("密集标注：最多绘制 100 条边界，选中项优先；其他标签见 +N")}
         </div>
       )}
     </div>

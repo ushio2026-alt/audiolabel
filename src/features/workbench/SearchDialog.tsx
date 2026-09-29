@@ -1,5 +1,5 @@
 import { t } from "../../lib/i18n";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { FileAudio2, Terminal } from "lucide-react";
 import { Dialog } from "../../components/ui/controls";
 import {
@@ -26,6 +26,7 @@ export function SearchDialog({
   menus: AppMenu;
   onFile: (tabId: string, fileId: string) => void;
 }) {
+  const pending = useRef<(() => void) | null>(null);
   const [query, setQuery] = useState("");
   const needle = query.trim().toLocaleLowerCase();
   const results = useMemo(() => {
@@ -57,6 +58,12 @@ export function SearchDialog({
     <Dialog
       open={open}
       onClose={onClose}
+      onAfterClose={() => {
+        // Hand off only after the search focus scope has been released.
+        const action = pending.current;
+        pending.current = null;
+        action?.();
+      }}
       title={t("搜索与命令")}
       description={t("搜索已打开工作区中的文件，或执行应用命令。")}
     >
@@ -81,8 +88,8 @@ export function SearchDialog({
                   key={`${tab.id}/${file.id}`}
                   value={`${tab.id}/${file.id}`}
                   onSelect={() => {
+                    pending.current = () => onFile(tab.id, file.id);
                     onClose();
-                    onFile(tab.id, file.id);
                   }}
                 >
                   <FileAudio2 size={16} />
@@ -97,14 +104,14 @@ export function SearchDialog({
           )}
           {actions.length > 0 && (
             <CommandGroup heading={t("应用命令")}>
-              {actions.map((i, index) => (
+              {actions.map((i) => (
                 <CommandItem
                   key={`${i.group}/${i.label}`}
-                  value={`command-${index}`}
+                  value={`command:${i.id ?? `${i.group}/${i.label}`}`}
                   disabled={i.disabled}
                   onSelect={() => {
+                    pending.current = i.action;
                     onClose();
-                    i.action();
                   }}
                 >
                   <Terminal size={15} />

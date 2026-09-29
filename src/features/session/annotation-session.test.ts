@@ -223,7 +223,7 @@ it("preserves saved settings on persistence failure and rejects shortcut conflic
   expect(f.session.getSnapshot().boot!.config.shortcuts.play).toBe("KeyP");
 });
 
-it('requires a nonempty time selection before opening a new annotation draft', async () => {
+it("requires a nonempty time selection before opening a new annotation draft", async () => {
   const { session } = await fixture();
   session.beginEdit();
   expect(session.getSnapshot().draft).toBeUndefined();
@@ -233,4 +233,178 @@ it('requires a nonempty time selection before opening a new annotation draft', a
   session.setSelection([2, 3]);
   session.beginEdit();
   expect(session.getSnapshot().draft?.end).toBe(3);
+});
+
+it("applies save precision only after configuration succeeds and preserves committed history", async () => {
+  const f = await fixture();
+  f.session.setSelection([1 / 16000, 0.1004]);
+  f.session.beginEdit();
+  expect((await f.session.submit()).ok).toBe(true);
+  expect(f.saved().rows[0].start_sec).toBe("0.000");
+  expect(f.saved().rows[0].end_sec).toBe("0.100");
+  const config = f.session.getSnapshot().boot!.config;
+  f.adapter.saveConfig = vi.fn(async () => {
+    throw new Error("disk full");
+  });
+  expect(
+    (
+      await f.session.configure({
+        ...config,
+        annotation: { timePrecision: "samples" },
+      })
+    ).ok,
+  ).toBe(false);
+  expect(
+    f.session.getSnapshot().boot!.config.annotation?.timePrecision ??
+      "milliseconds",
+  ).toBe("milliseconds");
+  f.adapter.saveConfig = vi.fn(async () => {});
+  expect(
+    (
+      await f.session.configure({
+        ...config,
+        annotation: { timePrecision: "samples" },
+      })
+    ).ok,
+  ).toBe(true);
+  f.session.setSelection([1 / 16000, 0.2]);
+  f.session.beginEdit();
+  expect((await f.session.submit()).ok).toBe(true);
+  expect(f.saved().rows[1].start_sec).toBe("0.00006");
+  const before = structuredClone(f.saved().rows);
+  await f.session.configure({
+    ...config,
+    annotation: { timePrecision: "milliseconds" },
+  });
+  await f.session.undo();
+  expect(f.saved().rows).toHaveLength(1);
+  await f.session.redo();
+  expect(f.saved().rows).toEqual(before);
+});
+
+it("publishes saved work only on success and never counts undo/redo as additions", async () => {
+  const f = await fixture(); const saved = vi.fn(); const unsubscribe = f.session.onSaved(saved);
+  f.session.setSelection([1, 2]); f.session.beginEdit(); f.setFail(true);
+  await f.session.submit(); expect(saved).not.toHaveBeenCalled();
+  f.setFail(false); await f.session.submit();
+  await f.session.undo(); await f.session.redo();
+  f.session.beginEdit(0); f.session.updateDraft({ field: "note", value: "edited" }); await f.session.submit();
+  expect(saved.mock.calls.map(([e]) => e)).toEqual([{fileId:"a",added:1},{fileId:"a",added:0},{fileId:"a",added:0},{fileId:"a",added:0}]);
+  unsubscribe(); f.session.select(0); await f.session.duplicateSelected(); expect(saved).toHaveBeenCalledTimes(4);
+});
+
+it("template apply protects drafts, reports failures and uses the saved revision on writes", async()=>{
+  const f=await fixture();const original=f.session.getSnapshot().boot!.template;
+  const changed={...original,id:"different",revision:2};
+  f.adapter.activateTemplate=vi.fn(async()=>changed);
+  f.session.setSelection([1,2]);f.session.beginEdit();
+  expect((await f.session.useTemplate("work",["a"],{id:changed.id,revision:2})).ok).toBe(false);
+  expect(f.adapter.activateTemplate).not.toHaveBeenCalled();
+  f.session.cancelDraft();
+  vi.mocked(f.adapter.activateTemplate).mockRejectedValueOnce(new Error("disk full"));
+  expect((await f.session.useTemplate("work",["a"],{id:changed.id,revision:2})).ok).toBe(false);
+  expect(f.session.getSnapshot().boot!.template).toEqual(original);
+  expect((await f.session.useTemplate("work",["a"],{id:changed.id,revision:2})).ok).toBe(true);
+  f.session.beginEdit();await f.session.submit();
+  expect(f.adapter.saveLabels).toHaveBeenLastCalledWith("a","0",expect.any(Array),{id:"different",revision:2});
+});
+
+it("removing another list row preserves the saved document and usable undo history", async () => {
+  const f = await fixture();
+  const config = f.session.getSnapshot().boot!.config;
+  await f.session.configure({ ...config, workspace: { ...config.workspace, autoAdvance: false } });
+  const current = f.session.getSnapshot().active!;
+  f.adapter.importLocal = async () => [current, { id: "b", name: "b.wav", path: "/b.wav", sourceId: "test" }];
+  await f.session.import(["/b.wav"]);
+  f.session.setSelection([1, 2]);
+  f.session.beginEdit();
+  expect((await f.session.submit()).ok).toBe(true);
+  expect((await f.session.removeFromList("b")).ok).toBe(true);
+  expect(f.session.getSnapshot().canUndo).toBe(true);
+  expect(f.session.getSnapshot().opened?.document?.rows).toHaveLength(1);
+  expect((await f.session.undo()).ok).toBe(true);
+  expect(f.saved().rows).toEqual([]);
+  expect(f.session.getSnapshot().files.map(file => file.id)).toEqual(["a"]);
+});
+
+it("changes annotation storage only after persistence, replaces the document and clears history", async () => {
+  const f = await fixture();
+  f.session.setSelection([1, 2]); f.session.beginEdit();
+  const initial = f.session.getSnapshot().boot!.config;
+  const next = { ...initial, annotation: { ...initial.annotation!, format: "json" as const } };
+  const save = vi.spyOn(f.adapter, "saveConfig");
+  expect((await f.session.configure(next)).ok).toBe(false);
+  expect(save).not.toHaveBeenCalled();
+  f.session.cancelDraft();
+  f.session.beginEdit();
+  expect((await f.session.submit()).ok).toBe(true);
+  expect(f.session.getSnapshot().canUndo).toBe(true);
+  save.mockRejectedValueOnce(new Error("destination unreadable"));
+  const before = f.session.getSnapshot();
+  expect((await f.session.configure(next)).ok).toBe(false);
+  expect(f.session.getSnapshot().boot!.config).toBe(initial);
+  expect(f.session.getSnapshot().opened).toBe(before.opened);
+  const doc = { fields: ["start_sec", "end_sec"], rows: [], revision: "new-location" };
+  save.mockResolvedValueOnce({ document: doc, files: [{ id: "a", name: "a.wav", path: "/a.wav", sourceId: "local", summary: { rows: 0, duration: 10, error: null } }] });
+  expect((await f.session.configure(next)).ok).toBe(true);
+  expect(f.session.getSnapshot().opened?.document).toBe(doc);
+  expect(f.session.getSnapshot().opened?.audio).toBe(before.opened?.audio);
+  expect(f.session.getSnapshot().history).toEqual([]);
+  expect(f.session.getSnapshot().documentVersion).toBe(before.documentVersion + 1);
+});
+
+it("defaults to advancing only after a successful new annotation save", async () => {
+  const f = await fixture();
+  expect(f.session.getSnapshot().boot!.config.workspace.autoAdvance).toBe(true);
+  const current = f.session.getSnapshot().active!;
+  f.adapter.importLocal = async () => [current, { id: "b", name: "b.wav", path: "/b.wav", sourceId: "test" }];
+  await f.session.import(["/b.wav"]);
+  f.session.setSelection([1,2]); f.session.beginEdit(); f.setFail(true);
+  expect((await f.session.submit()).ok).toBe(false);
+  expect(f.session.getSnapshot().active?.id).toBe("a");
+  expect(f.session.getSnapshot().draft).toBeDefined();
+  f.setFail(false);
+  expect((await f.session.submit()).ok).toBe(true);
+  expect(f.session.getSnapshot().active?.id).toBe("b");
+});
+
+it("opens quick content in a selection-scoped draft without writing; refuses template drift and preserves existing drafts", async () => {
+  const f = await fixture();
+  const template = f.session.getSnapshot().boot!.template;
+  const preset = { id: "quick-1", name: "常用唤醒", templateId: template.id, binding: "Alt+Digit9", values: { wake_word: "你好机器人", notes: "测试备注" } };
+  // Only actual fields can be supplied, including time-column protection.
+  const values = { [template.fields[0].key]: template.fields[0].default };
+  const valid = { ...preset, values };
+  f.session.beginQuickAnnotation(valid);
+  expect(f.session.getSnapshot().draft).toBeUndefined();
+  f.session.setSelection([1.25, 2.75]);
+  f.session.beginQuickAnnotation({ ...valid, values: { start_sec: "0" } });
+  expect(f.session.getSnapshot().draft).toBeUndefined();
+  f.session.beginQuickAnnotation({ ...valid, templateId: "other" });
+  expect(f.session.getSnapshot().draft).toBeUndefined();
+  f.session.beginQuickAnnotation(valid);
+  expect(f.session.getSnapshot().draft).toMatchObject({ index: null, start: 1.25, end: 2.75, row: values });
+  expect(f.adapter.saveLabels).not.toHaveBeenCalled();
+  const draft = f.session.getSnapshot().draft;
+  f.session.beginQuickAnnotation({ ...valid, values: {} });
+  expect(f.session.getSnapshot().draft).toBe(draft);
+  f.setFail(true);
+  expect((await f.session.submit()).ok).toBe(false);
+  expect(f.session.getSnapshot().draft).toBeDefined();
+  f.setFail(false);
+  expect((await f.session.submit()).ok).toBe(true);
+  expect(f.saved().rows).toHaveLength(1);
+});
+
+it("rejects quick shortcut collisions before persistence and retains the saved presets on write failure", async () => {
+  const f = await fixture();
+  const config = f.session.getSnapshot().boot!.config;
+  const preset = { id: "quick-1", name: "测试", templateId: "wake-word", binding: "KeyB", values: {} };
+  const before = f.session.getSnapshot().boot!.config;
+  expect((await f.session.configure({ ...config, quickAnnotations: [preset] })).ok).toBe(false);
+  expect(f.session.getSnapshot().boot!.config).toBe(before);
+  f.adapter.saveConfig = vi.fn(async () => { throw new Error("write failed"); });
+  expect((await f.session.configure({ ...config, quickAnnotations: [{ ...preset, binding: "Alt+Digit9" }] })).ok).toBe(false);
+  expect(f.adapter.saveConfig).toHaveBeenCalledTimes(1);
+  expect(f.session.getSnapshot().boot!.config).toBe(before);
 });

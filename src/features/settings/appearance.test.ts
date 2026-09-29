@@ -5,16 +5,16 @@ import config from "../../../config/defaults.json";
 import type { AppConfig } from "../../lib/contracts";
 it("keeps font defaults and safely quotes local font names", () => {
   const settings = appearanceSettings(config as AppConfig);
-  expect(settings.fontSize).toBe(12);
+  expect(settings.fontSize).toBe(13);
   expect(
     appearanceVariables({ ...settings, fontFamily: 'Test " Font' })[
       "--ui-font-family"
     ],
   ).toBe('"Test \\" Font", var(--font-sans)');
 });
-it("finds new appearance settings and moves editing behavior into General", () => {
+it("finds appearance settings and annotation behavior in their functional groups", () => {
   expect(searchSettings("界面字体").map((i) => i[0])).toEqual(["fontFamily"]);
-  expect(searchSettings("常规").map((i) => i[0])).toContain("autoAdvance");
+  expect(searchSettings("标注保存").map((i) => i[0])).toContain("autoAdvance");
   expect(searchSettings("图标")).toEqual([]);
 });
 it("restores theme colors even inside a preview inheriting a custom accent", () => {

@@ -1,0 +1,277 @@
+/* Typography is owned here: tokens, inheritance, and component roles.
+   Default UI size 13px; preferences change --ui-font-size without a second scale.
+   10px is reserved for plotted ticks. Ordinary UI uses 11/12/13/14/18px.
+   Sources and rationale: docs/research/ui-typography-2026-09-24.md. */
+@theme {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans", sans-serif;
+}
+:root {
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-size-axis: max(10px, 0.769231rem);
+  --font-size-caption: max(11px, 0.846154rem);
+  --font-size-dense: max(11px, 0.923077rem);
+  --font-size-body: 1rem;
+  --font-size-heading: 1.076923rem;
+  --font-size-title: 1.384615rem;
+  --line-axis: max(14px, 1.076923rem);
+  --line-caption: max(16px, 1.230769rem);
+  --line-dense: max(16px, 1.230769rem);
+  --line-body: 1.384615rem;
+  --line-heading: 1.538462rem;
+  --line-title: 1.846154rem;
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+}
+/* Global inheritance and preference inputs. */
+.settings-about-name {
+  font-size: var(--font-size-title);
+  line-height: var(--line-title);
+  font-weight: var(--font-weight-semibold);
+}
+html {
+  font-size: var(--ui-font-size, 13px);
+}
+body {
+  font: var(--font-weight-regular) var(--font-size-body) / var(--line-body)
+    var(--ui-font-family, var(--font-sans));
+  letter-spacing: normal;
+}
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+strong,
+b,
+th {
+  font-weight: var(--font-weight-medium);
+}
+
+/* Body: ordinary controls and labels. */
+.button,
+.input,
+.select-trigger,
+.menu-item,
+.select-item,
+.tab-trigger,
+.settings-field-label,
+.settings-nav,
+.editor-heading h1,
+.panel-heading h2 {
+  font-size: var(--font-size-body);
+  line-height: var(--line-body);
+}
+.editor-heading h1,
+.panel-heading h2,
+.tab-trigger[data-state="active"],
+.settings-nav button[aria-current="page"] {
+  font-weight: var(--font-weight-medium);
+}
+
+/* Dense data: stable file/table/status density, independent of control roles. */
+.data-table,
+.marker-chip .marker-label,
+.marker-overflow-item.button,
+.file-row,
+.file-duration,
+.file-columns,
+.file-columns .button,
+.file-count,
+.statusbar,
+.hover-card,
+.tooltip,
+.monitoring-controls output,
+.dialog-heading p {
+  font-size: var(--font-size-dense);
+  line-height: var(--line-dense);
+}
+.data-table th,
+.statistics-summary {
+  font-weight: var(--font-weight-medium);
+}
+
+/* Caption: supplementary explanations and short metadata, never below 11px. */
+small,
+.menu-shortcut,
+.drawing-settings p,
+.command kbd,
+.command [cmdk-group-heading],
+.search-result-name small,
+.search-result-origin,
+.command-footer,
+.color-setting .color-hex,
+.menu-hint,
+.kbd,
+.search-field .input,
+.file-summary,
+.panel-footnote,
+.statusbar > .selection-panel,
+.multichannel-notice,
+.plot-message,
+.analysis-caption,
+.selection-panel,
+.selection-panel .input,
+.monitor-error,
+.analysis-updating,
+.channel-label,
+.channel-label .button,
+.channel-actions,
+.channel-actions .button,
+.setting-hint,
+.settings-page .path,
+.settings-error,
+.shortcut-row small,
+.settings-json,
+.settings-save-hint,
+.statistics-note,
+.statistics-label,
+.settings-result small {
+  font-size: var(--font-size-caption);
+  line-height: var(--line-caption);
+}
+.settings-field-label .setting-hint {
+  font-weight: var(--font-weight-regular);
+}
+.kbd {
+  line-height: 1;
+}
+
+/* Section headings: weight and whitespace carry the grouping. */
+h2,
+h3,
+.settings-subtitle,
+.command-input {
+  font-size: var(--font-size-heading);
+  line-height: var(--line-heading);
+}
+h2,
+h3,
+.settings-subtitle,
+.property-heading {
+  font-weight: var(--font-weight-semibold);
+}
+
+/* Titles / primary transport time: one prominent level, no responsive shrinking. */
+h1,
+.dialog-heading h2,
+.editor-empty h1,
+.time-code {
+  font-size: var(--font-size-title);
+  line-height: var(--line-title);
+}
+h1,
+.dialog-heading h2 {
+  font-weight: var(--font-weight-semibold);
+}
+.editor-empty h1 {
+  font-weight: var(--font-weight-medium);
+}
+
+/* Plot labels are the only 10px role. These are DOM axes, not form labels. */
+.time-ruler,
+.time-ruler b,
+.amplitude-axis,
+.level-gutter,
+.level-scale > span,
+.channel-meter small {
+  font-size: var(--font-size-axis);
+  line-height: var(--line-axis);
+  font-weight: var(--font-weight-regular);
+}
+
+/* Numeric alignment and explicit monospace contexts. */
+.settings-json,
+.path,
+.time-input,
+.kbd,
+.command kbd,
+code,
+pre,
+.time-code {
+  font-family: var(--ui-mono-family, var(--font-mono));
+}
+.time-ruler,
+.axis-part > span,
+.time-code,
+.selection-panel,
+.selection-length output,
+.view-readout,
+.monitoring-controls output,
+.time-input,
+.statusbar,
+.data-table,
+.file-duration,
+.statistics-status,
+.statistics-pagination {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Local theme preview honors its own font preference without changing the app. */
+.appearance-preview {
+  font-family: var(--ui-font-family);
+  font-size: var(--ui-font-size);
+  line-height: 1.4;
+}
+.appearance-preview code {
+  font-family: var(--ui-mono-family);
+}
+[data-sonner-toast].app-toast {
+  font-family: inherit;
+}
+[data-sonner-toast].app-toast [data-title] {
+  font-size: var(--font-size-heading);
+  line-height: var(--line-heading);
+  font-weight: var(--font-weight-regular);
+}
+
+/* Statistics plot text uses the same bounded typography scale as other data graphics. */
+.statistics-chart-axis text,
+.statistics-chart-index {
+  font-size: var(--font-size-axis);
+}
+.statistics-chart-percentage,
+.statistics-chart-total text + text,
+.statistics-legend-value small {
+  font-size: var(--font-size-caption);
+}
+.statistics-chart-total text {
+  font-size: var(--font-size-title);
+}
+.statistics-chart-percentage,
+.statistics-chart-total text {
+  font-weight: var(--font-weight-medium);
+}
+
+/* Focus timer: the countdown and emoji are intentional display-scale exceptions. */
+.focus-mascot { font-size: 52px; line-height: 1; }
+.focus-toast-emoji { font-size: 42px; line-height: 1; }
+.focus-clock { font: var(--font-weight-semibold) 3.2rem / 1.1 var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -.04em; }
+.focus-hero h2, .focus-history h3 { font-size: var(--font-size-heading); font-weight: var(--font-weight-medium); }
+.focus-status, .focus-hint, .focus-scope, .focus-record, .focus-range > span, .focus-counts span { font-size: var(--font-size-caption); line-height: var(--line-caption); }
+.focus-counts strong { font-size: var(--font-size-title); font-variant-numeric: tabular-nums; }
+
+/* Calendar, shared date/time fields and focus disclosures: no vendor typography. */
+.ui-calendar { font-family: var(--ui-font-family, var(--font-sans)); font-size: var(--font-size-body); line-height: var(--line-body); }
+.ui-calendar .calendar-day { font-weight: var(--font-weight-regular); font-variant-numeric: tabular-nums; }
+.ui-calendar .rdp-caption_label, .ui-calendar .calendar-day[data-selected="true"] { font-weight: var(--font-weight-semibold); }
+.ui-calendar .rdp-weekday { font-size: var(--font-size-caption); line-height: var(--line-caption); font-weight: var(--font-weight-regular); }
+.date-picker-trigger, .date-picker-actions .button, .focus-section-trigger { font-size: var(--font-size-body); line-height: var(--line-body); }
+.date-picker-trigger, .date-time-picker input { font-variant-numeric: tabular-nums; }
+.date-time-picker legend, .focus-filter-summary, .focus-record-trigger, .focus-workspace-row small { font-size: var(--font-size-caption); line-height: var(--line-caption); }
+.focus-section-trigger, .focus-record-title { font-weight: var(--font-weight-medium); }
+.focus-results-heading { font-size: var(--font-size-heading); line-height: var(--line-heading); font-weight: var(--font-weight-medium); }
+.focus-counts strong { font-weight: var(--font-weight-semibold); }
+
+.file-drop-overlay small { font-size: var(--font-size-caption); line-height: var(--line-caption); }
+
+/* Template authoring shares interface tiers; JSON uses the code face. */
+.template-group h3, .template-field-properties h3 { font-size: var(--font-size-heading); font-weight: 600; }
+.template-field-properties h4 { font-size: inherit; font-weight: 500; }
+.template-json { font-family: var(--font-mono, monospace); }
+
+/* Template editor uses the same hierarchy as the actual form. */
+.template-editor-preview h3 { font-size: var(--font-size-heading); font-weight: var(--font-weight-semibold); line-height: var(--line-heading); }

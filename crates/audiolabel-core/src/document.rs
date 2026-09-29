@@ -1,3 +1,4 @@
+use crate::annotation_files::Format;
 use crate::{
     config::{validate_field, Template},
     AppError, Result,
@@ -29,9 +30,6 @@ pub struct Document {
     pub rows: Vec<Row>,
     pub revision: String,
 }
-fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
 fn bytes(path: &Path) -> Result<Vec<u8>> {
     read_bytes(path, MAX_DOCUMENT_BYTES, false)
 }
@@ -58,6 +56,41 @@ fn read_bytes(path: &Path, limit: u64, scan: bool) -> Result<Vec<u8>> {
 pub fn label_path(audio: &Path) -> PathBuf {
     audio.with_extension("txt")
 }
+
+#[derive(Debug, Serialize)]
+pub struct FilePreview {
+    pub path: String,
+    pub exists: bool,
+    pub content: String,
+}
+
+/// Read the saved source verbatim, including invalid TSV and historical columns.
+/// Same 16 MiB bound as document loading; never creates or normalizes a file.
+pub fn preview(audio: &Path) -> Result<FilePreview> {
+    preview_at(&label_path(audio))
+}
+pub fn preview_at(path: &Path) -> Result<FilePreview> {
+    let mut result = FilePreview {
+        path: path.to_string_lossy().into_owned(),
+        exists: false,
+        content: String::new(),
+    };
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(result),
+        Err(error) => return Err(error.into()),
+    };
+    let mut payload = Vec::new();
+    file.take(MAX_DOCUMENT_BYTES + 1)
+        .read_to_end(&mut payload)?;
+    if payload.len() as u64 > MAX_DOCUMENT_BYTES {
+        return Err(capacity_error());
+    }
+    result.content = String::from_utf8(payload)
+        .map_err(|_| AppError::new("InvalidDocument", "标注文件不是有效 UTF-8"))?;
+    result.exists = true;
+    Ok(result)
+}
 pub fn headers(template: &Template) -> Vec<String> {
     ["start_sec", "end_sec", "duration_sec"]
         .into_iter()
@@ -82,17 +115,50 @@ fn range(row: &Row) -> Result<(f64, f64)> {
     Ok((start, end))
 }
 pub fn read(audio: &Path, template: &Template) -> Result<Document> {
-    let payload = bytes(&label_path(audio))?;
-    parse_payload(&payload, template)
+    read_at(&label_path(audio), template)
 }
 
 pub fn read_limited(audio: &Path, template: &Template, limit: u64) -> Result<Document> {
-    let payload = read_bytes(&label_path(audio), limit.min(MAX_DOCUMENT_BYTES), true)?;
-    parse_payload(&payload, template)
+    read_limited_at(&label_path(audio), template, limit)
 }
 
-fn parse_payload(payload: &[u8], template: &Template) -> Result<Document> {
-    let revision = digest(payload);
+pub fn read_at(path: &Path, template: &Template) -> Result<Document> {
+    parse_payload(&bytes(path)?, template, path)
+}
+pub fn read_limited_at(path: &Path, template: &Template, limit: u64) -> Result<Document> {
+    parse_payload(
+        &read_bytes(path, limit.min(MAX_DOCUMENT_BYTES), true)?,
+        template,
+        path,
+    )
+}
+fn revision(path: &Path, payload: &[u8]) -> String {
+    let mut hash = Sha256::new();
+    hash.update(path.as_os_str().as_encoded_bytes());
+    hash.update([0]);
+    hash.update(payload);
+    format!("{:x}", hash.finalize())
+}
+fn parse_payload(payload: &[u8], template: &Template, path: &Path) -> Result<Document> {
+    parse_payload_with_ranges(payload, template, path, true)
+}
+/// Read-only audit: preserve malformed ranges so diagnostics can identify each row.
+pub fn read_for_check(path: &Path, template: &Template) -> Result<Document> {
+    parse_payload_with_ranges(
+        &read_bytes(path, 8 * 1024 * 1024, true)?,
+        template,
+        path,
+        false,
+    )
+}
+fn parse_payload_with_ranges(
+    payload: &[u8],
+    template: &Template,
+    path: &Path,
+    validate_ranges: bool,
+) -> Result<Document> {
+    let revision = revision(path, payload);
+    let format = Format::from_path(path)?;
     if payload.iter().all(u8::is_ascii_whitespace) {
         return Ok(Document {
             fields: headers(template),
@@ -100,11 +166,26 @@ fn parse_payload(payload: &[u8], template: &Template) -> Result<Document> {
             revision,
         });
     }
-    let text = std::str::from_utf8(&payload)
+    let text = std::str::from_utf8(payload)
         .map_err(|_| AppError::new("InvalidDocument", "标注文件不是有效 UTF-8"))?
         .trim_start_matches('\u{feff}');
+    if format == Format::Json {
+        #[derive(Deserialize)]
+        struct JsonDocument {
+            fields: Vec<String>,
+            rows: Vec<Row>,
+        }
+        let source: JsonDocument = serde_json::from_str(text)
+            .map_err(|e| AppError::new("InvalidDocument", e.to_string()))?;
+        validate_document(&source.fields, &source.rows, validate_ranges)?;
+        return Ok(Document {
+            fields: source.fields,
+            rows: source.rows,
+            revision,
+        });
+    }
     let mut reader = csv::ReaderBuilder::new()
-        .delimiter(b'\t')
+        .delimiter(if format == Format::Csv { b',' } else { b'\t' })
         .from_reader(text.as_bytes());
     let fields: Vec<_> = reader.headers()?.iter().map(str::to_owned).collect();
     if fields.len() > MAX_FIELDS {
@@ -131,7 +212,9 @@ fn parse_payload(payload: &[u8], template: &Template) -> Result<Document> {
             .cloned()
             .zip(record.iter().map(str::to_owned))
             .collect();
-        range(&row)?;
+        if validate_ranges {
+            range(&row)?;
+        }
         rows.push(row);
     }
     Ok(Document {
@@ -140,6 +223,45 @@ fn parse_payload(payload: &[u8], template: &Template) -> Result<Document> {
         revision,
     })
 }
+fn validate_document(fields: &[String], rows: &[Row], validate_ranges: bool) -> Result<()> {
+    if fields.len() > MAX_FIELDS
+        || rows.len() > MAX_ROWS
+        || fields.len().saturating_mul(rows.len()) > MAX_CELLS
+    {
+        return Err(capacity_error());
+    }
+    if fields.iter().collect::<HashSet<_>>().len() != fields.len()
+        || !fields.iter().any(|f| f == "start_sec")
+        || !fields.iter().any(|f| f == "end_sec")
+    {
+        return Err(AppError::new(
+            "InvalidDocument",
+            "标注表头缺少时间字段或有重复列；原文件未修改",
+        ));
+    }
+    for row in rows {
+        if validate_ranges { range(row)?; }
+        if row.keys().any(|k| !fields.contains(k)) {
+            return Err(AppError::new("InvalidDocument", "JSON 行包含未声明的字段"));
+        }
+    }
+    Ok(())
+}
+fn decimal_places(value: &str) -> usize {
+    let mut parts = value.split(['e', 'E']);
+    let fraction = parts
+        .next()
+        .unwrap_or("")
+        .split('.')
+        .nth(1)
+        .map_or(0, str::len) as i32;
+    let exponent = parts
+        .next()
+        .and_then(|s| s.parse::<i32>().ok())
+        .unwrap_or(0);
+    (fraction.saturating_sub(exponent)).clamp(0, 10) as usize
+}
+
 pub fn save(
     audio: &Path,
     template: &Template,
@@ -147,6 +269,16 @@ pub fn save(
     rows: Vec<Row>,
     duration: f64,
 ) -> Result<Document> {
+    save_at(&label_path(audio), template, expected, rows, duration)
+}
+pub fn save_at(
+    path: &Path,
+    template: &Template,
+    expected: &str,
+    rows: Vec<Row>,
+    duration: f64,
+) -> Result<Document> {
+    let format = Format::from_path(path)?;
     if rows.len() > MAX_ROWS
         || rows.iter().map(|r| r.len()).sum::<usize>() > MAX_CELLS
         || rows.iter().any(|r| r.len() > MAX_FIELDS)
@@ -159,11 +291,14 @@ pub fn save(
     {
         return Err(capacity_error());
     }
-    let path = label_path(audio);
-    if std::fs::symlink_metadata(&path).is_ok_and(|m| m.file_type().is_symlink()) {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
         return Err(AppError::new("UnsafePath", "不写入符号链接标注文件"));
     }
-    let lock_path = path.with_extension("txt.audiolabel.lock");
+    std::fs::create_dir_all(
+        path.parent()
+            .ok_or_else(|| AppError::new("UnsafePath", "无标注保存目录"))?,
+    )?;
+    let lock_path = path.with_extension(format!("{}.audiolabel.lock", format.extension()));
     let lock = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -172,7 +307,7 @@ pub fn save(
         .open(lock_path)?;
     lock.try_lock_exclusive()
         .map_err(|_| AppError::new("FileLocked", "其他 AudioLabel 进程正在保存"))?;
-    let current = read(audio, template)?;
+    let current = read_at(path, template)?;
     if current.revision != expected {
         return Err(AppError::new(
             "RevisionConflict",
@@ -202,15 +337,6 @@ pub fn save(
             }
             for field in &template.fields {
                 let value = row.get(&field.key).map(String::as_str).unwrap_or("");
-                if ["wake_word", "speaker_type", "acoustic_environment"]
-                    .contains(&field.key.as_str())
-                    && value.trim().is_empty()
-                {
-                    return Err(AppError::new(
-                        "InvalidField",
-                        format!("请填写{}", field.label),
-                    ));
-                }
                 validate_field(field, value)?;
             }
         }
@@ -218,9 +344,13 @@ pub fn save(
             return Err(AppError::new("InvalidField", "字段不在模板或原始文档中"));
         }
     }
-    let original = bytes(&path)?;
+    let original = bytes(path)?;
     if !original.is_empty() && fields != current.fields {
-        let backup = path.with_extension(format!("txt.backup-{}", uuid::Uuid::new_v4()));
+        let backup = path.with_extension(format!(
+            "{}.backup-{}",
+            format.extension(),
+            uuid::Uuid::new_v4()
+        ));
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -231,45 +361,87 @@ pub fn save(
     let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
     if path.exists() {
         temp.as_file()
-            .set_permissions(std::fs::metadata(&path)?.permissions())?;
+            .set_permissions(std::fs::metadata(path)?.permissions())?;
     }
     let mut committed = Vec::new();
-    {
-        let mut writer = csv::WriterBuilder::new()
-            .delimiter(b'\t')
-            .from_writer(&mut temp);
-        writer.write_record(&fields)?;
-        for mut row in rows {
-            let (start, end) = range(&row)?;
+    for mut row in rows {
+        let (start, end) = range(&row)?;
+        // Preserve already-correct formatting, including unchanged rows and
+        // undo/redo snapshots made before the precision setting changed.
+        let valid_duration = row.get("duration_sec").is_some_and(|text| {
+            text.parse::<f64>().is_ok_and(|value| {
+                let tolerance = 0.5 / 10f64.powi(decimal_places(text).max(3) as i32);
+                value.is_finite() && (value - (end - start)).abs() <= tolerance + 1e-12
+            })
+        });
+        if !valid_duration {
             row.insert(
                 "duration_sec".into(),
                 format!(
                     "{:.precision$}",
                     end - start,
-                    precision = template.time_precision
+                    precision = template
+                        .time_precision
+                        .max(decimal_places(&row["start_sec"]))
+                        .max(decimal_places(&row["end_sec"]))
                 ),
             );
-            writer.write_record(
-                fields
-                    .iter()
-                    .map(|f| row.get(f).map(String::as_str).unwrap_or("")),
-            )?;
-            committed.push(row);
         }
-        writer.flush()?;
+
+        committed.push(row);
     }
-    if temp.as_file().metadata()?.len() > MAX_DOCUMENT_BYTES {
+    let mut writer = BoundedWriter {
+        target: &mut temp,
+        bytes: 0,
+        overflow: false,
+    };
+    let serialized = (|| -> Result<()> {
+        if format == Format::Json {
+            #[derive(Serialize)]
+            #[serde(rename_all = "camelCase")]
+            struct JsonDocument<'a> {
+                schema_version: u8,
+                fields: &'a [String],
+                rows: &'a [Row],
+            }
+            serde_json::to_writer_pretty(
+                &mut writer,
+                &JsonDocument {
+                    schema_version: 1,
+                    fields: &fields,
+                    rows: &committed,
+                },
+            )?;
+            writer.write_all(b"\n")?;
+        } else {
+            let mut csv = csv::WriterBuilder::new()
+                .delimiter(if format == Format::Csv { b',' } else { b'\t' })
+                .from_writer(&mut writer);
+            csv.write_record(&fields)?;
+            for row in &committed {
+                csv.write_record(
+                    fields
+                        .iter()
+                        .map(|f| row.get(f).map(String::as_str).unwrap_or("")),
+                )?;
+            }
+            csv.flush()?;
+        }
+        Ok(())
+    })();
+    if writer.overflow {
         return Err(capacity_error());
     }
+    serialized?;
     temp.as_file().sync_all()?;
-    if digest(&bytes(&path)?) != expected {
+    if revision(path, &bytes(path)?) != expected {
         return Err(AppError::new(
             "RevisionConflict",
             "保存期间文件发生变化，未覆盖原文件",
         ));
     }
-    let new_revision = digest(&std::fs::read(temp.path())?);
-    temp.persist(&path).map_err(|e| AppError::from(e.error))?;
+    let new_revision = revision(path, &std::fs::read(temp.path())?);
+    temp.persist(path).map_err(|e| AppError::from(e.error))?;
     #[cfg(unix)]
     if std::fs::File::open(path.parent().unwrap())
         .and_then(|dir| dir.sync_all())
@@ -292,14 +464,105 @@ pub fn save(
     })
 }
 
+/// Bound serialized bytes as they are written; JSON repeats field names for every row.
+struct BoundedWriter<'a> {
+    target: &'a mut tempfile::NamedTempFile,
+    bytes: u64,
+    overflow: bool,
+}
+impl Write for BoundedWriter<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.bytes.saturating_add(bytes.len() as u64) > MAX_DOCUMENT_BYTES {
+            self.overflow = true;
+            return Err(std::io::Error::other("annotation byte limit"));
+        }
+        let count = self.target.write(bytes)?;
+        self.bytes += count as u64;
+        Ok(count)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.target.flush()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preview_reads_saved_bytes_without_parsing_or_rewriting() {
+        let dir = tempfile::tempdir().unwrap();
+        let audio = dir.path().join("test.wav");
+        let path = label_path(&audio);
+        assert!(!preview(&audio).unwrap().exists);
+        assert!(!path.exists());
+        std::fs::write(&path, b"").unwrap();
+        let empty = preview(&audio).unwrap();
+        assert!(empty.exists);
+        assert_eq!(empty.content, "");
+        let raw = "\u{feff}legacy\tunknown\r\n\"多行\n值\"\t\r\n";
+        std::fs::write(&path, raw).unwrap();
+        let value = preview(&audio).unwrap();
+        assert_eq!(value.path, path.to_string_lossy());
+        assert_eq!(value.content, raw);
+        assert_eq!(std::fs::read(&path).unwrap(), raw.as_bytes());
+        std::fs::write(&path, b"external change").unwrap();
+        assert_eq!(preview(&audio).unwrap().content, "external change");
+    }
+
+    #[test]
+    fn preview_bounds_content_and_reports_invalid_encoding_and_io_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let audio = dir.path().join("test.wav");
+        let path = label_path(&audio);
+        std::fs::write(&path, [0xff]).unwrap();
+        assert_eq!(preview(&audio).unwrap_err().code, "InvalidDocument");
+        std::fs::File::create(&path)
+            .unwrap()
+            .set_len(MAX_DOCUMENT_BYTES + 1)
+            .unwrap();
+        assert_eq!(preview(&audio).unwrap_err().code, "DocumentLimit");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(preview(&audio).is_err());
+    }
     fn template() -> Template {
         crate::config::parse_template(
             &serde_json::from_str(crate::config::DEFAULT_TEMPLATE).unwrap(),
         )
         .unwrap()
+    }
+    #[test]
+    fn writes_millisecond_seconds_and_restores_more_precise_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let audio = dir.path().join("precision.wav");
+        let mut t = template();
+        t.time_precision = 3;
+        let doc = read(&audio, &t).unwrap();
+        let mut row: Row = t
+            .fields
+            .iter()
+            .map(|f| (f.key.clone(), f.default.clone()))
+            .collect();
+        row.insert("start_sec".into(), "0.100".into());
+        row.insert("end_sec".into(), "0.202".into());
+        let saved = save(&audio, &t, &doc.revision, vec![row.clone()], 1.0).unwrap();
+        assert_eq!(saved.rows[0]["duration_sec"], "0.102");
+        let payload = std::fs::read_to_string(label_path(&audio)).unwrap();
+        assert!(payload.contains("0.100\t0.202\t0.102"));
+        t.time_precision = 5;
+        let unchanged = save(&audio, &t, &saved.revision, saved.rows.clone(), 1.0).unwrap();
+        assert_eq!(unchanged.rows[0]["duration_sec"], "0.102");
+        assert_eq!(unchanged.rows[0]["start_sec"], "0.100");
+        t.time_precision = 3;
+        row.insert("start_sec".into(), "0.000063".into());
+        row.insert("end_sec".into(), "0.100125".into());
+        let restored = save(&audio, &t, &unchanged.revision, vec![row], 1.0).unwrap();
+        assert_eq!(restored.rows[0]["start_sec"], "0.000063");
+        assert_eq!(restored.rows[0]["duration_sec"], "0.100062");
+        let mut invalid = restored.rows.clone();
+        invalid[0].insert("end_sec".into(), "1.001".into());
+        assert!(save(&audio, &t, &restored.revision, invalid, 1.0008).is_err());
+        assert_eq!(read(&audio, &t).unwrap().revision, restored.revision);
     }
     #[test]
     fn rejects_oversized_documents_before_parsing_or_overwriting() {
@@ -336,13 +599,10 @@ mod tests {
         assert_eq!(read(&audio, &t).unwrap_err().code, "DocumentLimit");
     }
     #[test]
-    fn required_annotation_values_are_checked_even_with_older_optional_templates() {
+    fn required_annotation_values_follow_template_instead_of_field_names() {
         let dir = tempfile::tempdir().unwrap();
         let audio = dir.path().join("mono.wav");
         let mut t = template();
-        for field in &mut t.fields {
-            field.required = false;
-        }
         let doc = read(&audio, &t).unwrap();
         let mut row: Row = t
             .fields
@@ -362,6 +622,34 @@ mod tests {
             );
             assert_eq!(read(&audio, &t).unwrap().revision, doc.revision);
         }
+        for field in &mut t.fields {
+            field.required = false;
+        }
+        for key in ["wake_word", "speaker_type", "acoustic_environment"] {
+            row.insert(key.into(), "".into());
+        }
+        assert!(save(&audio, &t, &doc.revision, vec![row], 1.0).is_ok());
+    }
+    #[test]
+    fn reading_legacy_labels_with_new_default_field_does_not_fill_or_rewrite() {
+        let dir = tempfile::tempdir().unwrap();
+        let audio = dir.path().join("legacy.wav");
+        let path = label_path(&audio);
+        let raw = "\u{feff}start_sec\tend_sec\tnote\tunknown\r\n0.000000123\t0.5\t\t保留\r\n";
+        std::fs::write(&path, raw).unwrap();
+        let t = template();
+        assert!(t
+            .fields
+            .iter()
+            .any(|field| field.key == "machine_wake_response"));
+        let doc = read(&audio, &t).unwrap();
+        assert!(!doc
+            .fields
+            .iter()
+            .any(|field| field == "machine_wake_response"));
+        assert!(!doc.rows[0].contains_key("machine_wake_response"));
+        assert_eq!(doc.rows[0]["unknown"], "保留");
+        assert_eq!(std::fs::read(&path).unwrap(), raw.as_bytes());
     }
     #[test]
     fn retains_unknown_columns_quoted_notes_and_legacy_nulls() {
@@ -396,5 +684,33 @@ mod tests {
         bad.insert("end_sec".into(), "NaN".into());
         assert!(save(&audio, &t, &doc.revision, vec![bad], 2.0).is_err());
         assert_eq!(read(&audio, &t).unwrap().revision, doc.revision);
+    }
+    #[test]
+    fn configurable_multiselect_roundtrips_quoted_values_and_keeps_removed_columns() {
+        let dir = tempfile::tempdir().unwrap();
+        let audio = dir.path().join("tags.wav");
+        let mut value: serde_json::Value =
+            serde_json::from_str(crate::config::DEFAULT_TEMPLATE).unwrap();
+        value.as_object_mut().unwrap().remove("ui");
+        value.as_object_mut().unwrap().remove("presentation");
+        value["fields"] = serde_json::json!([{"key":"tags","label":"标签","kind":"multiselect","required":true,"default":"[]","minItems":1,"options":[{"value":"a,\t\"","label":"甲"},{"value":"b","label":"乙"}]}]);
+        let t = crate::config::parse_template(&value).unwrap();
+        std::fs::write(
+            label_path(&audio),
+            "start_sec\tend_sec\tlegacy\n0\t1\tkeep\n",
+        )
+        .unwrap();
+        let doc = read(&audio, &t).unwrap();
+        let mut row = doc.rows[0].clone();
+        let tags = serde_json::to_string(&vec!["a,\t\"", "b"]).unwrap();
+        row.insert("tags".into(), tags.clone());
+        let saved = save(&audio, &t, &doc.revision, vec![row], 2.0).unwrap();
+        let reread = read(&audio, &t).unwrap();
+        assert_eq!(reread.rows[0]["tags"], tags);
+        assert_eq!(reread.rows[0]["legacy"], "keep");
+        let mut invalid = reread.rows.clone();
+        invalid[0].insert("tags".into(), "[]".into());
+        assert!(save(&audio, &t, &saved.revision, invalid, 2.0).is_err());
+        assert_eq!(read(&audio, &t).unwrap().revision, saved.revision);
     }
 }

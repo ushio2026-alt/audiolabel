@@ -1,0 +1,28 @@
+.checks-pane { display: flex; flex-direction: column; height: 100%; min-height: 0; min-width: 0; overflow: hidden; }
+.checks-scroll { flex: 1; min-height: 0; }
+.checks-scroll-content { position: relative; padding: 12px; }
+.checks-controls { display: flex; flex-direction: column; gap: 12px; }
+.checks-controls p, .checks-summary { color: var(--muted); margin: 0; }
+.checks-controls label { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.checks-controls label .input, .checks-controls label .select-trigger { width: 100%; min-width: 0; }
+.checks-duration { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.checks-toggles { display: flex; flex-wrap: wrap; gap: 10px 16px; }
+.checks-toggles .checkbox-field { min-width: 0; }
+.checks-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.checks-summary { display: flex; flex-direction: column; gap: 6px; padding: 10px; margin-block: 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); }
+.checks-counts { display: flex; flex-wrap: wrap; gap: 6px; }
+.checks-counts > span { padding: 2px 6px; border-radius: 4px; }
+.checks-counts > [data-severity="error"] { color: var(--error); background: color-mix(in srgb, var(--error) 8%, transparent); }
+.checks-counts > [data-severity="warning"] { color: var(--warning); background: color-mix(in srgb, var(--warning) 8%, transparent); }
+.checks-error { color: var(--error); overflow-wrap: anywhere; }
+.checks-truncated { color: var(--warning); }
+.check-results { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.check-results li { padding: 10px; border: 1px solid var(--border); border-radius: 4px; background: color-mix(in srgb, var(--warning) 3%, transparent); }
+.check-results li[data-severity="error"] { background: color-mix(in srgb, var(--error) 5%, transparent); }
+.check-results p { margin: 6px 0; overflow-wrap: anywhere; }
+.check-issue-title { display: flex; gap: 6px; align-items: flex-start; }
+.check-issue-title strong { min-width: 0; overflow-wrap: anywhere; }
+.check-issue-title svg { flex-shrink: 0; margin-top: 2px; color: var(--warning); }
+[data-severity="error"] > .check-issue-title svg { color: var(--error); }
+.checks-pagination { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--border); background: var(--panel); }
+.checks-page-size { display: flex; align-items: center; gap: 6px; color: var(--muted); }

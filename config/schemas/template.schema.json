@@ -3,15 +3,22 @@
   "additionalProperties": false,
   "properties": {
     "schemaVersion": {
-      "const": 1
+      "enum": [
+        1,
+        2,
+        3,
+        4
+      ]
     },
     "id": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "maxLength": 80
     },
     "name": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "maxLength": 100
     },
     "minimumDurationMs": {
       "type": "number",
@@ -33,45 +40,52 @@
         "properties": {
           "key": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9_]*$"
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "maxLength": 64
           },
           "label": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 100
           },
           "kind": {
             "enum": [
               "text",
               "select",
               "boolean",
-              "tristate"
+              "tristate",
+              "multiselect"
             ]
           },
           "required": {
             "type": "boolean"
           },
           "default": {
-            "type": "string"
+            "type": "string",
+            "maxLength": 10000
           },
           "options": {
             "type": "array",
-            "minItems": 1,
+            "minItems": 0,
             "items": {
               "type": "object",
               "additionalProperties": false,
               "properties": {
                 "value": {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 2000
                 },
                 "label": {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 2000
                 }
               },
               "required": [
                 "value",
                 "label"
               ]
-            }
+            },
+            "maxItems": 200
           },
           "multiline": {
             "type": "boolean"
@@ -85,6 +99,15 @@
               "minLength": 1,
               "maxLength": 2000
             }
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1000
+          },
+          "minItems": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 200
           }
         },
         "required": [
@@ -94,6 +117,166 @@
           "required",
           "default"
         ]
+      }
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "ui": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "groups"
+      ],
+      "properties": {
+        "groups": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "label",
+              "items"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 100
+              },
+              "showHeading": {
+                "type": "boolean"
+              },
+              "items": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "field",
+                    "widget"
+                  ],
+                  "properties": {
+                    "field": {
+                      "type": "string"
+                    },
+                    "widget": {
+                      "enum": [
+                        "input",
+                        "textarea",
+                        "combobox",
+                        "select",
+                        "radio",
+                        "checkbox",
+                        "switch",
+                        "tristate",
+                        "checkboxGroup",
+                        "multiSelect"
+                      ]
+                    },
+                    "width": {
+                      "enum": [
+                        "full",
+                        "half"
+                      ]
+                    },
+                    "labelPlacement": {
+                      "enum": [
+                        "left",
+                        "top",
+                        "hidden"
+                      ]
+                    },
+                    "span": {
+                      "enum": [
+                        "auto",
+                        "full"
+                      ]
+                    },
+                    "showLabel": {
+                      "type": "boolean"
+                    },
+                    "contentAlign": {
+                      "enum": [
+                        "left",
+                        "center",
+                        "right"
+                      ]
+                    }
+                  }
+                }
+              },
+              "layout": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "mode": {
+                    "enum": [
+                      "single",
+                      "auto",
+                      "flow",
+                      "grid"
+                    ]
+                  },
+                  "maxColumns": {
+                    "enum": [
+                      2,
+                      3
+                    ]
+                  },
+                  "labelPlacement": {
+                    "enum": [
+                      "left",
+                      "top"
+                    ]
+                  },
+                  "labelAlign": {
+                    "enum": [
+                      "left",
+                      "center",
+                      "right"
+                    ]
+                  },
+                  "controlAlign": {
+                    "enum": [
+                      "left",
+                      "center",
+                      "right"
+                    ]
+                  },
+                  "align": {
+                    "enum": [
+                      "left",
+                      "center",
+                      "right"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "presentation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "primaryField"
+      ],
+      "properties": {
+        "primaryField": {
+          "type": "string"
+        }
       }
     }
   },
@@ -105,5 +288,162 @@
     "timePrecision",
     "fields"
   ],
-  "$schema": "http://json-schema.org/draft-07/schema#"
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "schemaVersion": {
+            "enum": [
+              1,
+              2
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "then": {
+        "properties": {
+          "ui": {
+            "properties": {
+              "groups": {
+                "items": {
+                  "properties": {
+                    "layout": false,
+                    "items": {
+                      "items": {
+                        "properties": {
+                          "span": false,
+                          "showLabel": false
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "schemaVersion": {
+            "enum": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "ui": {
+            "type": "object",
+            "properties": {
+              "groups": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "layout": {
+                      "type": "object",
+                      "properties": {
+                        "mode": {
+                          "enum": [
+                            "single",
+                            "auto"
+                          ]
+                        },
+                        "align": false
+                      }
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "contentAlign": false
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "type": "object",
+        "properties": {
+          "schemaVersion": {
+            "enum": [
+              4
+            ]
+          }
+        }
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "ui": {
+            "type": "object",
+            "properties": {
+              "groups": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "layout": {
+                      "type": "object",
+                      "properties": {
+                        "mode": {
+                          "enum": [
+                            "single",
+                            "flow",
+                            "grid"
+                          ]
+                        },
+                        "labelPlacement": false,
+                        "labelAlign": false,
+                        "controlAlign": false
+                      }
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "width": false,
+                          "labelPlacement": {
+                            "enum": [
+                              "left",
+                              "top"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

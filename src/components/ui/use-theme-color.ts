@@ -17,10 +17,12 @@ export function useThemeColor(token: string) {
   );
 }
 
-export function useInterfaceFont() {
+export function useInterfaceFont(selector = "body") {
   return useSyncExternalStore(
     subscribe,
-    () => getComputedStyle(document.body).font,
-    () => "12px sans-serif",
+    () =>
+      getComputedStyle(document.querySelector(selector) ?? document.body)
+        .font,
+    () => "",
   );
 }

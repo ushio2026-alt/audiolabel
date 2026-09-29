@@ -3,14 +3,57 @@ export type Choice = { value: string; label: string };
 export type Field = {
   key: string;
   label: string;
-  kind: "text" | "select" | "boolean" | "tristate";
+  kind: "text" | "select" | "boolean" | "tristate" | "multiselect";
   required: boolean;
+  description?: string;
+  minItems?: number;
   multiline?: boolean;
   suggestions?: string[];
   default: string;
   options?: Choice[];
 };
+export type Widget =
+  | "input"
+  | "textarea"
+  | "combobox"
+  | "select"
+  | "radio"
+  | "checkbox"
+  | "switch"
+  | "tristate"
+  | "checkboxGroup"
+  | "multiSelect";
+export type TemplateGroupLayout = {
+  mode?: "single" | "flow" | "grid" | "auto";
+  align?: "left" | "center" | "right";
+  /** Legacy v3 group internals, moved to fields during normalization. */
+  maxColumns?: 2 | 3;
+  labelPlacement?: "left" | "top";
+  labelAlign?: "left" | "center" | "right";
+  controlAlign?: "left" | "center" | "right";
+};
+export type TemplateItem = {
+  field: string;
+  widget: Widget;
+  /** Read compatibility for v1/v2; normalized to span. */
+  width?: "full" | "half";
+  span?: "auto" | "full";
+  showLabel?: boolean;
+  contentAlign?: "left" | "center" | "right";
+  labelPlacement?: "left" | "top" | "hidden";
+};
+export type TemplateGroup = {
+  id: string;
+  label: string;
+  showHeading?: boolean;
+  layout?: TemplateGroupLayout;
+  items: TemplateItem[];
+};
+export type TemplateRef = { id: string; revision: number };
 export type Template = {
+  revision?: number;
+  ui?: { groups: TemplateGroup[] };
+  presentation?: { primaryField: string };
   schemaVersion: number;
   id: string;
   name: string;
@@ -18,13 +61,24 @@ export type Template = {
   timePrecision: number;
   fields: Field[];
 };
+export type QuickAnnotation = {
+  id: string;
+  name: string;
+  templateId: string;
+  binding: string;
+  values: Row;
+};
 export type AppConfig = {
+  quickAnnotations?: QuickAnnotation[];
   schemaVersion: number;
   appearance?: import("../features/settings/appearance").AppearanceConfig;
   logging: {
     level: "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR";
     retainedFiles: number;
   };
+  statistics?: { maxFiles: number; maxGroupFields?: number };
+  annotationChecks?: { maxIssues: number };
+  annotation?: { timePrecision: "milliseconds" | "samples"; format?: "txt" | "tsv" | "csv" | "json"; directory?: string | null };
   audio: { maxDecodedMiB: number; waveformBins: number };
   workspace: {
     theme: import("../features/settings/appearance").ThemeMode;
@@ -33,13 +87,18 @@ export type AppConfig = {
     autoAdvance: boolean;
   };
   editor?: {
+    references?: Partial<import("../features/timeline/reference-lines").ReferenceSettings>;
     mode?: "waveform" | "spectrum" | "both";
     snap?: boolean;
     markers?: boolean;
-    display?: Partial<import("../features/timeline/display-model").DisplaySettings>;
+    display?: Partial<
+      import("../features/timeline/display-model").DisplaySettings
+    >;
     time?: Partial<import("../features/timeline/display-model").TimeDisplay>;
   };
-  shortcuts: Partial<Record<import("../features/shortcuts/actions").ActionId, string>>;
+  shortcuts: Partial<
+    Record<import("../features/shortcuts/actions").ActionId, string>
+  >;
   providers: Array<{
     id: string;
     name: string;
@@ -79,6 +138,7 @@ export type FileItem = {
   } | null;
 };
 export type LabelDocument = { fields: string[]; rows: Row[]; revision: string };
+export type LabelFilePreview = { path: string; exists: boolean; content: string };
 export type AudioSnapshot = {
   sampleRate: number;
   channels: number;
@@ -86,7 +146,13 @@ export type AudioSnapshot = {
   duration: number;
   peaks: number[][];
   channelPeaks?: number[][][];
-  source?: { sizeBytes: number; format: string; bitsPerSample: number };
+  source?: {
+    sizeBytes: number;
+    format: string;
+    bitsPerSample: number;
+    streamed?: boolean;
+    warning?: string;
+  };
 };
 export type Opened = {
   audio: AudioSnapshot;
@@ -120,11 +186,14 @@ export type Analysis = {
     columns: number;
     bins: number;
     fftSize: number;
+    windowSize?: number;
+    zeroPadding?: number;
+    resolutionLimited?: boolean;
     firstCenter: number;
     frameStep: number;
     floorDb: number;
     ceilingDb: number;
-    magnitudes: number[];
+    magnitudes: number[] | Uint8Array;
     sampledOverview: boolean;
   } | null;
 };
@@ -133,13 +202,18 @@ export type AudioDevices = {
   selected: string | null;
 };
 export interface DesktopClient {
+  revealFile(fileId: string): Promise<void>;
+  previewLabels(fileId: string): Promise<LabelFilePreview>;
+  listTemplates?(): Promise<Template[]>;
+  deleteTemplate?(reference: TemplateRef): Promise<Template[]>;
+  saveTemplate?(value: Template, expectedRevision: number): Promise<Template>;
+  activateTemplate?(
+    workspace: string,
+    fileIds: string[],
+    template?: TemplateRef,
+  ): Promise<Template>;
   audioDevices(rescan: boolean): Promise<AudioDevices>;
   selectAudioDevice(id: string | null): Promise<void>;
-  exportLabels(
-    fileId: string,
-    expectedRevision: string,
-    path: string,
-  ): Promise<void>;
   bootstrap(): Promise<Boot>;
   importLocal(paths: string[]): Promise<FileItem[]>;
   removeLocal(fileId: string): Promise<FileItem[]>;
@@ -148,6 +222,7 @@ export interface DesktopClient {
     fileId: string,
     expectedRevision: string,
     rows: Row[],
+    template?: TemplateRef,
   ): Promise<{ document: LabelDocument; warnings: string[] }>;
   play(
     fileId: string,
@@ -158,7 +233,8 @@ export interface DesktopClient {
   stop(): Promise<void>;
   playback(): Promise<Playback>;
   configurePlayback(value: PlaybackMix): Promise<void>;
-  saveConfig(value: AppConfig): Promise<void>;
+  saveConfig(value: AppConfig): Promise<{ files?: FileItem[]; document?: LabelDocument } | void>;
+  cancelAnalysis?: () => Promise<void>;
   analyze(
     fileId: string,
     start: number,
@@ -166,6 +242,7 @@ export interface DesktopClient {
     pixels: number,
     spectral: boolean,
     fftSize?: number,
+    zeroPadding?: number,
   ): Promise<Analysis>;
-  retainLocal(fileIds: string[]): Promise<void>;
+  retainLocal(fileIds: string[], workspaces?: string[]): Promise<void>;
 }

@@ -13,16 +13,24 @@ it("finds exact names, multiple search terms and English labels rather than only
 it("merges older settings and partial drawing preferences without discarding defaults", () => {
   const old = config as AppConfig;
   expect(editorDefaults(old).display.waveBackground).toBeNull();
+  expect(editorDefaults(old).references).toEqual({ maxLines: 2, unit: "milliseconds" });
+  expect(editorDefaults(old).display).toMatchObject({ playheadColor: null, selectionBoundaryColor: null, referenceLineColor: null });
   const next = editorDefaults({
     ...old,
     editor: {
       mode: "both",
       display: { palette: "roseus" },
       time: { precision: "6" },
+      references: { maxLines: 4 },
     },
   });
   expect(next.mode).toBe("both");
   expect(next.display.palette).toBe("roseus");
   expect(next.display.fftSize).toBe(4096);
-  expect(next.time).toEqual({ format: "clock", precision: "6" });
+  expect(next.time).toEqual({ format: "seconds", precision: "6" });
+  expect(next.references).toEqual({ maxLines: 4, unit: "milliseconds" });
+});
+it("uses the Audacity display defaults without overwriting explicitly saved preferences", () => {
+  expect(editorDefaults(config as AppConfig).display).toMatchObject({ frequencyScale: "mel", palette: "roseus", spectrumGain: 20, dynamicRange: 80, zeroPadding: 2 });
+  expect(editorDefaults({ ...config, editor: { display: { frequencyScale: "log", palette: "gray" } } } as AppConfig).display).toMatchObject({ frequencyScale: "log", palette: "gray", spectrumGain: 20 });
 });

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-close-statistics-session"
+description = "Enables the close_statistics_session command without any pre-configured scope."
+commands.allow = ["close_statistics_session"]
+
+[[permission]]
+identifier = "deny-close-statistics-session"
+description = "Denies the close_statistics_session command without any pre-configured scope."
+commands.deny = ["close_statistics_session"]

@@ -3,6 +3,99 @@ import { client } from "../../lib/desktop";
 import { AnnotationSession } from "./annotation-session";
 import { WorkspaceSession } from "./workspace-session";
 import type { DesktopClient, FileItem } from "../../lib/contracts";
+
+it("reloads the original source in place, preserving filters and releasing removed files", async () => {
+  const f = await fixture();
+  await f.workspace.openSource(["a", "b"], "first");
+  const id = f.workspace.getSnapshot().activeId!;
+  f.workspace.updateTab({
+    query: "custom",
+    filter: "pending",
+    ascending: false,
+  });
+  f.session.setSelection([1, 2]);
+  const onlyB = f.workspace.getSnapshot().tabs[0].files[1];
+  vi.mocked(f.adapter.importLocal).mockResolvedValueOnce([onlyB]);
+  expect(await f.workspace.reloadTab(id)).toBe(true);
+  expect(f.adapter.importLocal).toHaveBeenLastCalledWith(["a", "b"]);
+  expect(f.workspace.getSnapshot().tabs).toHaveLength(1);
+  expect(f.workspace.getSnapshot().tabs[0]).toMatchObject({
+    id,
+    query: "custom",
+    filter: "pending",
+    ascending: false,
+    activeId: "b",
+    revision: 1,
+    selection: [0, 0],
+  });
+  expect(f.session.getSnapshot().active?.id).toBe("b");
+  expect(f.adapter.retainLocal).toHaveBeenLastCalledWith(
+    ["b"],
+    expect.any(Array),
+  );
+});
+
+it("reload failure keeps the catalog and audio; background reload does not activate or interrupt a draft", async () => {
+  const f = await fixture();
+  await f.workspace.openSource(["a"], "first");
+  const a = f.workspace.getSnapshot().activeId!;
+  await f.workspace.openSource(["b"], "second");
+  const b = f.workspace.getSnapshot().activeId!;
+  const before = f.workspace.getSnapshot().tabs[1];
+  f.fail("b");
+  expect(await f.workspace.reloadTab(b)).toBe(false);
+  expect(f.workspace.getSnapshot().tabs[1]).toEqual(before);
+  expect(f.session.getSnapshot().active?.id).toBe("b");
+  f.fail("");
+  f.session.setSelection([1, 2]);
+  f.session.beginEdit();
+  expect(await f.workspace.reloadTab(b)).toBe(false);
+  const openCalls = vi.mocked(f.adapter.openAudio).mock.calls.length;
+  expect(await f.workspace.reloadTab(a)).toBe(true);
+  expect(f.adapter.openAudio).toHaveBeenCalledTimes(openCalls);
+  expect(f.session.getSnapshot().draft).toBeDefined();
+  expect(f.workspace.getSnapshot().activeId).toBe(b);
+});
+
+it("allows unlimited repeated sources and retains shared file identities when closing a range", async () => {
+  const f = await fixture();
+  for (let i = 0; i < 15; i++)
+    expect(await f.workspace.openSource(["a"], "same")).toBe(true);
+  const ids = f.workspace.getSnapshot().tabs.map((t) => t.id);
+  expect(new Set(ids).size).toBe(15);
+  await f.workspace.closeTab(ids[10], "left");
+  expect(f.workspace.getSnapshot().tabs.map((t) => t.id)).toEqual(
+    ids.slice(10),
+  );
+  expect(f.adapter.retainLocal).toHaveBeenLastCalledWith(
+    ["a"],
+    expect.any(Array),
+  );
+  await f.workspace.closeTab(ids[12], "right");
+  expect(f.workspace.getSnapshot().activeId).toBe(ids[12]);
+  await f.workspace.closeTab(ids[11], "others");
+  expect(f.workspace.getSnapshot().tabs.map((t) => t.id)).toEqual([ids[11]]);
+  await f.workspace.closeTab(ids[11], "all");
+  expect(f.workspace.getSnapshot().tabs).toEqual([]);
+  expect(f.adapter.retainLocal).toHaveBeenLastCalledWith([], expect.any(Array));
+});
+
+it("batch close protects drafts and rolls back all tabs if replacement audio fails", async () => {
+  const f = await fixture();
+  for (const id of ["a", "b", "c"]) await f.workspace.openSource([id], id);
+  const ids = f.workspace.getSnapshot().tabs.map((t) => t.id);
+  f.session.setSelection([1, 2]);
+  f.session.beginEdit();
+  expect(await f.workspace.closeTab(ids[0], "all")).toBe(false);
+  expect(f.workspace.getSnapshot().tabs).toHaveLength(3);
+  expect(f.session.getSnapshot().draft).toBeDefined();
+  f.session.cancelDraft();
+  f.fail("a");
+  expect(await f.workspace.closeTab(ids[0], "others")).toBe(false);
+  expect(f.workspace.getSnapshot().tabs.map((t) => t.id)).toEqual(ids);
+  expect(f.workspace.getSnapshot().activeId).toBe(ids[2]);
+  expect(f.session.getSnapshot().active?.id).toBe("c");
+});
 async function fixture() {
   let fail = "";
   const file = (id: string): FileItem => ({
@@ -86,10 +179,13 @@ it("closes and restores editors without dropping a catalog; releases only unrefe
   await f.workspace.openFile(second, "a");
   expect(f.session.getSnapshot().active?.id).toBe("a");
   await f.workspace.closeTab(first);
-  expect(f.adapter.retainLocal).toHaveBeenLastCalledWith(["a"]);
+  expect(f.adapter.retainLocal).toHaveBeenLastCalledWith(
+    ["a"],
+    expect.any(Array),
+  );
   await f.workspace.closeTab(second);
   expect(f.session.getSnapshot().files).toEqual([]);
-  expect(f.adapter.retainLocal).toHaveBeenLastCalledWith([]);
+  expect(f.adapter.retainLocal).toHaveBeenLastCalledWith([], expect.any(Array));
 });
 it("rolls back a failed source without a ghost tab or replacing the previous audio", async () => {
   const f = await fixture();
@@ -100,7 +196,10 @@ it("rolls back a failed source without a ghost tab or replacing the previous aud
   expect(f.workspace.getSnapshot().tabs).toHaveLength(1);
   expect(f.workspace.getSnapshot().activeId).toBe(before);
   expect(f.session.getSnapshot().active?.id).toBe("a");
-  expect(f.adapter.retainLocal).toHaveBeenLastCalledWith(["a"]);
+  expect(f.adapter.retainLocal).toHaveBeenLastCalledWith(
+    ["a"],
+    expect.any(Array),
+  );
 });
 it("does not reopen or rescan when the active file or tab is clicked again", async () => {
   const f = await fixture();
@@ -206,4 +305,222 @@ it("reopens a recent directory as a fresh catalog while recent files reuse their
   ).toBe(false);
   expect(f.workspace.getSnapshot().activeId).toBe(first);
   expect(f.workspace.getSnapshot().tabs).toHaveLength(2);
+});
+
+it("opens only the target file without a source read or slow feedback on fast navigation", async () => {
+  vi.useFakeTimers();
+  try {
+    const f = await fixture();
+    await f.workspace.openSource(["a", "b"], "first");
+    const id = f.workspace.getSnapshot().activeId!;
+    const slow: string[] = [];
+    const stop = f.session.subscribe(() => {
+      const opening = f.session.getSnapshot().opening;
+      if (opening?.slow) slow.push(opening.file.id);
+    });
+    const switching = f.workspace.openFile(id, "b");
+    expect(f.workspace.getSnapshot()).toMatchObject({
+      busy: true,
+      operation: "navigation",
+    });
+    expect(f.session.getSnapshot().opening).toMatchObject({
+      file: { id: "b" },
+      slow: false,
+    });
+    expect(await switching).toBe(true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(slow).toEqual([]);
+    expect(f.session.getSnapshot().opening).toBeUndefined();
+    expect(f.workspace.getSnapshot().operation).toBeUndefined();
+    expect(f.adapter.importLocal).toHaveBeenCalledTimes(1);
+    expect(f.adapter.openAudio).toHaveBeenLastCalledWith("b");
+    expect(vi.getTimerCount()).toBe(0);
+    stop();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([false, true])(
+  "retains previous audio during slow navigation and clears feedback on failure=%s",
+  async (fail) => {
+    vi.useFakeTimers();
+    try {
+      const f = await fixture();
+      await f.workspace.openSource(["a", "b"], "first");
+      const before = f.session.getSnapshot();
+      const id = f.workspace.getSnapshot().activeId!;
+      let resolve!: (
+        value: Awaited<ReturnType<DesktopClient["openAudio"]>>,
+      ) => void;
+      let reject!: (error: Error) => void;
+      vi.mocked(f.adapter.openAudio).mockImplementationOnce(
+        () =>
+          new Promise((yes, no) => {
+            resolve = yes;
+            reject = no;
+          }),
+      );
+      const switching = f.workspace.openFile(id, "b");
+      await vi.advanceTimersByTimeAsync(199);
+      expect(f.session.getSnapshot().opening?.slow).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(f.session.getSnapshot()).toMatchObject({
+        phase: "loading",
+        opening: { file: { id: "b" }, slow: true },
+      });
+      expect(f.session.getSnapshot().opened).toBe(before.opened);
+      expect(f.session.getSnapshot().active).toBe(before.active);
+      expect(await f.workspace.openFile(id, "b")).toBe(false);
+      if (fail) reject(new Error("decode failed"));
+      else resolve(await client.openAudio("b"));
+      expect(await switching).toBe(!fail);
+      expect(f.session.getSnapshot().opening).toBeUndefined();
+      expect(f.workspace.getSnapshot()).toMatchObject({
+        busy: false,
+        operation: undefined,
+      });
+      if (fail) {
+        expect(f.session.getSnapshot().opened).toBe(before.opened);
+        expect(f.session.getSnapshot().active).toBe(before.active);
+        expect(f.workspace.getSnapshot().error).toContain("decode failed");
+      } else expect(f.session.getSnapshot().active?.id).toBe("b");
+      await vi.advanceTimersByTimeAsync(500);
+      expect(f.session.getSnapshot().opening).toBeUndefined();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("distinguishes source import/reload from navigation, including background reload", async () => {
+  const f = await fixture();
+  const observed: (string | undefined)[] = [];
+  f.workspace.subscribe(() => {
+    if (f.workspace.getSnapshot().busy)
+      observed.push(f.workspace.getSnapshot().operation);
+  });
+  await f.workspace.openSource(["a", "b"], "first");
+  expect(new Set(observed)).toEqual(new Set(["source"]));
+  const id = f.workspace.getSnapshot().activeId!;
+  observed.length = 0;
+  await f.workspace.reloadTab(id);
+  expect(new Set(observed)).toEqual(new Set(["source"]));
+  observed.length = 0;
+  await f.workspace.openFile(id, "b");
+  await f.workspace.visit(-1);
+  expect(new Set(observed)).toEqual(new Set(["navigation"]));
+  await f.workspace.openSource(["c"], "second");
+  observed.length = 0;
+  await f.workspace.reloadTab(id);
+  expect(observed).toEqual([]);
+  await f.workspace.switchTab(id);
+  expect(new Set(observed)).toEqual(new Set(["navigation"]));
+});
+
+it("switches workspace template bindings and restores the prior template when audio fails", async () => {
+  const f = await fixture();
+  const initial = f.session.getSnapshot().boot!.template;
+  f.adapter.activateTemplate = vi.fn(async (workspace) => ({
+    ...initial,
+    id: workspace,
+    revision: 1,
+  }));
+  await f.workspace.openSource(["a"], "first");
+  const first = f.session.getSnapshot().boot!.template;
+  f.fail("b");
+  expect(await f.workspace.openSource(["b"], "second")).toBe(false);
+  expect(f.session.getSnapshot().boot!.template).toEqual(first);
+  expect(f.session.getSnapshot().active!.id).toBe("a");
+  f.fail("");
+  await f.workspace.openSource(["b"], "second");
+  expect(f.session.getSnapshot().boot!.template.id).toBe('["b"]');
+});
+
+it("tracks the last successfully annotated file separately in each workspace", async () => {
+  const f = await fixture();
+  await f.workspace.openSource(["a"], "first");
+  f.workspace.recordAnnotation("a");
+  await f.workspace.openSource(["b"], "second");
+  f.workspace.recordAnnotation("missing");
+  expect(f.workspace.getSnapshot().tabs.map((t) => t.lastAnnotatedId)).toEqual([
+    "a",
+    undefined,
+  ]);
+  f.workspace.recordAnnotation("b");
+  expect(f.workspace.getSnapshot().tabs.map((t) => t.lastAnnotatedId)).toEqual([
+    "a",
+    "b",
+  ]);
+});
+
+it("removes only the clicked workspace row, retaining shared identities and the current editor", async () => {
+  const f = await fixture();
+  await f.workspace.openSource(["a", "b"], "first");
+  await f.workspace.openSource(["a", "b", "c"], "second");
+  const id = f.workspace.getSnapshot().activeId!;
+  f.session.setSelection([1, 2]);
+  f.workspace.updateView([1, 5]);
+  const opened = f.session.getSnapshot().opened;
+  const opens = vi.mocked(f.adapter.openAudio).mock.calls.length;
+  const stops = vi.mocked(f.adapter.stop).mock.calls.length;
+  expect(await f.workspace.removeFile(id, "b")).toBe(true);
+  expect(f.workspace.getSnapshot().tabs.map(tab => tab.files.map(file => file.id)))
+    .toEqual([["a", "b"], ["a", "c"]]);
+  expect(f.session.getSnapshot().opened).toBe(opened);
+  expect(f.session.getSnapshot().selection).toEqual([1, 2]);
+  expect(f.adapter.openAudio).toHaveBeenCalledTimes(opens);
+  expect(f.adapter.stop).toHaveBeenCalledTimes(stops);
+  expect(f.adapter.retainLocal).toHaveBeenLastCalledWith(["a", "b", "c"], expect.any(Array));
+});
+
+it("removes the active row using its visible neighbor, prunes history and clears the last editor", async () => {
+  const f = await fixture();
+  await f.workspace.openSource(["a", "b", "c"], "first");
+  const id = f.workspace.getSnapshot().activeId!;
+  await f.workspace.openFile(id, "b");
+  f.workspace.recordAnnotation("b");
+  expect(await f.workspace.removeFile(id, "b", "a")).toBe(true);
+  expect(f.session.getSnapshot().active?.id).toBe("a");
+  expect(f.workspace.getSnapshot().tabs[0].visits).not.toContain("b");
+  expect(f.workspace.getSnapshot().tabs[0].lastAnnotatedId).toBeUndefined();
+  await f.workspace.removeFile(id, "a");
+  expect(f.session.getSnapshot().active?.id).toBe("c");
+  await f.workspace.removeFile(id, "c");
+  expect(f.workspace.getSnapshot().tabs).toHaveLength(1);
+  expect(f.workspace.getSnapshot().tabs[0].files).toEqual([]);
+  expect(f.session.getSnapshot().active).toBeUndefined();
+  expect(f.session.getSnapshot().opened).toBeUndefined();
+  expect(f.adapter.retainLocal).toHaveBeenLastCalledWith([], expect.any(Array));
+});
+
+it("preserves the list, active audio and drafts when removal cannot complete", async () => {
+  const f = await fixture();
+  await f.workspace.openSource(["a", "b"], "first");
+  const id = f.workspace.getSnapshot().activeId!;
+  f.session.setSelection([1, 2]);
+  f.session.beginEdit();
+  expect(await f.workspace.removeFile(id, "a")).toBe(false);
+  expect(f.session.getSnapshot().draft).toBeDefined();
+  f.session.cancelDraft();
+  f.fail("b");
+  expect(await f.workspace.removeFile(id, "a")).toBe(false);
+  expect(f.workspace.getSnapshot().tabs[0].files.map(file => file.id)).toEqual(["a", "b"]);
+  expect(f.session.getSnapshot().files.map(file => file.id)).toEqual(["a", "b"]);
+  expect(f.session.getSnapshot().active?.id).toBe("a");
+  expect(f.workspace.getSnapshot().error).toBe("decode failed");
+});
+
+it("uses descending order when no visible neighbor remains and reload restores the source list", async () => {
+  const f = await fixture();
+  await f.workspace.openSource(["a", "b", "c"], "first");
+  const id = f.workspace.getSnapshot().activeId!;
+  f.workspace.updateTab({ ascending: false });
+  await f.workspace.openFile(id, "b");
+  await f.workspace.removeFile(id, "b");
+  expect(f.session.getSnapshot().active?.id).toBe("a");
+  expect(f.workspace.getSnapshot().tabs[0].sourcePaths).toEqual(["a", "b", "c"]);
+  await f.workspace.reloadTab(id);
+  expect(f.workspace.getSnapshot().tabs[0].files.map(file => file.id)).toEqual(["a", "b", "c"]);
 });

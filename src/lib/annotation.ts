@@ -1,9 +1,18 @@
-import type { Row, Template } from "./contracts";
+import { fieldError } from "../features/templates/template-model";
+import type { AppConfig, Row, Template } from "./contracts";
 
 export function defaults(template: Template): Row {
   return Object.fromEntries(
     template.fields.map((field) => [field.key, field.default]),
   );
+}
+export function savedTimePrecision(
+  mode: NonNullable<AppConfig["annotation"]>["timePrecision"],
+  sampleRate: number,
+) {
+  return mode === "samples"
+    ? Math.max(3, Math.ceil(Math.log10(2 * sampleRate)))
+    : 3;
 }
 export function makeRow(
   template: Template,
@@ -12,6 +21,9 @@ export function makeRow(
   end: number,
   duration: number,
   sampleRate: number,
+  precisionMode: NonNullable<
+    AppConfig["annotation"]
+  >["timePrecision"] = "milliseconds",
 ): Row {
   const first = Math.round(start * sampleRate);
   const last = Math.round(end * sampleRate);
@@ -27,31 +39,31 @@ export function makeRow(
     );
   for (const field of template.fields) {
     const value = draft[field.key] ?? "";
-    if (
-      (field.required ||
-        ["wake_word", "speaker_type", "acoustic_environment"].includes(
-          field.key,
-        )) &&
-      !value.trim()
-    )
-      throw new Error(`请填写${field.label}`);
-    if (
-      field.kind === "select" &&
-      !field.options?.some((option) => option.value === value)
-    )
-      throw new Error(`请选择有效的${field.label}`);
-    if (field.kind === "boolean" && !["yes", "no"].includes(value))
-      throw new Error(`请检查${field.label}`);
-    if (field.kind === "tristate" && !["", "yes", "no"].includes(value))
-      throw new Error(`请检查${field.label}`);
+    const error = fieldError(field, value);
+    if (error) throw new Error(error);
   }
   if (Number(draft.start_sec) === start && Number(draft.end_sec) === end)
     return { ...draft };
+  const precision = savedTimePrecision(precisionMode, sampleRate);
+  const units = 10 ** precision;
+  const minimum = Math.ceil((template.minimumDurationMs * units) / 1000 - 1e-9);
+  // Round in integer ticks, keep the end inside the file, and retain the minimum
+  // duration at a fractional last millisecond by moving the start back if needed.
+  const endTick = Math.min(
+    Math.round((last / sampleRate) * units),
+    Math.floor(duration * units + 1e-7),
+  );
+  const startTick = Math.max(
+    0,
+    Math.min(Math.round((first / sampleRate) * units), endTick - minimum),
+  );
+  if (endTick - startTick < minimum)
+    throw new Error("当前保存精度无法保留有效选区，请使用采样点精度");
   return {
     ...draft,
-    start_sec: (first / sampleRate).toFixed(template.timePrecision),
-    end_sec: (last / sampleRate).toFixed(template.timePrecision),
-    duration_sec: ((last - first) / sampleRate).toFixed(template.timePrecision),
+    start_sec: (startTick / units).toFixed(precision),
+    end_sec: (endTick / units).toFixed(precision),
+    duration_sec: ((endTick - startTick) / units).toFixed(precision),
   };
 }
 export function clampSelection(

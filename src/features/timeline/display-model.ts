@@ -1,8 +1,17 @@
+import { axisDivisions, axisTickGap } from "./axis-ticks";
 import { fractionAt, type Range } from "./model";
 export type DisplaySettings = {
+  playheadColor: string | null;
+  selectionBoundaryColor: string | null;
+  referenceLineColor: string | null;
   fftSize: 1024 | 2048 | 4096 | 8192;
   waveColor: "green" | "cyan" | "purple" | "amber";
-  frequencyScale: "linear" | "log";
+  frequencyScale: "linear" | "log" | "mel";
+  minFrequency: number;
+  maxFrequency: number;
+  spectrumGain: number;
+  frequencyGain: number;
+  zeroPadding: 1 | 2;
   palette: "fire" | "violet" | "gray" | "gray-reversed" | "roseus";
   amplitudeScale: "linear" | "db";
   waveBackground: string | null;
@@ -13,18 +22,36 @@ export type DisplaySettings = {
   spectrumGridColor: string | null;
   dynamicRange: 60 | 80 | 100;
 };
+// null keeps the curated default; explicit user colors always take precedence.
+export const canvasColorTokens = {
+  playheadColor: "--playhead",
+  selectionBoundaryColor: "--accent",
+  referenceLineColor: "--reference-line",
+  waveBackground: "--wave-background",
+  waveGridColor: "--wave-grid",
+  spectrumBackground: "--spectrum-background",
+  spectrumGridColor: "--spectrum-grid",
+} as const;
 export const defaultDisplay: DisplaySettings = {
+  playheadColor: null,
+  selectionBoundaryColor: null,
+  referenceLineColor: null,
   amplitudeScale: "linear",
   waveBackground: null,
   spectrumBackground: null,
   waveGrid: true,
-  spectrumGrid: true,
+  spectrumGrid: false,
   waveGridColor: null,
   spectrumGridColor: null,
   fftSize: 4096,
   waveColor: "green",
-  frequencyScale: "linear",
-  palette: "fire",
+  frequencyScale: "mel",
+  minFrequency: 0,
+  maxFrequency: 20000,
+  spectrumGain: 20,
+  frequencyGain: 0,
+  zeroPadding: 2,
+  palette: "roseus",
   dynamicRange: 80,
 };
 export type TimeDisplay = {
@@ -32,7 +59,7 @@ export type TimeDisplay = {
   precision: "auto" | "3" | "6";
 };
 export const defaultTimeDisplay: TimeDisplay = {
-  format: "clock",
+  format: "seconds",
   precision: "3",
 };
 export function formatTime(time: number, settings: TimeDisplay, automatic = 3) {
@@ -52,38 +79,74 @@ export function frequencyAt(
   fraction: number,
   nyquist: number,
   scale: DisplaySettings["frequencyScale"],
+  minimum = 0,
+  maximum = nyquist,
 ) {
-  const low = Math.min(20, nyquist / 100);
-  return scale === "linear"
-    ? (1 - fraction) * nyquist
-    : low * (nyquist / low) ** (1 - fraction);
+  const [low, high] = frequencyBounds(nyquist, scale, minimum, maximum);
+  if (scale === "log") return low * (high / low) ** (1 - fraction);
+  if (scale === "mel")
+    return 700 * Math.expm1(Math.log1p(low / 700) + (1 - fraction) * (Math.log1p(high / 700) - Math.log1p(low / 700)));
+  return low + (1 - fraction) * (high - low);
+}
+export function frequencyBounds(nyquist: number, scale: DisplaySettings["frequencyScale"], minimum = 0, maximum = nyquist): [number, number] {
+  const high = Math.max(Number.EPSILON, Math.min(nyquist, maximum));
+  const low = Math.max(scale === "log" ? Math.min(1, high / 100) : 0, minimum);
+  return [low >= high ? high / 2 : low, high];
+}
+export function frequencyFraction(value: number, nyquist: number, scale: DisplaySettings["frequencyScale"], minimum = 0, maximum = nyquist) {
+  const [low, high] = frequencyBounds(nyquist, scale, minimum, maximum);
+  if (scale === "log") return 1 - Math.log(value / low) / Math.log(high / low);
+  if (scale === "mel") return 1 - (Math.log1p(value / 700) - Math.log1p(low / 700)) / (Math.log1p(high / 700) - Math.log1p(low / 700));
+  return 1 - (value - low) / (high - low);
 }
 export function frequencyTicks(
   nyquist: number,
   scale: DisplaySettings["frequencyScale"],
+  pixels = 192,
+  gap = axisTickGap,
+  minimum = 0,
+  maximum = nyquist,
 ) {
-  const low = Math.min(20, nyquist / 100);
+  const [low, high] = frequencyBounds(nyquist, scale, minimum, maximum);
+  const divisions = axisDivisions(pixels, gap);
   const values =
     scale === "linear"
-      ? [nyquist, nyquist * 0.75, nyquist * 0.5, nyquist * 0.25, 0]
+      ? Array.from(
+          { length: divisions + 1 },
+          (_, i) => high - i / divisions * (high - low),
+        )
       : [
           ...new Set([
-            nyquist,
-            ...[20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 20].filter(
-              (v) => v < nyquist && v >= low,
-            ),
+            high,
+            ...Array.from({ length: 6 }, (_, exponent) =>
+              [1, 2, 3, 5, 7].map((value) => value * 10 ** exponent),
+            )
+              .flat()
+              .filter((value) => value < high && value > low)
+              .sort((a, b) => b - a),
             low,
           ]),
         ];
-  return values.map((value) => ({
+  const ticks = values.map((value) => ({
     value,
-    fraction:
-      scale === "linear"
-        ? 1 - value / nyquist
-        : 1 - Math.log(value / low) / Math.log(nyquist / low),
+    fraction: frequencyFraction(value, nyquist, scale, minimum, maximum),
     label:
-      value >= 1000 ? `${+(value / 1000).toFixed(1)}k` : `${Math.round(value)}`,
+      value >= 1000 ? `${+(value / 1000).toFixed(3)}k` : `${+value.toFixed(2)}`,
   }));
+  // Always reserve space for BOTH endpoints before accepting an intermediate tick.
+  let previous = -Infinity;
+  return ticks.filter((tick, index) => {
+    if (
+      index === 0 ||
+      index === ticks.length - 1 ||
+      ((tick.fraction - previous) * pixels >= gap &&
+        (1 - tick.fraction) * pixels >= gap)
+    ) {
+      previous = tick.fraction;
+      return true;
+    }
+    return false;
+  });
 }
 /** A bitmap pixel represents the interval around its true FFT center. */
 export function spectrumExtent(
@@ -106,11 +169,15 @@ export function spectrumRowBins(
   fftSize: number,
   sampleRate: number,
   scale: DisplaySettings["frequencyScale"],
+  minimum = 0,
+  maximum = sampleRate / 2,
 ): [number, number] {
-  const upper = frequencyAt(row / height, sampleRate / 2, scale);
-  const lower = frequencyAt((row + 1) / height, sampleRate / 2, scale);
+  const upper = frequencyAt(row / height, sampleRate / 2, scale, minimum, maximum);
+  const lower = frequencyAt((row + 1) / height, sampleRate / 2, scale, minimum, maximum);
+  const first = Math.min(fftSize / 2, Math.max(0, Math.round(lower * fftSize / sampleRate)));
+  // Exclusive upper boundary prevents adjacent rows from widening a narrow peak.
   return [
-    Math.max(0, Math.floor((lower * fftSize) / sampleRate)),
-    Math.min(fftSize / 2, Math.ceil((upper * fftSize) / sampleRate)),
+    first,
+    Math.max(first + 1, Math.min(fftSize / 2 + 1, Math.round(upper * fftSize / sampleRate))),
   ];
 }

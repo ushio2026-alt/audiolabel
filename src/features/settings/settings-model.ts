@@ -1,3 +1,4 @@
+import { defaultReferences } from "../timeline/reference-lines";
 import type { AppConfig } from "../../lib/contracts";
 import { defaultDisplay, defaultTimeDisplay } from "../timeline/display-model";
 import { t } from "../../lib/i18n";
@@ -13,43 +14,60 @@ export const settingItems = [
   ["reducedMotion", "appearance", "减少动态效果"],
   ["leftWidth", "appearance", "左侧栏宽度"],
   ["rightWidth", "appearance", "右侧栏宽度"],
-  ["autoAdvance", "general", "保存后自动打开下一个文件"],
-  ["mode", "general", "默认绘制视图"],
-  ["snap", "general", "默认吸附标注边界"],
-  ["markers", "general", "默认显示标注"],
+  ["autoAdvance", "annotation", "保存后自动打开下一个文件"],
+  ["annotationFormat", "annotation", "标注文件格式"],
+  ["annotationDirectory", "annotation", "标注保存位置"],
+  ["saveTimePrecision", "annotation", "标注保存精度"],
+  ["mode", "audio", "默认绘制视图"],
+  ["snap", "annotation", "默认吸附标注边界"],
+  ["markers", "annotation", "默认显示标注"],
+  ["checksMaxIssues", "annotation", "结果保留上限"],
+  ["statisticsMaxFiles", "annotation", "统计文件上限"],
+  ["statisticsMaxGroupFields", "annotation", "分组字段上限"],
   ["budget", "audio", "解码缓存上限 / MiB"],
   ["bins", "audio", "波形概览采样数"],
-  ["amplitudeScale", "drawing", "幅度刻度"],
-  ["waveColor", "drawing", "波形颜色"],
-  ["waveBackground", "drawing", "波形背景颜色"],
-  ["waveGrid", "drawing", "波形网格线"],
-  ["waveGridColor", "drawing", "波形网格颜色"],
-  ["frequencyScale", "drawing", "频率刻度"],
-  ["palette", "drawing", "频谱色图"],
-  ["spectrumBackground", "drawing", "频谱背景颜色"],
-  ["spectrumGrid", "drawing", "频谱网格线"],
-  ["spectrumGridColor", "drawing", "频谱网格颜色"],
-  ["fftSize", "drawing", "FFT 窗口"],
-  ["dynamicRange", "drawing", "动态范围 / dB"],
-  ["format", "drawing", "时间格式"],
-  ["precision", "drawing", "时间小数位"],
+  ["amplitudeScale", "audio", "幅度刻度"],
+  ["waveColor", "audio", "波形颜色"],
+  ["waveBackground", "audio", "波形背景颜色"],
+  ["waveGrid", "audio", "波形网格线"],
+  ["waveGridColor", "audio", "波形网格颜色"],
+  ["frequencyScale", "audio", "频率刻度"],
+  ["palette", "audio", "频谱色图"],
+  ["spectrumGain", "audio", "显示增益 / dB"],
+  ["frequencyGain", "audio", "高频增益 / dB/dec"],
+  ["minFrequency", "audio", "最低频率 / Hz"],
+  ["maxFrequency", "audio", "最高频率 / Hz"],
+  ["spectrumBackground", "audio", "频谱背景颜色"],
+  ["spectrumGrid", "audio", "频谱网格线"],
+  ["spectrumGridColor", "audio", "频谱网格颜色"],
+  ["fftSize", "audio", "FFT 窗口"],
+  ["zeroPadding", "audio", "补零倍数"],
+  ["dynamicRange", "audio", "动态范围 / dB"],
+  ["format", "audio", "时间格式"],
+  ["precision", "audio", "时间小数位"],
+  ["playheadColor", "audio", "播放头颜色"],
+  ["selectionBoundaryColor", "audio", "选区边界颜色"],
+  ["referenceLineColor", "audio", "分隔线颜色"],
+  ["referenceMaxLines", "audio", "分隔线数量上限"],
+  ["referenceUnit", "audio", "分隔线间隔单位"],
   ["bindings", "shortcuts", "键盘快捷方式"],
-  ["level", "logs", "日志等级"],
-  ["retainedFiles", "logs", "保留日志文件数"],
-  ["exportLogs", "logs", "导出运行日志"],
+  ["level", "advanced", "日志等级"],
+  ["retainedFiles", "advanced", "保留日志文件数"],
+  ["exportLogs", "advanced", "导出运行日志"],
   ["paths", "advanced", "配置与标注模板"],
   ["extensions", "advanced", "扩展配置（预留）"],
+  ["appInfo", "about", "版本信息"],
 ] as const;
 export type SettingId = (typeof settingItems)[number][0];
 export type SettingsPage = (typeof settingItems)[number][1];
 export const pageLabels: Record<SettingsPage, string> = {
   general: "常规",
+  annotation: "标注",
   appearance: "外观与布局",
-  audio: "音频",
-  drawing: "绘制与时间",
+  audio: "音频与绘制",
   shortcuts: "键盘快捷方式",
-  logs: "日志",
-  advanced: "配置与模板",
+  advanced: "高级",
+  about: "关于 AudioLabel",
 };
 export function searchSettings(query: string) {
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
@@ -58,7 +76,7 @@ export function searchSettings(query: string) {
     const group = settingGroupStarts[id] ?? groups.get(page) ?? "";
     groups.set(page, group);
     return terms.every((term) =>
-      `${id} ${label} ${t(label)} ${pageLabels[page]} ${t(pageLabels[page])} ${group} ${t(group)}`
+      `${id} ${id === "budget" ? "audio.maxDecodedMiB" : ""} ${label} ${t(label)} ${pageLabels[page]} ${t(pageLabels[page])} ${group} ${t(group)}`
         .toLocaleLowerCase()
         .includes(term),
     );
@@ -70,6 +88,7 @@ export function editorDefaults(config: AppConfig) {
     snap: true,
     markers: true,
     ...config.editor,
+    references: { ...defaultReferences, ...config.editor?.references },
     display: { ...defaultDisplay, ...config.editor?.display },
     time: { ...defaultTimeDisplay, ...config.editor?.time },
   };
@@ -78,7 +97,11 @@ export function editorDefaults(config: AppConfig) {
 /** Group boundaries follow the ordered setting catalog; search still targets individual fields. */
 export const settingGroupStarts: Partial<Record<SettingId, string>> = {
   language: "语言与区域",
-  autoAdvance: "编辑行为",
+  autoAdvance: "标注保存",
+  mode: "绘制行为",
+  snap: "编辑行为",
+  statisticsMaxFiles: "标注统计",
+  checksMaxIssues: "标注检查",
   theme: "主题模式",
   appearanceProfile: "主题配色与字体",
   reducedMotion: "动效",
@@ -89,9 +112,28 @@ export const settingGroupStarts: Partial<Record<SettingId, string>> = {
   frequencyScale: "频谱",
   fftSize: "分析参数",
   format: "时间显示",
+  playheadColor: "播放头与选区",
+  referenceLineColor: "分隔线",
   bindings: "操作绑定",
   level: "日志记录",
   exportLogs: "诊断",
   paths: "配置位置",
   extensions: "扩展",
+  appInfo: "应用信息",
 };
+
+/** Groups own their fields so only adjacent rows inside one group share a divider. */
+export function settingsGroups(page: SettingsPage) {
+  const groups: {
+    id: SettingId;
+    title: string;
+    items: (typeof settingItems)[number][];
+  }[] = [];
+  for (const item of settingItems.filter((item) => item[1] === page)) {
+    const title = settingGroupStarts[item[0]];
+    if (title || !groups.length)
+      groups.push({ id: item[0], title: title ?? pageLabels[page], items: [] });
+    groups[groups.length - 1].items.push(item);
+  }
+  return groups;
+}

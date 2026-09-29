@@ -1,0 +1,206 @@
+.focus-pane {
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+  padding: 16px 12px;
+  color: var(--text);
+}
+.focus-hero {
+  text-align: center;
+}
+.focus-mascot {
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 88px;
+  margin: 0 auto 12px;
+  border-radius: 28px;
+  background: var(--accent-soft);
+}
+.focus-hero h2 {
+  margin: 0 0 6px;
+}
+.focus-status,
+.focus-hint,
+.focus-scope,
+.focus-record time {
+  color: var(--muted);
+}
+.focus-clock {
+  display: block;
+  margin: 20px 0 12px;
+  color: var(--text);
+}
+.focus-scope {
+  overflow-wrap: anywhere;
+  margin: 12px 0;
+}
+.focus-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+}
+.focus-settings {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  margin: 22px 0;
+  padding: 4px;
+}
+.focus-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.focus-setting .input {
+  width: 62px;
+  min-width: 50px;
+  flex-shrink: 0;
+}
+.focus-hint {
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.focus-counts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 12px 0;
+}
+.focus-counts > div {
+  display: grid;
+  gap: 4px;
+  text-align: center;
+  padding: 10px 4px;
+  border-radius: 8px;
+  background: var(--hover);
+}
+.focus-counts span {
+  color: var(--muted);
+}
+.focus-history h3 {
+  margin: 0 0 8px;
+}
+.focus-record {
+  border-top: 1px solid var(--border);
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.focus-record ol {
+  padding-left: 16px;
+  max-height: 180px;
+  overflow: auto;
+}
+.focus-record li {
+  margin-bottom: 8px;
+}
+.focus-empty {
+  color: var(--muted);
+  text-align: center;
+  padding: 16px 0;
+}
+.focus-error {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+[data-sonner-toast].focus-toast {
+  width: min(340px, calc(100vw - 32px));
+  margin-right: 0;
+}
+[data-sonner-toast].focus-toast [data-icon] {
+  width: 52px;
+  height: 52px;
+}
+[data-sonner-toast].focus-toast [data-description] {
+  color: var(--muted);
+  margin-top: 4px;
+}
+
+.focus-workspaces {
+  text-align: left;
+  max-height: 180px;
+  overflow: auto;
+}
+.focus-workspace-row {
+  display: grid;
+  gap: 4px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.focus-workspace-row small {
+  color: var(--muted);
+}
+
+.focus-settings-body {
+  border: 0;
+  min-width: 0;
+  margin: 0;
+  padding: 12px 8px 4px;
+}
+.focus-section-trigger {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 8px;
+  white-space: normal;
+  height: auto;
+  min-height: 30px;
+  text-align: left;
+}
+.focus-section-trigger > span {
+  flex: 1;
+}
+.focus-section-trigger > svg,
+.focus-record-title > svg {
+  flex-shrink: 0;
+}
+.disclosure-chevron {
+  transform: rotate(-90deg);
+}
+[data-state="open"] > .disclosure-chevron,
+[data-state="open"] .focus-record-title > .disclosure-chevron {
+  transform: rotate(0);
+}
+.focus-filter-body {
+  padding: 4px 0 8px;
+}
+.focus-filter-summary {
+  margin: 8px 0;
+  padding: 8px;
+  background: var(--accent-soft);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.focus-filter-summary p {
+  margin: 0 0 4px;
+}
+.focus-record-trigger {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  height: auto;
+  gap: 5px;
+  padding: 6px 8px;
+  text-align: left;
+  white-space: normal;
+}
+.focus-record-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.focus-record-workspace {
+  color: var(--muted);
+}
+.focus-results-heading {
+  margin: 12px 0 0;
+}

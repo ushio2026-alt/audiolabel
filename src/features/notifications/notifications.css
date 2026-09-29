@@ -28,7 +28,6 @@
   right: 0;
   margin-inline: auto;
   border-radius: 6px;
-  font-family: inherit;
   background: var(--raised);
   color: var(--text);
   border: 1px solid var(--border);
@@ -65,9 +64,6 @@
 }
 [data-sonner-toast].app-toast [data-title] {
   overflow-wrap: anywhere;
-  font-weight: 500;
-  font-size: 1.166667rem;
-  line-height: 20px;
 }
 [data-sonner-toast].app-toast [data-close-button] {
   position: static;

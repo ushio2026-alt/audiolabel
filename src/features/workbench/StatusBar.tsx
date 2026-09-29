@@ -3,17 +3,16 @@ import { useViewport } from "../timeline/viewport-state";
 import { t } from "../../lib/i18n";
 import { SelectionPanel } from "../timeline/SelectionPanel";
 import { Spinner } from "../../components/ui/spinner";
+import { Tooltip } from "../../components/ui/controls";
 import { FileAudio2, CircleCheck, Tags, Volume2 } from "lucide-react";
 import { usePlaybackView } from "../timeline/playback-view";
-import { formatTime, type TimeDisplay } from "../timeline/display-model";
+import type { TimeDisplay } from "../timeline/display-model";
 import type { Range } from "../timeline/model";
 import { native } from "../../lib/desktop";
 export function StatusBar({
   onSelection,
   disabled,
   name,
-  status,
-  duration,
   count,
   selection,
   action,
@@ -24,8 +23,6 @@ export function StatusBar({
   onSelection: (v: Range) => void;
   disabled: boolean;
   name?: string;
-  status: string;
-  duration: number;
   count: number;
   selection: Range;
   action: string;
@@ -35,8 +32,12 @@ export function StatusBar({
 }) {
   const preview = useSelectionPreview();
   const view = useViewport();
-  const playback = usePlaybackView(),
-    time = (v: number) => formatTime(v, timeDisplay);
+  const playback = usePlaybackView();
+  const fileName = name ?? t("未打开文件");
+  const extensionAt = fileName.lastIndexOf(".");
+  const suffixAt = extensionAt > 0
+    ? Math.min(extensionAt, Math.max(0, fileName.length - 12))
+    : fileName.length;
   return (
     <footer className="statusbar" aria-label={t("工作台状态")}>
       <span>
@@ -53,10 +54,15 @@ export function StatusBar({
               ? t("未保存")
               : t(action)}
       </span>
-      <span className="status-file">
-        <FileAudio2 size={13} />
-        {name ? `${name} · ${t(status)} · ${time(duration)}` : t("未打开文件")}
-      </span>
+      <Tooltip content={fileName}>
+        <span className="status-file" aria-label={fileName} tabIndex={0}>
+          <FileAudio2 size={13} aria-hidden="true" />
+          <span className="status-file-name" aria-hidden="true">
+            <span className="status-file-prefix">{fileName.slice(0, suffixAt)}</span>
+            <span className="status-file-suffix">{fileName.slice(suffixAt)}</span>
+          </span>
+        </span>
+      </Tooltip>
       <span>
         <Tags size={12} />
         {count} {t("条标注")}

@@ -1,8 +1,9 @@
+import type { QuickAnnotation } from "../../lib/contracts";
 import { t } from "../../lib/i18n";
 import defaults from "@platform-shortcuts";
 import { actions, type ActionId } from "./actions";
 export const nativeShortcuts = defaults.native;
-export type Bindings = Record<ActionId, string>;
+export type Bindings = Record<ActionId, string> & Partial<Record<`quick:${string}`, string>>;
 export const defaultBindings: Bindings = defaults.bindings;
 export function resolveBindings(overrides: Partial<Bindings> = {}): Bindings {
   return { ...defaultBindings, ...overrides };
@@ -51,11 +52,18 @@ export function captureBinding(
       .join("+"),
   );
 }
-export function shortcutError(overrides: Partial<Bindings>): string | null {
+export function shortcutError(overrides: Partial<Bindings>, presets: QuickAnnotation[] = []): string | null {
+  if (new TextEncoder().encode(JSON.stringify(presets)).length > 1024 * 1024) return t("快捷标注配置超过 1 MiB");
+  const ids = new Set<string>();
+  for (const preset of presets) {
+    if (!preset.name.trim() || ids.has(preset.id)) return t("快捷标注 ID 不能重复，名称不能为空");
+    if (Object.keys(preset.values).some((key) => ["start_sec", "end_sec", "duration_sec"].includes(key))) return t("快捷标注不能预设时间列");
+    ids.add(preset.id);
+  }
   const seen = new Map<string, string>();
   const bindings = resolveBindings(overrides);
-  for (const a of actions) {
-    const key = normalizeBinding(bindings[a.id]);
+  for (const a of [...actions.map((a) => ({ label: a.label, binding: bindings[a.id] })), ...presets.map((p) => ({ label: p.name, binding: p.binding }))]) {
+    const key = normalizeBinding(a.binding);
     if (key === null) return t("无效快捷键：{0}", [t(a.label)]);
     if (!key) continue;
     if (

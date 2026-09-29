@@ -1,6 +1,12 @@
+import { displayField as displayTemplateField } from "../templates/template-model";
+import {
+  matchesStatistics,
+  type Condition,
+} from "../statistics/statistics-session";
 import { t, useLocale } from "../../lib/i18n";
-import { memo, useEffect, useState } from "react";
-import { Pencil, Plus, Trash2, Upload, X } from "lucide-react";
+import { memo, useEffect, useMemo, useState } from "react";
+import { Eye, Pencil, Plus, Trash2, X } from "lucide-react";
+import { AnnotationFilePreview } from "./AnnotationFilePreview";
 import { Button } from "../../components/ui/button";
 import {
   IconButton,
@@ -19,7 +25,10 @@ import {
   type TimeDisplay,
 } from "../timeline/display-model";
 export const AnnotationTable = memo(function AnnotationTable({
+  fileId,
+  onPreview,
   rows,
+  statisticsConditions,
   timeDisplay = defaultTimeDisplay,
   template,
   selected,
@@ -29,10 +38,12 @@ export const AnnotationTable = memo(function AnnotationTable({
   onEdit,
   onAdd,
   onDelete,
-  onExport,
   onClose,
 }: {
+  fileId?: string;
+  onPreview?: () => void;
   rows: Row[];
+  statisticsConditions?: Condition[];
   timeDisplay?: TimeDisplay;
   template: Template;
   selected: number | null;
@@ -42,12 +53,32 @@ export const AnnotationTable = memo(function AnnotationTable({
   onEdit: (i: number) => void;
   onAdd: () => void;
   onDelete: () => void;
-  onExport: () => void;
   onClose: () => void;
 }) {
   useLocale();
+  const matchFields = useMemo(
+    () => new Set(statisticsConditions?.map((c) => c.field)),
+    [statisticsConditions],
+  );
+  // A historical grouping column may no longer exist in the current template.
+  const fields = useMemo(
+    () => [
+      ...template.fields,
+      ...[...matchFields]
+        .filter((key) => !template.fields.some((f) => f.key === key))
+        .map((key) => ({
+          key,
+          label: key,
+          kind: "text" as const,
+          required: false,
+          default: "",
+        })),
+    ],
+    [template.fields, matchFields],
+  );
   const clockText = (v: number) => formatTime(v, timeDisplay);
   const [page, setPage] = useState(0);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const pages = Math.max(1, Math.ceil(rows.length / 100));
   useEffect(() => {
     if (selected !== null) setPage(Math.floor(selected / 100));
@@ -56,144 +87,171 @@ export const AnnotationTable = memo(function AnnotationTable({
     setPage((p) => Math.min(p, pages - 1));
   }, [pages]);
   return (
-    <Panel
-      title={t("标注记录 · {0}", [rows.length])}
-      className="annotations-panel"
-      actions={
-        <>
-          <IconButton
-            label={t("编辑选中标注")}
-            disabled={disabled || selected === null}
-            onClick={() => selected !== null && onEdit(selected)}
-          >
-            <Pencil size={15} />
-          </IconButton>
-          <IconButton
-            size="small"
-            label={t("新增标注")}
-            disabled={disabled || !canAdd}
-            onClick={onAdd}
-          >
-            <Plus size={15} />
-            {t("添加")}
-          </IconButton>
-          <IconButton
-            label={t("删除选中标注")}
-            size="small"
-            disabled={disabled || selected === null}
-            onClick={onDelete}
-          >
-            <Trash2 size={15} />
-            {t("删除")}
-          </IconButton>
-          <IconButton
-            shortcutId="export"
-            label={t("导出当前文件标注 JSON")}
-            disabled={disabled}
-            onClick={onExport}
-          >
-            <Upload size={15} />
-          </IconButton>
-          <IconButton
-            shortcutId="bottom"
-            label={t("关闭标注表")}
-            onClick={onClose}
-          >
-            <X size={16} />
-          </IconButton>
-        </>
-      }
-    >
-      <div className="table-scroll">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>{t("# / 编辑")}</TableHead>
-              <TableHead>{t("起点")}</TableHead>
-              <TableHead>{t("终点")}</TableHead>
-              <TableHead>{t("时长")}</TableHead>
-              {template.fields.map((f) => (
-                <TableHead key={f.key}>{t(f.label)}</TableHead>
-              ))}
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.slice(page * 100, page * 100 + 100).map((row, i) => {
-              const index = page * 100 + i;
-              return (
-                <TableRow
-                  key={index}
-                  data-selected={selected === index}
-                  onClick={() => onSelect(index)}
-                  onDoubleClick={() => onEdit(index)}
-                >
-                  <TableCell>
-                    <Button
-                      variant="ghost"
-                      size="small"
-                      aria-label={t("定位标注 {0}", [index + 1])}
-                      aria-pressed={selected === index}
-                      disabled={disabled}
-                      onClick={() => onSelect(index)}
-                    >
-                      {index + 1}
-                    </Button>
-                    <IconButton
-                      label={t("编辑标注 {0}", [index + 1])}
-                      disabled={disabled}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onEdit(index);
-                      }}
-                    >
-                      <Pencil size={14} />
-                    </IconButton>
-                  </TableCell>
-                  <TableCell>{clockText(Number(row.start_sec))}</TableCell>
-                  <TableCell>{clockText(Number(row.end_sec))}</TableCell>
-                  <TableCell>{clockText(Number(row.duration_sec))}</TableCell>
-                  {template.fields.map((field) => (
-                    <TableCell key={field.key}>
-                      <span className="cell-value">
-                        {displayField(field, row[field.key])}
-                      </span>
+    <>
+      <Panel
+        title={t("标注记录 · {0}", [rows.length])}
+        className="annotations-panel"
+        actions={
+          <>
+            <IconButton
+              label={t("编辑选中标注")}
+              disabled={disabled || selected === null}
+              onClick={() => selected !== null && onEdit(selected)}
+            >
+              <Pencil size={15} />
+            </IconButton>
+            <IconButton
+              size="small"
+              label={t("新增标注")}
+              disabled={disabled || !canAdd}
+              onClick={onAdd}
+            >
+              <Plus size={15} />
+              {t("添加")}
+            </IconButton>
+            <IconButton
+              label={t("删除选中标注")}
+              size="small"
+              disabled={disabled || selected === null}
+              onClick={onDelete}
+            >
+              <Trash2 size={15} />
+              {t("删除")}
+            </IconButton>
+            <IconButton
+              label={t("预览标注文件")}
+              shortcutId="previewLabels"
+              size="small"
+              disabled={!fileId}
+              onClick={onPreview ?? (() => setPreviewOpen(true))}
+            >
+              <Eye size={15} />
+              {t("预览")}
+            </IconButton>
+            <IconButton
+              shortcutId="bottom"
+              label={t("关闭标注表")}
+              onClick={onClose}
+            >
+              <X size={16} />
+            </IconButton>
+          </>
+        }
+      >
+        <div className="table-scroll">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("# / 编辑")}</TableHead>
+                <TableHead>{t("起点")}</TableHead>
+                <TableHead>{t("终点")}</TableHead>
+                <TableHead>{t("时长")}</TableHead>
+                {fields.map((f) => (
+                  <TableHead
+                    key={f.key}
+                    data-statistics-field={matchFields.has(f.key) || undefined}
+                    aria-description={
+                      matchFields.has(f.key) ? t("统计匹配字段") : undefined
+                    }
+                  >
+                    {t(f.label)}
+                  </TableHead>
+                ))}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.slice(page * 100, page * 100 + 100).map((row, i) => {
+                const index = page * 100 + i;
+                const matches =
+                  !!statisticsConditions?.length &&
+                  matchesStatistics(row, statisticsConditions);
+                return (
+                  <TableRow
+                    key={index}
+                    data-selected={selected === index}
+                    onClick={() => onSelect(index)}
+                    onDoubleClick={() => onEdit(index)}
+                  >
+                    <TableCell>
+                      <Button
+                        variant="ghost"
+                        size="small"
+                        aria-label={t("定位标注 {0}", [index + 1])}
+                        aria-pressed={selected === index}
+                        disabled={disabled}
+                        onClick={() => onSelect(index)}
+                      >
+                        {index + 1}
+                      </Button>
+                      <IconButton
+                        label={t("编辑标注 {0}", [index + 1])}
+                        disabled={disabled}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onEdit(index);
+                        }}
+                      >
+                        <Pencil size={14} />
+                      </IconButton>
                     </TableCell>
-                  ))}
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-        {!rows.length && (
-          <div className="empty-state compact">
-            {t("框选声音片段后，点击“新增标注”。")}
+                    <TableCell>{clockText(Number(row.start_sec))}</TableCell>
+                    <TableCell>{clockText(Number(row.end_sec))}</TableCell>
+                    <TableCell>{clockText(Number(row.duration_sec))}</TableCell>
+                    {fields.map((field) => (
+                      <TableCell
+                        key={field.key}
+                        data-statistics-match={
+                          (matches && matchFields.has(field.key)) || undefined
+                        }
+                      >
+                        <span className="cell-value">
+                          {displayField(field, row[field.key])}
+                        </span>
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+          {!rows.length && (
+            <div className="empty-state compact">
+              {t("框选声音片段后，点击“新增标注”。")}
+            </div>
+          )}
+        </div>
+        {pages > 1 && (
+          <div className="pagination">
+            <Button
+              variant="ghost"
+              size="small"
+              disabled={!page}
+              onClick={() => setPage((p) => p - 1)}
+            >
+              {t("上一页")}
+            </Button>
+            <span>
+              {page + 1} / {pages}
+            </span>
+            <Button
+              variant="ghost"
+              size="small"
+              disabled={page >= pages - 1}
+              onClick={() => setPage((p) => p + 1)}
+            >
+              {t("下一页")}
+            </Button>
           </div>
         )}
-      </div>
-      {pages > 1 && (
-        <div className="pagination">
-          <Button
-            variant="ghost"
-            size="small"
-            disabled={!page}
-            onClick={() => setPage((p) => p - 1)}
-          >
-            {t("上一页")}
-          </Button>
-          <span>
-            {page + 1} / {pages}
-          </span>
-          <Button
-            variant="ghost"
-            size="small"
-            disabled={page >= pages - 1}
-            onClick={() => setPage((p) => p + 1)}
-          >
-            {t("下一页")}
-          </Button>
-        </div>
+      </Panel>
+      {previewOpen && fileId && (
+        <AnnotationFilePreview
+          key={fileId}
+          fileId={fileId}
+          onClose={() => setPreviewOpen(false)}
+        />
       )}
-    </Panel>
+    </>
   );
 });
 
@@ -202,5 +260,5 @@ function displayField(field: Template["fields"][number], value: string) {
   if (option) return t(option.label);
   if (["boolean", "tristate"].includes(field.kind))
     return value === "yes" ? t("是") : value === "no" ? t("否") : t("未标注");
-  return value || "—";
+  return displayTemplateField(field, value) || "—";
 }

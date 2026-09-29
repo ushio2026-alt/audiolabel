@@ -40,6 +40,15 @@ impl AudioCache {
         max_mib: u64,
         bins: usize,
     ) -> Result<(AudioData, AudioSnapshot)> {
+        self.open_with_check(path, max_mib, bins, &|| Ok(()))
+    }
+    pub fn open_with_check(
+        &mut self,
+        path: &Path,
+        max_mib: u64,
+        bins: usize,
+        check: &dyn Fn() -> Result<()>,
+    ) -> Result<(AudioData, AudioSnapshot)> {
         let bins = bins.clamp(1, 8192);
         let current = stamp(path)?;
         let budget = max_mib.saturating_mul(1024 * 1024);
@@ -51,21 +60,29 @@ impl AudioCache {
         {
             let mut entry = self.entries.remove(index).unwrap();
             if entry.bins != bins {
-                entry.snapshot = entry.audio.snapshot(bins);
-                entry.bins = bins;
+                match entry.audio.snapshot_with_check(bins, check) {
+                    Ok(snapshot) => {
+                        entry.snapshot = snapshot;
+                        entry.bins = bins;
+                    }
+                    Err(error) => {
+                        self.entries.push_back(entry);
+                        return Err(error);
+                    }
+                }
             }
             let result = (entry.audio.clone(), entry.snapshot.clone());
             self.entries.push_back(entry);
             return Ok(result);
         }
-        let audio = audio::load(path, max_mib)?;
+        let audio = audio::load_with_check(path, max_mib, check)?;
+        let snapshot = audio.snapshot_with_check(bins, check)?;
         if stamp(path)? != current {
             return Err(AppError::new(
                 "AudioChanged",
                 "音频在读取期间发生变化，请重新打开",
             ));
         }
-        let snapshot = audio.snapshot(bins);
         self.entries.retain(|e| e.path != path);
         self.entries.push_back(Entry {
             path: path.to_owned(),
