@@ -72,7 +72,7 @@ Changes enter `main` through rebase/cherry-pick from feature branches. A version
 
 - [Workspace](docs/product/workspace.md) · [Implementation](docs/design/implementation.md) · [Capabilities](docs/design/feature-parity.md)
 - [Templates](docs/design/configurable-annotation-templates.md) · [Statistics](docs/design/annotation-statistics.md) · [Background tasks](docs/design/background-tasks.md)
-- [Visual guidelines](STYLE.md) · [Contributing](CONTRIBUTING.md) · [v0.0.1 release notes](docs/releases/v0.0.1.md)
+- [Visual guidelines](STYLE.md) · [Contributing](CONTRIBUTING.md) · [v0.0.2 release notes](docs/releases/v0.0.2.md)
 
 ## Star History
 

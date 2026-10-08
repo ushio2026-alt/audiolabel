@@ -72,7 +72,7 @@ npm run build          # TypeScript 与前端生产构建
 
 - [产品结构](docs/product/workspace.md) · [实现说明](docs/design/implementation.md) · [功能范围](docs/design/feature-parity.md)
 - [模板契约](docs/design/configurable-annotation-templates.md) · [统计](docs/design/annotation-statistics.md) · [后台任务](docs/design/background-tasks.md)
-- [视觉规范](STYLE.md) · [贡献与 Git 约定](CONTRIBUTING.md) · [v0.0.1 发布说明](docs/releases/v0.0.1.md)
+- [视觉规范](STYLE.md) · [贡献与 Git 约定](CONTRIBUTING.md) · [v0.0.2 发布说明](docs/releases/v0.0.2.md)
 
 ## Star History
 
