@@ -92,11 +92,14 @@ pub fn preview_at(path: &Path) -> Result<FilePreview> {
     Ok(result)
 }
 pub fn headers(template: &Template) -> Vec<String> {
-    ["start_sec", "end_sec", "duration_sec"]
-        .into_iter()
-        .map(str::to_owned)
-        .chain(template.fields.iter().map(|f| f.key.clone()))
-        .collect()
+    let mut fields: Vec<String> = ["start_sec", "end_sec", "duration_sec"].into_iter().map(str::to_owned).collect();
+    if let Some(ui) = &template.ui {
+        for item in ui.groups.iter().flat_map(|g| &g.items) {
+            if template.fields.iter().any(|f| f.key == item.field) && !fields.contains(&item.field) { fields.push(item.field.clone()); }
+        }
+    }
+    for field in &template.fields { if !fields.contains(&field.key) { fields.push(field.key.clone()); } }
+    fields
 }
 fn range(row: &Row) -> Result<(f64, f64)> {
     let get = |key: &str| {
@@ -314,8 +317,8 @@ pub fn save_at(
             "标注已被外部修改，请重新加载；当前草稿仍保留",
         ));
     }
-    let mut fields = headers(template);
-    for field in &current.fields {
+    let mut fields = current.fields.clone();
+    for field in &headers(template) {
         if !fields.contains(field) {
             fields.push(field.clone());
         }
@@ -395,40 +398,7 @@ pub fn save_at(
         bytes: 0,
         overflow: false,
     };
-    let serialized = (|| -> Result<()> {
-        if format == Format::Json {
-            #[derive(Serialize)]
-            #[serde(rename_all = "camelCase")]
-            struct JsonDocument<'a> {
-                schema_version: u8,
-                fields: &'a [String],
-                rows: &'a [Row],
-            }
-            serde_json::to_writer_pretty(
-                &mut writer,
-                &JsonDocument {
-                    schema_version: 1,
-                    fields: &fields,
-                    rows: &committed,
-                },
-            )?;
-            writer.write_all(b"\n")?;
-        } else {
-            let mut csv = csv::WriterBuilder::new()
-                .delimiter(if format == Format::Csv { b',' } else { b'\t' })
-                .from_writer(&mut writer);
-            csv.write_record(&fields)?;
-            for row in &committed {
-                csv.write_record(
-                    fields
-                        .iter()
-                        .map(|f| row.get(f).map(String::as_str).unwrap_or("")),
-                )?;
-            }
-            csv.flush()?;
-        }
-        Ok(())
-    })();
+    let serialized = write_document(&mut writer, &format, &fields, &committed);
     if writer.overflow {
         return Err(capacity_error());
     }
@@ -464,6 +434,87 @@ pub fn save_at(
     })
 }
 
+pub fn write_document(writer: &mut impl Write, format: &Format, fields: &[String], rows: &[Row]) -> Result<()> {
+    if *format == Format::Json {
+        // serde_json emits many tiny writes; buffer them before the bounded disk writer.
+        let mut writer = std::io::BufWriter::new(writer);
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct JsonDocument<'a> { schema_version: u8, fields: &'a [String], rows: &'a [Row] }
+        serde_json::to_writer_pretty(&mut writer, &JsonDocument { schema_version: 1, fields, rows })?;
+        writer.write_all(b"\n")?;
+        writer.flush()?;
+    } else {
+        let mut csv = csv::WriterBuilder::new().delimiter(if *format == Format::Csv { b',' } else { b'\t' }).from_writer(writer);
+        csv.write_record(fields)?;
+        for row in rows { csv.write_record(fields.iter().map(|f| row.get(f).map(String::as_str).unwrap_or("")))?; }
+        csv.flush()?;
+    }
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RepairPlan {
+    pub path: String,
+    pub format: Format,
+    pub revision: String,
+    pub rows: usize,
+    pub current_fields: Vec<String>,
+    pub target_fields: Vec<String>,
+    pub removed_fields: Vec<String>,
+    pub added_fields: Vec<String>,
+}
+pub fn plan_repair(path: &Path, template: &Template) -> Result<RepairPlan> {
+    if !path.is_file() { return Err(AppError::new("MissingDocument", "标注文件不存在，无需转换")); }
+    let doc = read_for_check(path, template)?;
+    let target = headers(template);
+    Ok(RepairPlan {
+        path: path.display().to_string(), format: Format::from_path(path)?, revision: doc.revision,
+        rows: doc.rows.len(), removed_fields: doc.fields.iter().filter(|f| !target.contains(f)).cloned().collect(),
+        added_fields: target.iter().filter(|f| !doc.fields.contains(f)).cloned().collect(),
+        current_fields: doc.fields, target_fields: target,
+    })
+}
+#[derive(Debug, Serialize)]
+pub struct Repaired { pub document: Document, pub backup: String }
+/// Explicit schema-only conversion: preserve every retained string, including invalid ranges/legacy blanks.
+/// Lock, revision checks and a durable unique backup precede an atomic replacement.
+pub fn repair_at(path: &Path, template: &Template, expected: &str) -> Result<Repaired> {
+    if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Err(AppError::new("UnsafePath", "不写入符号链接标注文件"));
+    }
+    let format = Format::from_path(path)?;
+    let lock = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true)
+        .open(path.with_extension(format!("{}.audiolabel.lock", format.extension())))?;
+    lock.try_lock_exclusive().map_err(|_| AppError::new("FileLocked", "其他 AudioLabel 进程正在保存"))?;
+    let original = bytes(path)?;
+    if revision(path, &original) != expected { return Err(AppError::new("RevisionConflict", "标注已被外部修改，请重新检查后转换")); }
+    let current = parse_payload_with_ranges(&original, template, path, false)?;
+    let fields = headers(template);
+    if fields.len().saturating_mul(current.rows.len()) > MAX_CELLS { return Err(capacity_error()); }
+    let rows: Vec<Row> = current.rows.iter().map(|row| fields.iter().map(|f| (f.clone(), row.get(f).cloned().unwrap_or_default())).collect()).collect();
+    validate_document(&fields, &rows, false)?;
+    let mut temp = tempfile::NamedTempFile::new_in(path.parent().ok_or_else(|| AppError::new("UnsafePath", "无标注保存目录"))?)?;
+    temp.as_file().set_permissions(std::fs::metadata(path)?.permissions())?;
+    let mut writer = BoundedWriter { target: &mut temp, bytes: 0, overflow: false };
+    let result = write_document(&mut writer, &format, &fields, &rows);
+    if writer.overflow { return Err(capacity_error()); }
+    result?;
+    temp.as_file().sync_all()?;
+    let backup = path.with_extension(format!("{}.backup-{}", format.extension(), uuid::Uuid::new_v4()));
+    let mut backup_file = std::fs::OpenOptions::new().write(true).create_new(true).open(&backup)?;
+    backup_file.set_permissions(std::fs::metadata(path)?.permissions())?;
+    backup_file.write_all(&original)?;
+    backup_file.sync_all()?;
+    if revision(path, &bytes(path)?) != expected { return Err(AppError::new("RevisionConflict", "转换期间文件发生变化，未覆盖原文件")); }
+    let next_revision = revision(path, &std::fs::read(temp.path())?);
+    temp.persist(path).map_err(|e| AppError::from(e.error))?;
+    #[cfg(unix)]
+    if let Ok(directory) = std::fs::File::open(path.parent().unwrap()) { let _ = directory.sync_all(); }
+    Ok(Repaired { document: Document { fields, rows, revision: next_revision }, backup: backup.display().to_string() })
+}
+
 /// Bound serialized bytes as they are written; JSON repeats field names for every row.
 struct BoundedWriter<'a> {
     target: &'a mut tempfile::NamedTempFile,
@@ -488,6 +539,75 @@ impl Write for BoundedWriter<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn json_serialization_batches_small_writes_and_propagates_flush_failure() {
+        #[derive(Default)] struct Sink { bytes: Vec<u8>, writes: usize }
+        impl std::io::Write for Sink {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> { self.writes += 1; self.bytes.extend_from_slice(bytes); Ok(bytes.len()) }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        let fields = vec!["start_sec".into(), "end_sec".into(), "duration_sec".into(), "note".into()];
+        let row: Row = [("start_sec", "0"), ("end_sec", "1"), ("duration_sec", "1"), ("note", "fixture")].into_iter().map(|(k,v)| (k.into(),v.into())).collect();
+        let mut sink = Sink::default();
+        write_document(&mut sink, &Format::Json, &fields, &vec![row;1000]).unwrap();
+        assert!(sink.writes < 100, "JSON should not issue tiny writes for every token");
+        let value: serde_json::Value = serde_json::from_slice(&sink.bytes).unwrap();
+        assert_eq!(value["rows"].as_array().unwrap().len(), 1000);
+        struct Failed;
+        impl std::io::Write for Failed {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> { Err(std::io::Error::other("disk full")) }
+            fn flush(&mut self) -> std::io::Result<()> { Ok(()) }
+        }
+        assert!(write_document(&mut Failed, &Format::Json, &fields, &[]).is_err());
+    }
+    #[test]
+    fn template_order_only_changes_new_files_until_explicit_repair() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut t = crate::config::parse_template(&serde_json::from_str(crate::config::DEFAULT_TEMPLATE).unwrap()).unwrap();
+        let old_fields = headers(&t);
+        t.ui.as_mut().unwrap().groups.reverse();
+        for g in &mut t.ui.as_mut().unwrap().groups { g.items.reverse(); }
+        let desired = headers(&t);
+        assert_ne!(old_fields, desired);
+        let new_path = dir.path().join("new.txt");
+        assert_eq!(read_at(&new_path, &t).unwrap().fields, desired);
+        let path = dir.path().join("old.txt");
+        let mut row: Row = old_fields.iter().map(|f| (f.clone(), String::new())).collect();
+        row.insert("start_sec".into(), "0.000000".into()); row.insert("end_sec".into(), "1.000000".into()); row.insert("duration_sec".into(), "1.000000".into());
+        let mut payload = Vec::new(); write_document(&mut payload, &Format::Txt, &old_fields, &[row]).unwrap();
+        std::fs::write(&path, &payload).unwrap();
+        let before = read_at(&path, &t).unwrap();
+        let saved = save_at(&path, &t, &before.revision, before.rows.clone(), 2.0).unwrap();
+        assert_eq!(saved.fields, old_fields);
+        let repaired = repair_at(&path, &t, &saved.revision).unwrap();
+        assert_eq!(repaired.document.fields, desired);
+        assert_eq!(repaired.document.rows, before.rows);
+    }
+    #[test]
+    fn strict_repair_preserves_retained_strings_and_backup_in_every_format() {
+        let dir = tempfile::tempdir().unwrap();
+        let t = crate::config::parse_template(&serde_json::from_str(crate::config::DEFAULT_TEMPLATE).unwrap()).unwrap();
+        for format in [Format::Txt, Format::Tsv, Format::Csv, Format::Json] {
+            let path = dir.path().join(format!("old.{}", format.extension()));
+            let fields: Vec<String> = ["end_sec", "start_sec", "duration_sec", "note", "obsolete"].into_iter().map(str::to_owned).collect();
+            let row: Row = [("start_sec", "bad historical range"), ("end_sec", "1.000000"), ("duration_sec", ""), ("note", "中文,\t\"quoted\"\nline"), ("obsolete", "remove me")].into_iter().map(|(k,v)| (k.into(),v.into())).collect();
+            let mut original = Vec::new(); write_document(&mut original, &format, &fields, std::slice::from_ref(&row)).unwrap();
+            std::fs::write(&path, &original).unwrap();
+            let plan = plan_repair(&path, &t).unwrap();
+            assert_eq!(plan.removed_fields, ["obsolete"]);
+            assert_eq!(std::fs::read(&path).unwrap(), original);
+            assert!(repair_at(&path, &t, "stale").is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), original);
+            let result = repair_at(&path, &t, &plan.revision).unwrap();
+            assert_eq!(std::fs::read(result.backup).unwrap(), original);
+            let actual = read_for_check(&path, &t).unwrap();
+            assert_eq!(actual.fields, headers(&t)); assert_eq!(actual.rows.len(), 1);
+            assert!(!actual.rows[0].contains_key("obsolete"));
+            for (key, value) in &row { if key != "obsolete" { assert_eq!(&actual.rows[0][key], value); } }
+            for key in plan.added_fields { assert_eq!(actual.rows[0][&key], ""); }
+            assert!(repair_at(&path, &t, &plan.revision).is_err());
+        }
+    }
     #[test]
     fn preview_reads_saved_bytes_without_parsing_or_rewriting() {
         let dir = tempfile::tempdir().unwrap();

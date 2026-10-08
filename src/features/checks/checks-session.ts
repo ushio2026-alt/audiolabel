@@ -1,10 +1,10 @@
 import type { FileItem, TemplateRef } from "../../lib/contracts";
 import defaults from "../../../config/defaults.json";
 
-export type CheckOptions = { overlaps: boolean; singleRecord: boolean; minDuration: number; maxDuration: number; maxIssues: number };
+export type CheckOptions = { templateFormat?: boolean; overlaps: boolean; singleRecord: boolean; minDuration: number; maxDuration: number; maxIssues: number };
 export const maxCheckIssues = 50000;
 export const defaultCheckOptions: CheckOptions = { overlaps: true, singleRecord: true, minDuration: 0.1, maxDuration: 10, maxIssues: defaults.annotationChecks.maxIssues };
-export type CheckIssue = { row: number | null; severity: "error" | "warning"; message: string };
+export type CheckIssue = { kind?: string | null; row: number | null; severity: "error" | "warning"; message: string };
 export type CheckReport = { revision: string; rows: number; issues: CheckIssue[]; issueCount: number; errors: number; warnings: number };
 export type CheckResult = CheckIssue & { fileId: string; fileName: string; revision: string };
 export type CheckFile = (fileId: string, template: TemplateRef, options: CheckOptions) => Promise<CheckReport>;

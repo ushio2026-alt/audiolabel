@@ -11,6 +11,7 @@ import {
   Download,
   ArrowRight,
   Info,
+  RotateCcw,
 } from "lucide-react";
 import { t, getLocale, setLocale, type Locale } from "../lib/i18n";
 import { SearchInput } from "./ui/search-input";
@@ -23,13 +24,15 @@ import {
 } from "../features/settings/appearance";
 import { LivePreferences } from "../features/settings/live-preferences";
 import { useTheme } from "../features/settings/use-theme";
+import { StatusIconEditor } from "../features/settings/StatusIconEditor";
+import { statusIconSize, statusIconSizes } from "../features/workbench/file-status";
 import { ThemeChoices } from "../features/settings/ThemeChoices";
 import { AboutAudioLabel } from "../features/settings/AboutAudioLabel";
 import { DrawingViewSelect } from "../features/timeline/DrawingViewSelect";
 import { defaultCheckOptions, maxCheckIssues } from "../features/checks/checks-session";
 import { Spinner } from "./ui/spinner";
 import { Button } from "./ui/button";
-import { Dialog, Input, Select, Checkbox, Textarea } from "./ui/controls";
+import { Dialog, Input, Select, Checkbox, Textarea, Slider, IconButton } from "./ui/controls";
 import { ShortcutEditor } from "../features/settings/ShortcutEditor";
 import {
   editorDefaults,
@@ -135,10 +138,18 @@ export function Settings({
     const target = pageRef.current?.querySelector<HTMLElement>(
       `[data-setting="${focusedSetting}"]`,
     );
-    target?.scrollIntoView({ block: "center" });
-    target?.focus({ preventScroll: true });
-    const timer = setTimeout(() => setFocusedSetting(null), 1200);
-    return () => clearTimeout(timer);
+    const viewport = pageRef.current;
+    const frame = requestAnimationFrame(() => {
+      if (target?.isConnected && viewport) {
+        // Wait for mounted controls and the dialog focus scope after results disappear.
+        // Scroll only this pane; tall settings should reveal their heading.
+        viewport.scrollTo({ top: viewport.scrollTop + target.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 8, behavior: "instant" });
+        const control = target.querySelector<HTMLElement>('input:not([hidden]):not([type="hidden"]):not(:disabled),textarea:not(:disabled),button:not(:disabled),[tabindex="0"]:not([aria-disabled="true"])');
+        (control ?? target).focus({ preventScroll: true });
+      }
+    });
+    const timer = setTimeout(() => setFocusedSetting(null), 1600);
+    return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
   }, [focusedSetting, open]);
   const navigate = (id: SettingId, targetPage: SettingsPage) => {
     setQuery("");
@@ -339,6 +350,20 @@ export function Settings({
         onChange={(v) => changeAppearance({ reducedMotion: v })}
       />
     ),
+    fileStatusIcons: <StatusIconEditor value={draft.fileStatusIcons} size={statusIconSize(draft.fileStatusIconSize)} onChange={fileStatusIcons => {
+      setDraft(d => ({ ...d, fileStatusIcons }));
+      live.change({ fileStatusIcons });
+    }} />,
+    fileStatusIconSize: <div className="status-icon-size-control">
+      <Slider label={t("文件状态图标大小")} min={statusIconSizes.min} max={statusIconSizes.max} step={1} value={[statusIconSize(draft.fileStatusIconSize)]} onChange={([value]) => {
+        const fileStatusIconSize = statusIconSize(value);
+        setDraft(d => ({ ...d, fileStatusIconSize })); live.change({ fileStatusIconSize });
+      }} />
+      <span>{statusIconSize(draft.fileStatusIconSize)}px</span>
+      <IconButton label={t("恢复默认图标大小")} disabled={statusIconSize(draft.fileStatusIconSize) === statusIconSizes.default} onClick={() => {
+        setDraft(d => ({ ...d, fileStatusIconSize: statusIconSizes.default })); live.change({ fileStatusIconSize: statusIconSizes.default });
+      }}><RotateCcw size={15} /></IconButton>
+    </div>,
     appearancePreview: (
       <div
         className="appearance-preview"
@@ -701,7 +726,7 @@ export function Settings({
             aria-label={t("搜索设置")}
             placeholder={t("搜索设置")}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => { setQuery(e.target.value); setFocusedSetting(null); }}
           />
           <nav aria-label={t("设置分类")}>
             {pages.map((p) => (
@@ -772,12 +797,13 @@ export function Settings({
                         data-setting={id}
                         data-search-focus={focusedSetting === id || undefined}
                         tabIndex={-1}
-                        className={`settings-field ${["bindings", "paths", "extensions", "appearancePreview", "theme", "appInfo"].includes(id) ? "settings-field-wide" : ""}`}
+                        className={`settings-field ${["bindings", "paths", "extensions", "appearancePreview", "fileStatusIcons", "theme", "appInfo"].includes(id) ? "settings-field-wide" : ""}`}
                         aria-label={t(label)}
                       >
                         {id !== "bindings" && id !== "theme" && id !== "appInfo" && (
                           <div className="settings-field-label">
                             {t(label)}
+                            {id === "fileStatusIconSize" && <p className="setting-hint">{t("默认 16px，可设置 12–24px；上限保留文件行内留白。")}</p>}
                             {id === "pauseOnSelectionChange" && <p className="setting-hint">{t("关闭时，当前播放继续；新选区或位置将在暂停、停止或播放结束后用于下次播放。")}</p>}
                             {id === "pauseOnAnnotationDialog" && <p className="setting-hint">{t("关闭时，新增标注窗口保留当前播放；编辑已有标注仍暂停。")}</p>}
                             {id === "checksMaxIssues" && <p className="setting-hint">{t("默认 1000，最多 50000 项；保存后重新检查生效。数量越大，内存占用越高。")}</p>}

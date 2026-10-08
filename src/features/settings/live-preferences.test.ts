@@ -107,3 +107,48 @@ it("merges queued time fields after a slow save without reverting other preferen
   expect(save).toHaveBeenCalledTimes(2);
   writer.dispose();
 });
+it("saves status icon replacements and resets without changing unrelated preferences", async () => {
+  vi.useFakeTimers();
+  let stored: AppConfig = { ...structuredClone(config as AppConfig), fileStatusIcons: { pending: "old", invalid: "retained" } };
+  const writer = new LivePreferences(() => stored, async next => { stored = next; return { ok: true }; }, vi.fn());
+  writer.change({ fileStatusIcons: { pending: "new", invalid: "retained" } });
+  writer.change({ theme: "light" });
+  await vi.runAllTimersAsync();
+  expect(stored.fileStatusIcons).toEqual({ pending: "new", invalid: "retained" });
+  expect(stored.workspace.theme).toBe("light");
+  writer.change({ fileStatusIcons: {} }); await vi.runAllTimersAsync();
+  expect(stored.fileStatusIcons).toEqual({});
+  expect(stored.audio).toEqual(config.audio);
+  writer.dispose();
+});
+it("keeps the previous status icon after a failed save and permits retry", async () => {
+  vi.useFakeTimers();
+  let stored = { ...structuredClone(config as AppConfig), fileStatusIcons: { pending: "old" } };
+  const status = vi.fn(); let fail = true;
+  const writer = new LivePreferences(() => stored, async next => {
+    if (fail) throw new Error("disk full");
+    stored = next as typeof stored; return { ok: true };
+  }, status);
+  writer.change({ fileStatusIcons: { pending: "new" } }); await vi.runAllTimersAsync();
+  expect(stored.fileStatusIcons.pending).toBe("old"); expect(status).toHaveBeenLastCalledWith(false, "disk full");
+  fail = false; writer.change({ fileStatusIcons: { pending: "new" } }); await vi.runAllTimersAsync();
+  expect(stored.fileStatusIcons.pending).toBe("new"); writer.dispose();
+});
+
+it("coalesces icon size with icon replacements and retains the saved size after failure", async () => {
+  vi.useFakeTimers();
+  let stored: AppConfig = { ...structuredClone(config as AppConfig), fileStatusIconSize: 16 };
+  let fail = false;
+  const writer = new LivePreferences(() => stored, async next => {
+    if (fail) throw new Error("disk full");
+    stored = next; return { ok: true };
+  }, vi.fn());
+  writer.change({ fileStatusIconSize: 24 }); writer.change({ fileStatusIcons: { pending: "new" } });
+  await vi.runAllTimersAsync();
+  expect(stored.fileStatusIconSize).toBe(24); expect(stored.fileStatusIcons?.pending).toBe("new");
+  expect(stored.audio).toEqual(config.audio);
+  fail = true; writer.change({ fileStatusIconSize: 12 }); await vi.runAllTimersAsync();
+  expect(stored.fileStatusIconSize).toBe(24);
+  fail = false; writer.change({ fileStatusIconSize: 16 }); await vi.runAllTimersAsync();
+  expect(stored.fileStatusIconSize).toBe(16); writer.dispose();
+});

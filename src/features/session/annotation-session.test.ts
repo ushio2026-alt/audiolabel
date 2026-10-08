@@ -306,7 +306,7 @@ it("template apply protects drafts, reports failures and uses the saved revision
   expect(f.session.getSnapshot().boot!.template).toEqual(original);
   expect((await f.session.useTemplate("work",["a"],{id:changed.id,revision:2})).ok).toBe(true);
   f.session.beginEdit();await f.session.submit();
-  expect(f.adapter.saveLabels).toHaveBeenLastCalledWith("a","0",expect.any(Array),{id:"different",revision:2});
+  expect(f.adapter.saveLabels).toHaveBeenLastCalledWith("a","0",expect.any(Array),{id:"different",revision:2},"新增标注");
 });
 
 it("removing another list row preserves the saved document and usable undo history", async () => {
@@ -407,4 +407,49 @@ it("rejects quick shortcut collisions before persistence and retains the saved p
   expect((await f.session.configure({ ...config, quickAnnotations: [{ ...preset, binding: "Alt+Digit9" }] })).ok).toBe(false);
   expect(f.adapter.saveConfig).toHaveBeenCalledTimes(1);
   expect(f.session.getSnapshot().boot!.config).toBe(before);
+});
+
+it("loads durable activity independently of undo and advances it only after a successful save", async () => {
+  const f = await fixture();
+  const boot = await f.adapter.bootstrap();
+  const activity = [{ id: 1, fileId: "a", fileName: "a.wav", path: "/fixture/a.wav", action: "新增标注", time: "2026-01-01T00:00:00Z", rows: 1 }];
+  f.adapter.bootstrap = async () => ({ ...boot, activity });
+  await f.session.initialize();
+  expect(f.session.getSnapshot().activity).toEqual(activity);
+  expect(f.session.getSnapshot().canUndo).toBe(false);
+  f.session.setSelection([1, 2]); f.session.beginEdit(); f.setFail(true);
+  await f.session.submit();
+  expect(f.session.getSnapshot().activity).toEqual(activity);
+  f.setFail(false);
+  const save = f.adapter.saveLabels;
+  f.adapter.saveLabels = async (...args) => ({ ...await save(...args), activity: [{ ...activity[0], id: 2, rows: 2 }, ...activity] });
+  await f.session.submit();
+  expect(f.session.getSnapshot().activity).toHaveLength(2);
+  expect(f.session.getSnapshot().canUndo).toBe(true);
+});
+
+it("explicit repair owns busy state, rejects drafts and stale templates, and clears obsolete undo only on success", async () => {
+  const f = await fixture();
+  await f.session.activateFiles([{ id: "a", name: "a.wav", path: "/a.wav", sourceId: "test" }], "a");
+  f.session.setSelection([1, 2]); f.session.beginEdit(); await f.session.submit();
+  const template = f.session.getSnapshot().boot!.template;
+  const reference = { id: template.id, revision: template.revision ?? 1 };
+  const plan = { path: "/fixture/a.txt", format: "txt" as const, revision: "1", rows: 1, currentFields: ["legacy"], targetFields: ["note"], removedFields: ["legacy"], addedFields: ["note"] };
+  f.adapter.repairAnnotationFormat = vi.fn(async () => { throw new Error("conflict"); });
+  await expect(f.session.repairFormat("a", reference, plan)).rejects.toThrow("conflict");
+  expect(f.session.getSnapshot().canUndo).toBe(true);
+  f.session.beginEdit(0);
+  await expect(f.session.repairFormat("a", reference, plan)).rejects.toThrow("请先保存");
+  f.session.cancelDraft();
+  await expect(f.session.repairFormat("a", { ...reference, revision: 999 }, plan)).rejects.toThrow("模板已切换");
+  let finish!: (value: { document: LabelDocument; warnings: string[]; backup: string }) => void;
+  f.adapter.repairAnnotationFormat = vi.fn(() => new Promise<{ document: LabelDocument; warnings: string[]; backup: string }>(resolve => { finish = resolve; }));
+  const pending = f.session.repairFormat("a", reference, plan);
+  expect(f.session.getSnapshot().phase).toBe("saving");
+  expect((await f.session.open({ id: "b", name: "b.wav", path: "/b.wav", sourceId: "test" })).ok).toBe(false);
+  finish({ document: { fields: plan.targetFields, rows: [{ note: "" }], revision: "converted" }, warnings: [], backup: "/fixture/a.txt.backup" });
+  expect(await pending).toEqual({ backup: "/fixture/a.txt.backup" });
+  expect(f.session.getSnapshot().canUndo).toBe(false);
+  expect(f.session.getSnapshot().opened?.document?.revision).toBe("converted");
+  expect(f.session.getSnapshot().phase).toBe("idle");
 });

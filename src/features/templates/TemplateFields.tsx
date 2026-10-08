@@ -1,4 +1,4 @@
-import { type CSSProperties, useId } from "react";
+import { type CSSProperties, useId, useLayoutEffect, useRef } from "react";
 import {
   Checkbox,
   Input,
@@ -14,10 +14,42 @@ import type { Field, Row, Template, Widget } from "../../lib/contracts";
 import { annotationOptions, fieldSuggestions, groups, multiValues } from "./template-model";
 import { t } from "../../lib/i18n";
 import "./templates.css";
+/** Remove only the unused end of a wrapped default toggle label. Layout stays
+ * unchanged, so measuring cannot cause a resize loop or move a later text line. */
+function useToggleLabelGap(enabled: boolean, text: string, required: boolean) {
+  const ref = useRef<HTMLLabelElement>(null);
+  useLayoutEffect(() => {
+    const label = ref.current;
+    const value = label?.nextElementSibling;
+    if (!enabled || !label || !(value instanceof HTMLElement) ||
+      typeof ResizeObserver === "undefined" || !Range.prototype.getClientRects) return;
+    const measure = () => {
+      const range = document.createRange();
+      const right = [...label.children].flatMap(child => {
+        range.selectNodeContents(child);
+        return [...range.getClientRects()].map(rect => rect.right);
+      });
+      if (!right.length) return;
+      const slack = Math.max(0, label.getBoundingClientRect().right - Math.max(...right));
+      value.style.setProperty("--template-label-slack", `${slack}px`);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(label);
+    document.fonts?.addEventListener("loadingdone", measure);
+    return () => {
+      observer.disconnect();
+      document.fonts?.removeEventListener("loadingdone", measure);
+      value.style.removeProperty("--template-label-slack");
+    };
+  }, [enabled, text, required]);
+  return ref;
+}
 function FieldControl({
   field: f,
   widget,
   labelPlacement = "left",
+  labelWidth,
   contentAlign = "left",
   value,
   disabled,
@@ -26,12 +58,15 @@ function FieldControl({
   field: Field;
   widget: Widget;
   labelPlacement?: "left" | "top" | "hidden";
+  labelWidth?: "auto" | number;
   contentAlign?: "left" | "center" | "right";
   value: string;
   disabled?: boolean;
   onChange: (value: string) => void;
 }) {
   const id = useId();
+  const labelRef = useToggleLabelGap(labelWidth === undefined && labelPlacement === "left" &&
+    ["checkbox", "tristate", "switch"].includes(widget), t(f.label), f.required);
   const helpId = f.description ? `${id}-help` : undefined;
   // Also handles templates already loaded by a running desktop backend before this update.
   const options = annotationOptions(f).map((o) => ({
@@ -226,6 +261,7 @@ function FieldControl({
         disabled={disabled}
       />
     );
+  const toggle = widget === "checkbox" || widget === "tristate";
   const compact = [
     "checkbox",
     "tristate",
@@ -242,14 +278,24 @@ function FieldControl({
     <div
       className="template-field"
       data-placement={labelPlacement}
+      data-label-width={labelWidth === undefined ? "default" : labelWidth === "auto" ? "auto" : "fixed"}
+      data-widget={widget}
+      style={typeof labelWidth === "number" ? { "--template-label-width": `${labelWidth}px` } as CSSProperties : undefined}
       data-align={compact ? contentAlign : "left"}
       data-compact={compact}
       data-multiline={widget === "textarea"}
+      data-choice={toggle ? "toggle" : undefined}
+      data-inactive={disabled || undefined}
     >
-      <div className="template-field-body">
+      <div className="template-field-body" onClick={toggle ? event => {
+        // Native labels/buttons handle their own click. Include only the remaining row gaps.
+        if (!disabled && event.target instanceof Element && !event.target.closest("label,button,input")) {
+          onChange(value === "yes" ? "no" : "yes");
+        }
+      } : undefined}>
         {labelPlacement !== "hidden" && (
           <Tooltip content={t(f.label)}>
-            <label className="template-field-label" htmlFor={id} tabIndex={0}>
+            <label ref={labelRef} className="template-field-label" htmlFor={id} tabIndex={0}>
               <span className="template-label-text">{t(f.label)}</span>
               {f.required && (
                 <span className="required template-required-marker">*</span>
@@ -308,7 +354,9 @@ export function TemplateFields({
         const compact = normal.every((i) =>
           ["checkbox", "tristate", "switch"].includes(i.widget),
         );
-        const minimum = compact ? "11rem" : "20rem";
+        // Match the compact label column so three choices fit the annotation dialog.
+        // Smaller previews still wrap; text inputs retain their larger minimum.
+        const minimum = compact ? "9.5rem" : "20rem";
         return (
           <section
             className="template-group"
@@ -347,10 +395,11 @@ export function TemplateFields({
                       field={f}
                       widget={item.widget}
                       contentAlign={item.contentAlign}
+                      labelWidth={item.labelWidth}
                       labelPlacement={
                         item.showLabel === false
                           ? "hidden"
-                          : (item.labelPlacement ?? "left")
+                          : (item.labelPlacement ?? (item.widget === "textarea" ? "top" : "left"))
                       }
                       value={row[f.key] ?? ""}
                       disabled={disabled}

@@ -275,3 +275,5 @@ pre,
 
 /* Template editor uses the same hierarchy as the actual form. */
 .template-editor-preview h3 { font-size: var(--font-size-heading); font-weight: var(--font-weight-semibold); line-height: var(--line-heading); }
+
+.history-file-name { font-weight: var(--font-weight-semibold); }

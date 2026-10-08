@@ -1,4 +1,4 @@
-import { canonicalMultiValue } from "../templates/template-model";
+import { canonicalMultiValue, orderedFields } from "../templates/template-model";
 import { invoke } from "@tauri-apps/api/core";
 import type { LabelDocument, Template } from "../../lib/contracts";
 import type {
@@ -88,7 +88,7 @@ export function previewStatistics(
           const groups = new Map<string, StatisticsReport["groups"][number]>();
           const currentTemplate = template?.();
           const available = new Set(
-            currentTemplate?.fields.map((f) => f.key) ?? fields,
+            currentTemplate ? orderedFields(currentTemplate).map((f) => f.key) : fields,
           );
           let suggestionBytes = 0;
           const encoder = new TextEncoder();

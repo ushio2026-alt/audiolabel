@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-status-icon"
+description = "Enables the read_status_icon command without any pre-configured scope."
+commands.allow = ["read_status_icon"]
+
+[[permission]]
+identifier = "deny-read-status-icon"
+description = "Denies the read_status_icon command without any pre-configured scope."
+commands.deny = ["read_status_icon"]

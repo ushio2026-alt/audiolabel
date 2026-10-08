@@ -211,6 +211,18 @@
                         "center",
                         "right"
                       ]
+                    },
+                    "labelWidth": {
+                      "oneOf": [
+                        {
+                          "const": "auto"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 32,
+                          "maximum": 320
+                        }
+                      ]
                     }
                   }
                 }
@@ -373,7 +385,8 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "contentAlign": false
+                          "contentAlign": false,
+                          "labelWidth": false
                         }
                       }
                     }

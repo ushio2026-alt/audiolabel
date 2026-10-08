@@ -315,6 +315,11 @@
 .checkbox {
   border-radius: 3px;
 }
+.checkbox-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 .checkbox[data-state="checked"] {
   background: var(--accent);
   color: var(--on-accent);
@@ -676,8 +681,7 @@
 .annotation-dialog .annotation-fields {
   gap: 16px;
 }
-.annotation-dialog .form-field,
-.annotation-dialog .form-grid > label {
+.annotation-dialog .form-field {
   display: grid;
   grid-template-columns: var(--annotation-label-width) minmax(0, 1fr);
   align-items: center;
@@ -691,10 +695,11 @@
   padding-inline: 11px;
 }
 .annotation-dialog .form-grid > label {
-  text-align: left;
-}
-.annotation-dialog .form-grid > label:last-child {
+  display: grid;
   grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  text-align: left;
 }
 .annotation-dialog .form-grid .input {
   min-width: 0;
@@ -953,3 +958,13 @@
 .ui-progress-indicator { width: 100%; height: 100%; background: var(--accent); }
 
 .calendar-loading { display: flex; align-items: center; gap: 8px; padding: 16px; }
+
+/* An embedded preview retains the modal dimensions without an overlay or focus trap. */
+.dialog-inline {
+  position: relative;
+  inset: auto;
+  transform: none;
+  z-index: auto;
+  flex-shrink: 0;
+  box-shadow: none;
+}

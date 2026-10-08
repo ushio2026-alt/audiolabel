@@ -76,7 +76,7 @@ export function normalizeGroup(
       labelPlacement:
         labelPlacement && labelPlacement !== "hidden"
           ? labelPlacement
-          : (old?.labelPlacement ?? "left"),
+          : (old?.labelPlacement ?? (item.widget === "textarea" ? "top" : "left")),
       contentAlign: item.contentAlign ?? old?.controlAlign ?? "left",
     })),
   };
@@ -283,4 +283,16 @@ export function removeTemplateGroup(template: Template, id: string): Template {
   if (index < list.length) target.items.unshift(...removed.items);
   else target.items.push(...removed.items);
   return next;
+}
+
+/** Group order and item order are the single source of presentation/file column order. */
+export function orderedFields(template: Template): Field[] {
+  const byKey = new Map(template.fields.map(field => [field.key, field]));
+  return groups(template).flatMap(group => group.items.flatMap(item => {
+    const field = byKey.get(item.field);
+    return field ? [field] : [];
+  }));
+}
+export function templateHeaders(template: Template): string[] {
+  return ["start_sec", "end_sec", "duration_sec", ...orderedFields(template).map(field => field.key)];
 }

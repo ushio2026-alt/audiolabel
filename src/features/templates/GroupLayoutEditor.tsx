@@ -16,8 +16,8 @@ export function GroupLayoutEditor({
   return (
     <>
       <h3>{t("分组布局")}</h3>
-      <label>
-        {t("分组名称")}
+      <label className="template-property-label">
+        <span>{t("分组名称")}</span>
         <Input
           value={group.label}
           onChange={(e) => onChange({ ...group, label: e.target.value })}
@@ -29,8 +29,8 @@ export function GroupLayoutEditor({
         onChange={(showHeading) => onChange({ ...group, showHeading })}
       />
       <div className="template-property-pair">
-        <label>
-          {t("分组排布")}
+        <label className="template-property-label">
+          <span>{t("分组排布")}</span>
           <Select
             label={t("分组排布")}
             value={layout.mode}
@@ -45,8 +45,8 @@ export function GroupLayoutEditor({
           />
         </label>
         {layout.mode === "grid" && (
-          <label>
-            {t("最多列数")}
+          <label className="template-property-label">
+            <span>{t("最多列数")}</span>
             <Select
               label={t("最多列数")}
               value={String(layout.maxColumns)}
@@ -61,9 +61,10 @@ export function GroupLayoutEditor({
           </label>
         )}
       </div>
+      {layout.mode === "grid" && <p className="muted">{t("可用宽度不足时自动减少列数；独占一行的字段保持整行。")}</p>}
       {layout.mode === "flow" && (
-        <label>
-          {t("整行对齐")}
+        <label className="template-property-label">
+          <span>{t("整行对齐")}</span>
           <Select
             label={t("整行对齐")}
             value={layout.align}

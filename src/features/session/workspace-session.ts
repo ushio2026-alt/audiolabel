@@ -30,6 +30,7 @@ type Snapshot = {
   operation?: "source" | "navigation";
   reloadingId?: string;
   error: string;
+  warning?: string;
 };
 /** Owns catalog isolation and navigation transactions; only the active audio is decoded. */
 export class WorkspaceSession {
@@ -79,6 +80,7 @@ export class WorkspaceSession {
       operation: foreground ? (source ? "source" : "navigation") : undefined,
       reloadingId,
       error: "",
+      warning: undefined,
     });
     try {
       await work();
@@ -217,6 +219,17 @@ export class WorkspaceSession {
       this.state.tabs.map((t) => this.templateWorkspace(t)),
     );
   }
+  private async latestAnnotated(files: FileItem[], previous?: string) {
+    const fallback = files.some(file => file.id === previous) ? previous : undefined;
+    if (!this.client.latestAnnotated) return fallback;
+    try {
+      return await this.client.latestAnnotated(files.map(file => file.id)) ?? undefined;
+    } catch {
+      // Recency is auxiliary: keep opening files and reach the normal retain/rollback path.
+      this.patch({ warning: "最近标注位置读取失败；文件仍可正常打开，请稍后刷新工作区重试。" });
+      return fallback;
+    }
+  }
   openSource(paths: string[], name: string) {
     return this.transaction(
       async () => {
@@ -229,6 +242,7 @@ export class WorkspaceSession {
           revision: 0,
           files,
           activeId: files[0]?.id,
+          lastAnnotatedId: await this.latestAnnotated(files),
           query: "",
           filter: "all",
           ascending: true,
@@ -279,6 +293,7 @@ export class WorkspaceSession {
             : [];
         const next: WorkspaceTab = {
           ...target,
+          lastAnnotatedId: await this.latestAnnotated(files, target.lastAnnotatedId),
           files,
           activeId,
           visits,

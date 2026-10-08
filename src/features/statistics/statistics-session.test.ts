@@ -380,3 +380,23 @@ it("shows evicted results explicitly and refreshes without an automatic rescan l
   session.dispose();
   await Promise.all(channels.map((c) => c.close()));
 });
+
+it("orders available template fields by layout while preserving historical columns and chosen grouping axes", async () => {
+  const { parseTemplate, defaultWidget } = await import("../templates/template-model");
+  const raw = (await import("../../../config/templates/wake-word.json")).default;
+  const template = parseTemplate(raw);
+  const keys = template.fields.map(field => field.key);
+  template.ui!.groups = [{ id: "reversed", label: "Reordered", items: [...keys].reverse().map(field => ({ field, widget: defaultWidget(template.fields.find(f => f.key === field)!) })) }];
+  const channel = await previewStatistics(new Map([["a", {
+    fields: ["start_sec", ...keys, "legacy_column"],
+    rows: [{ [keys[0]]: "first", [keys[1]]: "second", legacy_column: "kept" }],
+    revision: "fixture",
+  }]]), keys, () => template).open();
+  try {
+    await channel.start(1, ["a"], { fields: [keys[0], keys[1]], conditions: [] }, false);
+    const report = (await channel.status(1)).report!;
+    expect(report.availableFields).toEqual([...keys].reverse().concat("legacy_column"));
+    expect(report.fields).toEqual([keys[0], keys[1]]);
+    expect(report.groups[0].values).toEqual(["first", "second"]);
+  } finally { await channel.close(); }
+});

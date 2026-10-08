@@ -63,6 +63,7 @@ struct Bootstrap {
     warnings: Vec<String>,
     agent_available: bool,
     task_source_available: bool,
+    activity: Vec<audiolabel_core::database::AnnotationActivity>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -75,6 +76,7 @@ struct Opened {
 struct Saved {
     document: Document,
     warnings: Vec<String>,
+    activity: Option<Vec<audiolabel_core::database::AnnotationActivity>>,
 }
 
 async fn job<T: Send + 'static>(
@@ -102,6 +104,8 @@ async fn job<T: Send + 'static>(
 #[tauri::command]
 async fn bootstrap(state: tauri::State<'_, State>) -> Result<Bootstrap> {
     job(&state, "bootstrap", |r| {
+        let mut warnings = r.warnings.clone();
+        let activity = r.database.annotation_activity().unwrap_or_else(|_| { warnings.push("操作历史读取失败，请重启后重试".into()); vec![] });
         Ok(Bootstrap {
             platform: std::env::consts::OS,
             config: r.config.clone(),
@@ -109,9 +113,10 @@ async fn bootstrap(state: tauri::State<'_, State>) -> Result<Bootstrap> {
             config_path: r.config_dir.join("settings.json").display().to_string(),
             template_path: r.config_dir.join("templates.json").display().to_string(),
             log_path: r.log_dir.display().to_string(),
-            warnings: r.warnings.clone(),
+            warnings,
             agent_available: false,
             task_source_available: false,
+            activity,
         })
     })
     .await
@@ -368,6 +373,7 @@ async fn save_labels(
     expected_revision: String,
     rows: Vec<Row>,
     template: audiolabel_core::templates::TemplateRef,
+    action: Option<String>,
 ) -> Result<Saved> {
     job(&state, "save_labels", move |r| {
         if audiolabel_core::templates::TemplateRef::from(&r.template) != template {
@@ -408,9 +414,53 @@ async fn save_labels(
                 "Committed document index will need rebuilding"
             );
         }
-        Ok(Saved { document, warnings })
+        let action = action.filter(|s| !s.trim().is_empty() && s.len() <= 128).unwrap_or_else(|| "保存标注".into());
+        let activity = record_activity(r, &file_id, &document, &action, &mut warnings);
+        Ok(Saved { document, warnings, activity })
     })
     .await
+}
+fn record_activity(r: &Runtime, file_id: &str, document: &Document, action: &str, warnings: &mut Vec<String>) -> Option<Vec<audiolabel_core::database::AnnotationActivity>> {
+    match r.database.record_annotation(file_id, &document.revision, document.rows.len(), action).and_then(|_| r.database.annotation_activity()) {
+        Ok(activity) => Some(activity),
+        Err(_) => { warnings.push("文件已保存，但操作历史持久化失败".into()); None }
+    }
+}
+#[tauri::command]
+async fn latest_annotated(state: tauri::State<'_, State>, file_ids: Vec<String>) -> Result<Option<String>> {
+    job(&state, "latest_annotated", move |r| r.database.latest_annotated(&file_ids)).await
+}
+#[tauri::command]
+async fn preview_annotation_format(state: tauri::State<'_, State>, value: Value, format: audiolabel_core::annotation_files::Format, row: Row) -> Result<String> {
+    job(&state, "preview_annotation_format", move |_| {
+        let template = config::parse_template(&value)?;
+        let fields = document::headers(&template);
+        let row: Row = fields.iter().map(|f| (f.clone(), row.get(f).cloned().unwrap_or_default())).collect();
+        if row.values().map(String::len).sum::<usize>() > 65536 { return Err(AppError::new("PreviewLimit", "预览内容超过 64 KiB")); }
+        let mut bytes = Vec::new();
+        document::write_document(&mut bytes, &format, &fields, &[row])?;
+        String::from_utf8(bytes).map_err(|_| AppError::new("InvalidDocument", "预览编码无效"))
+    }).await
+}
+#[tauri::command]
+async fn plan_annotation_repair(state: tauri::State<'_, State>, file_id: String, template: audiolabel_core::templates::TemplateRef) -> Result<document::RepairPlan> {
+    job(&state, "plan_annotation_repair", move |r| {
+        if audiolabel_core::templates::TemplateRef::from(&r.template) != template { return Err(AppError::new("TemplateConflict", "模板已切换，请重新检查")); }
+        document::plan_repair(&AnnotationFiles::from_config(&r.config)?.path(&r.project.path(&file_id)?), &r.template)
+    }).await
+}
+#[derive(Serialize)]
+struct RepairSaved { document: Document, backup: String, warnings: Vec<String>, activity: Option<Vec<audiolabel_core::database::AnnotationActivity>> }
+#[tauri::command]
+async fn repair_annotation_format(state: tauri::State<'_, State>, file_id: String, template: audiolabel_core::templates::TemplateRef, expected_revision: String) -> Result<RepairSaved> {
+    job(&state, "repair_annotation_format", move |r| {
+        if audiolabel_core::templates::TemplateRef::from(&r.template) != template { return Err(AppError::new("TemplateConflict", "模板已切换，请重新检查")); }
+        let result = document::repair_at(&AnnotationFiles::from_config(&r.config)?.path(&r.project.path(&file_id)?), &r.template, &expected_revision)?;
+        let mut warnings = vec![];
+        if r.database.index_document(&file_id, &result.document.revision, result.document.rows.len()).is_err() { warnings.push("标注已转换，数据库缓存更新失败".into()); }
+        let activity = record_activity(r, &file_id, &result.document, "修复为模板格式", &mut warnings);
+        Ok(RepairSaved { document: result.document, backup: result.backup, warnings, activity })
+    }).await
 }
 #[tauri::command]
 async fn export_logs(state: tauri::State<'_, State>, path: String) -> Result<log_export::Exported> {
@@ -548,6 +598,20 @@ async fn save_focus_record(
         audiolabel_core::focus::Journal::open(&r.config_dir.join("focus.sqlite3"))?.save(record)
     })
     .await
+}
+#[tauri::command]
+async fn import_status_icon(request: tauri::ipc::Request<'_>, state: tauri::State<'_, State>) -> Result<String> {
+    let bytes = match request.body() {
+        tauri::ipc::InvokeBody::Raw(bytes) if bytes.len() <= 15 * 1024 * 1024 => bytes.clone(),
+        _ => return Err(AppError::new("InvalidStatusIcon", "图标文件不能超过 15MB")),
+    };
+    job(&state, "import_status_icon", move |r| audiolabel_core::status_icons::import(&r.config_dir, &bytes)).await
+}
+#[tauri::command]
+async fn read_status_icon(asset: String, state: tauri::State<'_, State>) -> Result<tauri::ipc::Response> {
+    job(&state, "read_status_icon", move |r| {
+        Ok(tauri::ipc::Response::new(audiolabel_core::status_icons::read(&r.config_dir, &asset)?))
+    }).await
 }
 #[tauri::command]
 async fn save_configuration(state: tauri::State<'_, State>, value: Value) -> Result<Value> {
@@ -888,6 +952,11 @@ fn main() {
             record_recent_directory,
             clear_recent_sources,
             save_labels,
+            latest_annotated,
+            preview_annotation_format,
+            plan_annotation_repair,
+            repair_annotation_format,
+
             preview_labels,
             check_annotations,
             export_logs,
@@ -898,6 +967,8 @@ fn main() {
             audio_devices,
             select_audio_device,
             save_configuration,
+            import_status_icon,
+            read_status_icon,
             load_focus_records,
             save_focus_record,
             new_window,

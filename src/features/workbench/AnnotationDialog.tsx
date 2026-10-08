@@ -9,9 +9,8 @@ import { Save } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import {
   Dialog,
-  Input,
 } from "../../components/ui/controls";
-import { TemplateFields } from "../templates/TemplateFields";
+import { AnnotationForm } from "../templates/AnnotationForm";
 import type { Template } from "../../lib/contracts";
 import type { AnnotationSession, Draft } from "../session/annotation-session";
 export const AnnotationDialog = memo(function AnnotationDialog({
@@ -48,7 +47,7 @@ export const AnnotationDialog = memo(function AnnotationDialog({
           ? t("新增标注")
           : t("编辑标注 {0}", [draft.index + 1])
       }
-      description={`${fileName} · ${t(template.name)}`}
+      description={`${fileName} · ${t(template.name)} · r${template.revision ?? 1}`}
       busy={busy}
       footer={
         <>
@@ -70,43 +69,10 @@ export const AnnotationDialog = memo(function AnnotationDialog({
           void session.submit();
         }}
       >
-        <div className="annotation-fields">
-          <div className="form-grid">
-            <label htmlFor={`${prefix}-start`}>
-              {t("起点 / s")}
-              <Input
-                id={`${prefix}-start`}
-                type="number"
-                step="any"
-                min={0}
-                max={duration}
-                required
-                disabled={busy}
-                value={Number.isFinite(draft.start) ? draft.start : ""}
-                onChange={(e) =>
-                  session.updateDraft({ start: e.target.valueAsNumber })
-                }
-              />
-            </label>
-            <label htmlFor={`${prefix}-end`}>
-              {t("终点 / s")}
-              <Input
-                id={`${prefix}-end`}
-                type="number"
-                step="any"
-                min={0}
-                max={duration}
-                required
-                disabled={busy}
-                value={Number.isFinite(draft.end) ? draft.end : ""}
-                onChange={(e) =>
-                  session.updateDraft({ end: e.target.valueAsNumber })
-                }
-              />
-            </label>
-          </div>
-          <TemplateFields template={template} row={draft.row} disabled={busy} onChange={(field,value)=>session.updateDraft({field,value})}/>
-        </div>
+        <AnnotationForm template={template} row={draft.row} disabled={busy}
+          start={draft.start} end={draft.end} duration={duration}
+          onTimeChange={(key, value) => session.updateDraft({ [key]: value })}
+          onChange={(field, value) => session.updateDraft({ field, value })} />
       </form>
       <AlertDialog
         open={discard}

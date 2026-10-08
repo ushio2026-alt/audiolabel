@@ -1,4 +1,4 @@
-import { displayField as displayTemplateField } from "../templates/template-model";
+import { orderedFields, displayField as displayTemplateField } from "../templates/template-model";
 import {
   matchesStatistics,
   type Condition,
@@ -63,7 +63,7 @@ export const AnnotationTable = memo(function AnnotationTable({
   // A historical grouping column may no longer exist in the current template.
   const fields = useMemo(
     () => [
-      ...template.fields,
+      ...orderedFields(template),
       ...[...matchFields]
         .filter((key) => !template.fields.some((f) => f.key === key))
         .map((key) => ({
@@ -74,7 +74,7 @@ export const AnnotationTable = memo(function AnnotationTable({
           default: "",
         })),
     ],
-    [template.fields, matchFields],
+    [template, matchFields],
   );
   const clockText = (v: number) => formatTime(v, timeDisplay);
   const [page, setPage] = useState(0);

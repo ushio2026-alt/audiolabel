@@ -60,3 +60,20 @@ it("opens independent pomodoro tabs and restores a closed instance without dupli
   expect(tabs.getSnapshot().tabs).toHaveLength(3);
   expect(tabs.getSnapshot().activeId).toBe(first);
 });
+
+it("numbers each tab kind independently, without renumbering after close or restore", () => {
+  const tabs = new SidebarTabs();
+  const stats = tabs.open();
+  const checks = tabs.open("checks");
+  tabs.open("pomodoro");
+  const checkPage = tabs.getSnapshot().tabs.find(t => t.id === checks)!;
+  expect(tabs.getSnapshot().tabs.map(t => t.ordinal)).toEqual([1, 1, 1]);
+  tabs.close(checks);
+  tabs.open("checks");
+  tabs.restore(checkPage);
+  tabs.open();
+  expect(tabs.getSnapshot().tabs.filter(t => t.kind === "checks").map(t => t.ordinal)).toEqual([2, 1]);
+  expect(tabs.getSnapshot().tabs.filter(t => !t.kind).map(t => t.ordinal)).toEqual([1, 2]);
+  expect(new Set(tabs.getSnapshot().tabs.map(t => t.id)).size).toBe(5);
+  expect(tabs.getSnapshot().tabs[0].id).toBe(stats);
+});

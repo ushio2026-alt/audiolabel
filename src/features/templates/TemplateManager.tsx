@@ -11,6 +11,8 @@ import {
   Plus,
   Trash2,
   Upload,
+  Save,
+  Maximize2,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import {
@@ -27,6 +29,7 @@ import {
 } from "../../components/ui/alert-dialog";
 import type {
   DesktopClient,
+  AnnotationFormat,
   Field,
   Row,
   Template,
@@ -40,12 +43,15 @@ import {
   defaultWidget,
   groups,
   parseTemplate,
+  orderedFields,
   templateChanges,
   templateKey,
   templateRef,
   widgets,
 } from "./template-model";
+import { AnnotationFormatPreview } from "./AnnotationFormatPreview";
 import { TemplateFields } from "./TemplateFields";
+import { AnnotationForm } from "./AnnotationForm";
 import { GroupLayoutEditor } from "./GroupLayoutEditor";
 import { errorText } from "../../lib/desktop";
 import { exportTemplate } from "./template-files";
@@ -79,12 +85,16 @@ export function TemplateManager({
   active,
   client,
   workspace,
+  fileName,
+  format = "txt",
   onApply,
   onClose,
 }: {
   active: Template;
   client: DesktopClient;
   workspace?: string;
+  fileName?: string;
+  format?: AnnotationFormat;
   onApply: (ref: TemplateRef) => Promise<boolean>;
   onClose: () => void;
 }) {
@@ -92,7 +102,7 @@ export function TemplateManager({
   const [library, setLibrary] = useState<Template[]>([]),
     [draft, setDraft] = useState(() => parseTemplate(active)),
     [base, setBase] = useState(() => parseTemplate(active));
-  const [field, setField] = useState(active.fields[0]?.key ?? ""),
+  const [field, setField] = useState(orderedFields(active)[0]?.key ?? ""),
     [page, setPage] = useState("visual"),
     [json, setJson] = useState("");
   const [preview, setPreview] = useState<Row>(() => defaults(active)),
@@ -102,9 +112,10 @@ export function TemplateManager({
     [loading, setLoading] = useState(true),
     [discard, setDiscard] = useState<(() => void) | null>(null);
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
-  const [narrowPreview, setNarrowPreview] = useState(false);
+  const [expandedPreview, setExpandedPreview] = useState(false);
   const [deleteRevision, setDeleteRevision] = useState<Template | null>(null);
   const upload = useRef<HTMLInputElement>(null);
+  const operating = useRef(false);
   useEffect(() => {
     let live = true;
     client
@@ -138,7 +149,7 @@ export function TemplateManager({
     setBase(next);
     setJson(JSON.stringify(next, null, 2));
     setSelectedGroup(null);
-    setField(next.fields[0]?.key ?? "");
+    setField(orderedFields(next)[0]?.key ?? "");
     setPreview(defaults(next));
     setError("");
     setNotice("");
@@ -184,24 +195,30 @@ export function TemplateManager({
         g.items[i],
       ];
     });
+  const persistDraft = async () => {
+    const value = parseTemplate(page === "json" ? JSON.parse(json) : draft);
+    // Revisions are immutable: editing an older one creates a new head. The
+    // observed library head still detects changes made by another window.
+    const expected = Math.max(0, ...library.filter(item => item.id === value.id).map(item => item.revision ?? 1));
+    if (!client.saveTemplate) throw new Error("模板存储不可用");
+    const saved = await client.saveTemplate(value, expected);
+    setLibrary((items) => [...items.filter(item => templateKey(item) !== templateKey(saved)), saved]);
+    load(saved);
+    return saved;
+  };
   const save = async () => {
+    if (operating.current) return;
+    operating.current = true;
     setBusy(true);
     setError("");
+    setNotice("");
     try {
-      const value = parseTemplate(page === "json" ? JSON.parse(json) : draft);
-      const expected = library.some((t) => t.id === value.id)
-        ? base.id === value.id
-          ? (base.revision ?? 1)
-          : 0
-        : 0;
-      if (!client.saveTemplate) throw new Error("模板存储不可用");
-      const saved = await client.saveTemplate(value, expected);
-      setLibrary((l) => [...l, saved]);
-      load(saved);
+      const saved = await persistDraft();
       setNotice(`已保存修订 ${saved.revision}，可应用到当前工作区。`);
     } catch (e) {
       setError(errorText(e));
     } finally {
+      operating.current = false;
       setBusy(false);
     }
   };
@@ -258,7 +275,7 @@ export function TemplateManager({
         setField(value.fields[0].key);
         setPage("visual");
         setNotice(
-          "已导入草稿，请检查后保存。相同 ID 的模板需要基于库中最新修订编辑。",
+          "已导入草稿，请检查后保存。保存将创建新修订，不会修改已有修订。",
         );
       });
     } catch (e) {
@@ -266,20 +283,25 @@ export function TemplateManager({
     }
   };
   const apply = async () => {
+    if (operating.current || !workspace) return;
+    operating.current = true;
     setBusy(true);
     setError("");
+    setNotice("");
     try {
-      if (await onApply(templateRef(draft)))
+      const value = dirty ? await persistDraft() : draft;
+      if (await onApply(templateRef(value)))
         setNotice("模板已应用，历史标注未改写。");
-      else setError("应用未完成，请查看工作区错误提示。");
+      else setError("模板已保存，应用未完成，请查看工作区错误提示并重试。");
     } catch (e) {
       setError(errorText(e));
     } finally {
+      operating.current = false;
       setBusy(false);
     }
   };
-  const canApply = !busy && !loading && !dirty && !!workspace &&
-    library.some((t) => templateKey(t) === templateKey(draft));
+  const canApply = !busy && !loading && !!workspace;
+  const applyLabel = t(dirty ? "保存并应用到工作区" : "应用到工作区");
   const reorderSelected = (direction: number) => {
     if (!selectedGroup) { step(field, direction); return; }
     change((next) => {
@@ -290,24 +312,29 @@ export function TemplateManager({
     });
   };
   const changes = templateChanges(active, draft);
-  const latest = library.filter(
-    (t) =>
-      !library.some(
-        (o) => o.id === t.id && (o.revision ?? 1) > (t.revision ?? 1),
-      ),
+  // Keep saved revisions stable while switching; a draft may not yet exist in the library.
+  const choices = [...new Map([...library, base].map(item => [templateKey(item), item])).values()]
+    .sort((a, b) => a.id.localeCompare(b.id) || (b.revision ?? 1) - (a.revision ?? 1));
+  const renderPreview = (expanded: boolean) => (
+    <Dialog open inlinePreview={!expanded} className="annotation-dialog"
+      onClose={() => setExpandedPreview(false)} title={t("新增标注")}
+      description={`${fileName || t("示例音频.wav")} · ${t(draft.name)} · r${draft.revision ?? 1}`}
+      footer={<>
+        <Button variant="outline" disabled>{t("取消")}</Button>
+        <Button disabled><Save size={15} />{t("保存标注")}</Button>
+      </>}>
+      <AnnotationForm template={draft} row={preview} start={0} end={1} duration={1}
+        selectedField={selectedGroup ? undefined : field}
+        selectedGroup={selectedGroup ?? undefined}
+        onChange={(key, value) => setPreview((row) => ({ ...row, [key]: value }))} />
+    </Dialog>
   );
-  const choices = [
-    ...latest,
-    ...(!latest.some((t) => templateKey(t) === templateKey(base))
-      ? [base]
-      : []),
-  ];
   return (
     <>
-      <KeyboardActions scope=".template-manager" blocked={busy || loading || !!discard || !!deleteRevision}
+      <KeyboardActions scope=".template-manager" blocked={busy || loading || !!discard || !!deleteRevision || expandedPreview}
         items={[
           { id: "saveTemplate", label: t("保存新修订"), action: () => void save() },
-          { id: "applyTemplate", label: t("应用到工作区"), disabled: !canApply, action: () => void apply() },
+          { id: "applyTemplate", label: applyLabel, disabled: !canApply, action: () => void apply() },
           { id: "templateUp", label: t("上移选中分组或字段"), disabled: page !== "visual" || !field && !selectedGroup, action: () => reorderSelected(-1) },
           { id: "templateDown", label: t("下移选中分组或字段"), disabled: page !== "visual" || !field && !selectedGroup, action: () => reorderSelected(1) },
         ]}
@@ -336,10 +363,10 @@ export function TemplateManager({
               disabled={busy || loading} onClick={() => void save()}>
               {t("保存新修订")}
             </IconButton>
-            <IconButton label={t("应用到工作区")} shortcutId="applyTemplate" size="default" variant="default"
+            <IconButton label={applyLabel} shortcutId="applyTemplate" size="default" variant="default"
               disabled={!canApply} onClick={() => void apply()}
             >
-              {t("应用到工作区")}
+              {applyLabel}
             </IconButton>
             </div>
           </>
@@ -456,8 +483,8 @@ export function TemplateManager({
             className="template-manager-meta"
             disabled={page === "json"}
           >
-            <label>
-              {t("模板名称")}
+            <label className="template-property-label">
+              <span>{t("模板名称")}</span>
               <Input
                 value={draft.name}
                 onChange={(e) =>
@@ -467,8 +494,8 @@ export function TemplateManager({
                 }
               />
             </label>
-            <label>
-              {t("模板 ID")}
+            <label className="template-property-label">
+              <span>{t("模板 ID")}</span>
               <Input
                 value={draft.id}
                 disabled={library.some((t) => t.id === base.id)}
@@ -479,14 +506,14 @@ export function TemplateManager({
                 }
               />
             </label>
-            <label>
-              {t("绘图区标签")}
+            <label className="template-property-label">
+              <span>{t("绘图区标签")}</span>
               <Select
                 label={t("绘图区标签字段")}
                 value={draft.presentation?.primaryField ?? ""}
                 options={[
                   { value: "", label: t("通用标注标签") },
-                  ...draft.fields
+                  ...orderedFields(draft)
                     .filter((f) => ["text", "select"].includes(f.kind))
                     .map((f) => ({ value: f.key, label: f.label })),
                 ]}
@@ -518,14 +545,14 @@ export function TemplateManager({
               </Button>
             ))}
           </div>
-          {loading && <p role="status">{t("正在加载模板库…")}</p>}
+          {loading && <p className="template-feedback" role="status">{t("正在加载模板库…")}</p>}
           {error && (
-            <p className="template-error" role="alert">
+            <p className="template-error template-feedback" role="alert">
               {error}
             </p>
           )}
           {notice && (
-            <p role="status" className="template-notice">
+            <p role="status" className="template-notice template-feedback">
               {notice}
             </p>
           )}
@@ -702,8 +729,8 @@ export function TemplateManager({
                       <section className="template-property-section">
                         <h4>{t("标签与提示")}</h4>
                         <div className="template-property-pair">
-                          <label>
-                            {t("显示名称")}
+                          <label className="template-property-label">
+                            <span>{t("显示名称")}</span>
                             <Input
                               value={f.label}
                               onChange={(e) =>
@@ -711,8 +738,8 @@ export function TemplateManager({
                               }
                             />
                           </label>
-                          <label>
-                            {t("字段 key")}
+                          <label className="template-property-label">
+                            <span>{t("字段 key")}</span>
                             <Input
                               value={f.key}
                               disabled={library.some(
@@ -761,8 +788,8 @@ export function TemplateManager({
                           checked={f.required}
                           onChange={(required) => updateField({ required })}
                         />
-                        <label>
-                          {t("填写说明")}
+                        <label className="template-property-label">
+                          <span>{t("填写说明")}</span>
                           <Input
                             value={f.description ?? ""}
                             onChange={(e) =>
@@ -774,8 +801,8 @@ export function TemplateManager({
                       <section className="template-property-section">
                         <h4>{t("控件与数据")}</h4>
                         <div className="template-property-pair">
-                          <label>
-                            {t("数据类型")}
+                          <label className="template-property-label">
+                            <span>{t("数据类型")}</span>
                             <Select
                               label={t("字段数据类型")}
                               value={f.kind}
@@ -820,8 +847,8 @@ export function TemplateManager({
                               }
                             />
                           </label>
-                          <label>
-                            {t("显示控件")}
+                          <label className="template-property-label">
+                            <span>{t("显示控件")}</span>
                             <Select
                               label={t("字段显示控件")}
                               value={item.widget}
@@ -831,10 +858,9 @@ export function TemplateManager({
                               }))}
                               onChange={(v) =>
                                 change((t) => {
-                                  t
-                                    .ui!.groups.flatMap((g) => g.items)
-                                    .find((i) => i.field === field)!.widget =
-                                    v as Widget;
+                                  const target = t.ui!.groups.flatMap((g) => g.items).find((i) => i.field === field)!;
+                                  target.widget = v as Widget;
+                                  target.labelPlacement ??= v === "textarea" ? "top" : "left";
                                 })
                               }
                             />
@@ -929,8 +955,8 @@ export function TemplateManager({
                           />
                         </div>
                         {f.kind === "multiselect" && (
-                          <label>
-                            {t("最少选择数")}
+                          <label className="template-property-label">
+                            <span>{t("最少选择数")}</span>
                             <Input
                               type="number"
                               min={0}
@@ -945,8 +971,8 @@ export function TemplateManager({
                           </label>
                         )}
                         {f.kind === "text" && item.widget === "combobox" && (
-                          <label>
-                            {t("建议词（每行一个，仍允许自由输入）")}
+                          <label className="template-property-label">
+                            <span>{t("建议词（每行一个，仍允许自由输入）")}</span>
                             <Textarea
                               rows={3}
                               value={fieldSuggestions(f).join("\n")}
@@ -964,8 +990,8 @@ export function TemplateManager({
                       <section className="template-property-section">
                         <h4>{t("位置")}</h4>
                         <div className="template-property-pair">
-                          <label>
-                            {t("所在分组")}
+                          <label className="template-property-label">
+                            <span>{t("所在分组")}</span>
                             <Select
                               label={t("字段所在分组")}
                               value={group?.id ?? ""}
@@ -976,10 +1002,11 @@ export function TemplateManager({
                               onChange={(v) => move(field, v)}
                             />
                           </label>
-                          <label>
-                            {t("占用空间")}
+                          <label className="template-property-label">
+                            <span>{t("占用空间")}</span>
                             <Select
                               label={t("字段占用空间")}
+                              disabled={group?.layout?.mode === "single"}
                               value={item.span ?? "auto"}
                               options={[
                                 { value: "full", label: t("独占一行") },
@@ -999,8 +1026,9 @@ export function TemplateManager({
                             />
                           </label>
                         </div>
-                        <label>
-                          {t("字段标签布局")}
+                        {group?.layout?.mode === "single" && <p className="muted">{t("纵向列表中，字段始终独占一行；占用空间设置在网格或流式布局中生效。")}</p>}
+                        <label className="template-property-label">
+                          <span>{t("字段标签布局")}</span>
                           <Select
                             label={t("字段标签布局")}
                             value={item.labelPlacement ?? "left"}
@@ -1022,6 +1050,19 @@ export function TemplateManager({
                             }
                           />
                         </label>
+                        <div className="template-property-pair">
+                          <label className="template-property-label"><span>{t("标签宽度")}</span><Select label={t("字段标签宽度")} disabled={item.showLabel === false || item.labelPlacement === "top"}
+                            value={item.labelWidth === "auto" ? "auto" : typeof item.labelWidth === "number" ? "custom" : "default"}
+                            options={[{ value: "default", label: t("控件默认") }, { value: "auto", label: t("按文字自动") }, { value: "custom", label: t("自定义") }]}
+                            onChange={value => change(next => {
+                              const target = next.ui!.groups.flatMap(g => g.items).find(i => i.field === field)!;
+                              if (value === "default") delete target.labelWidth;
+                              else target.labelWidth = value === "auto" ? "auto" : 104;
+                            })} /></label>
+                          {typeof item.labelWidth === "number" && <label className="template-property-label"><span>{t("宽度（px）")}</span><Input aria-label={t("字段标签宽度（px）")} type="number" min={32} max={320} step={1} value={item.labelWidth} disabled={item.showLabel === false || item.labelPlacement === "top"}
+                            onChange={event => { const value = event.currentTarget.valueAsNumber; if (Number.isFinite(value)) change(next => { next.ui!.groups.flatMap(g => g.items).find(i => i.field === field)!.labelWidth = value; }); }} /></label>}
+                        </div>
+                        <p className="muted">{item.labelPlacement === "top" ? t("上方标签使用整行；宽度设置保留，切回左侧标签后生效。") : t("仅影响字段名称的显示宽度，不改变标注数据。自定义范围为 32–320 px，窄区域会限制宽度。")}</p>
                         {[
                           "checkbox",
                           "tristate",
@@ -1029,8 +1070,8 @@ export function TemplateManager({
                           "radio",
                           "checkboxGroup",
                         ].includes(item.widget) && (
-                          <label>
-                            {t("内容对齐")}
+                          <label className="template-property-label">
+                            <span>{t("内容对齐")}</span>
                             <Select
                               label={t("内容对齐")}
                               value={item.contentAlign ?? "left"}
@@ -1067,7 +1108,7 @@ export function TemplateManager({
                               t.presentation.primaryField = "";
                           });
                           setField(
-                            draft.fields.find((v) => v.key !== field)?.key ??
+                            orderedFields(draft).find((v) => v.key !== field)?.key ??
                               "",
                           );
                         }}
@@ -1077,37 +1118,28 @@ export function TemplateManager({
                     </>
                   )}
                 </div>
+                <div className="template-preview-column">
                 <div className="template-editor-preview">
+                  <div className="template-preview-heading">
                   <h3>{t("填写预览")}</h3>
-                  <Checkbox
-                    label={t("窄宽度预览")}
-                    checked={narrowPreview}
-                    onChange={setNarrowPreview}
-                  />
-                  <p className="muted">
-                    {t("试填仅用于预览，不会写入标注文件。")}
-                  </p>
-                  <div
-                    className="template-live-preview"
-                    data-narrow={narrowPreview}
-                  >
-                    <TemplateFields
-                      template={draft}
-                      row={preview}
-                      selectedField={selectedGroup ? undefined : field}
-                      selectedGroup={selectedGroup ?? undefined}
-                      onChange={(key, value) =>
-                        setPreview((row) => ({ ...row, [key]: value }))
-                      }
-                    />
+                  <IconButton label={t("放大填写预览")} onClick={() => setExpandedPreview(true)}><Maximize2 size={15} /></IconButton>
                   </div>
+                  <p className="muted template-preview-help">
+                    {t("试填仅用于预览，不会写入标注文件。")}{" "}
+                    {t("按标注窗口原尺寸显示，可滚动查看。")}
+                  </p>
+                  <div className="template-live-preview">
+                    {renderPreview(false)}
+                  </div>
+                </div>
+                <AnnotationFormatPreview template={draft} row={preview} format={format} client={client} />
                 </div>
               </div>
             </div>
           )}
           {page === "json" && (
             <label className="template-json-label">
-              {t("JSON 配置")}
+              <span>{t("JSON 配置")}</span>
               <Textarea
                 aria-label={t("模板 JSON")}
                 className="template-json"
@@ -1118,17 +1150,18 @@ export function TemplateManager({
             </label>
           )}
           {!!changes.length && (
-            <div className="template-impact">
-              <strong>{t("与当前工作区模板的差异")}</strong>
+            <details className="template-impact">
+              <summary>{t("与当前工作区模板的差异")} · {changes.length}</summary>
               <ul>
                 {changes.map((c, i) => (
                   <li key={i}>{c}</li>
                 ))}
               </ul>
-            </div>
+            </details>
           )}
         </fieldset>
       </Dialog>
+      {expandedPreview && renderPreview(true)}
       <AlertDialog
         open={!!deleteRevision}
         onClose={() => {

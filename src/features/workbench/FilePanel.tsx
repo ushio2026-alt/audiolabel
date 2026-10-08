@@ -8,7 +8,8 @@ import { ContextMenu, ContextMenuTrigger, ContextMenuPortal, ContextMenuContent,
 import { VirtualList } from "../../components/ui/VirtualList";
 import type { FileItem } from "../../lib/contracts";
 import type { WorkspaceTab } from "../session/workspace-session";
-import { statusLabels, statusEmoji, type FileStatus } from "./file-status";
+import { statusLabels, statusIconSize, type FileStatus } from "./file-status";
+import { FileStatusIcon, type FileStatusIcons } from "./FileStatusIcon";
 const fileCollator = new Intl.Collator("zh-CN", { numeric: true });
 export const FilePanel = memo(function FilePanel({
   tab,
@@ -16,6 +17,8 @@ export const FilePanel = memo(function FilePanel({
   onClearMatch,
   activeId,
   statuses,
+  statusIcons,
+  iconSize,
   durations,
   disabled,
   onOpen,
@@ -28,6 +31,8 @@ export const FilePanel = memo(function FilePanel({
   onClearMatch?: () => void;
   activeId?: string;
   statuses: Record<string, FileStatus>;
+  statusIcons?: FileStatusIcons;
+  iconSize?: number;
   durations: Record<string, number>;
   disabled: boolean;
   onOpen: (file: FileItem) => void;
@@ -37,9 +42,19 @@ export const FilePanel = memo(function FilePanel({
     v: Partial<Pick<WorkspaceTab, "query" | "filter" | "ascending">>,
   ) => void;
 }) {
-  useLocale();
+  const locale = useLocale();
+  const pixels = statusIconSize(iconSize);
   const indexDigits = Math.max(3, String(tab.files.length).length);
   const interfaceFont = useInterfaceFont(".file-row");
+  const statusColumnWidth = useMemo(() => {
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (ctx) ctx.font = interfaceFont;
+    // Four fixed labels only, recomputed when language, font or icon size changes.
+    const textWidth = Math.max(...Object.values(statusLabels).map(label =>
+      ctx?.measureText(t(label)).width ?? t(label).length * 12));
+    return Math.max(104, Math.ceil(textWidth + pixels + 6 + 16));
+  }, [interfaceFont, pixels, locale]);
+  const extraIconWidth = statusColumnWidth - 104;
   const contentWidth = useMemo(() => {
     const ctx = document.createElement("canvas").getContext("2d");
     if (ctx) ctx.font = interfaceFont;
@@ -85,7 +100,7 @@ export const FilePanel = memo(function FilePanel({
       className="files-panel"
       aria-label={t("文件列表")}
       style={
-        { "--file-index-width": `calc(${indexDigits}ch + 12px)` } as CSSProperties
+      { "--file-index-width": `calc(${indexDigits}ch + 12px)`, "--file-status-column-width": `${statusColumnWidth}px` } as CSSProperties
       }
     >
       <div className="file-tools">
@@ -141,7 +156,7 @@ export const FilePanel = memo(function FilePanel({
           },
         }}
         items={visible}
-        minWidth={contentWidth}
+        minWidth={contentWidth + extraIconWidth}
         rowHeight={28}
         label={t("音频文件")}
         itemKey={(f) => f.id}
@@ -183,7 +198,7 @@ export const FilePanel = memo(function FilePanel({
                 : `${Math.floor(durations[f.id] / 60)}:${(durations[f.id] % 60).toFixed(2).padStart(5, "0")}`}
             </span>
             <span className={`file-count status-${statuses[f.id]}`}>
-              <span aria-hidden="true">{statusEmoji[statuses[f.id]]}</span>
+              <FileStatusIcon status={statuses[f.id]} icons={statusIcons} size={pixels} />
               {t(statusLabels[statuses[f.id]])}
             </span>
           </Button>

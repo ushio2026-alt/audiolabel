@@ -1,11 +1,19 @@
 .dialog.template-manager {
-  width: min(1120px, calc(100vw - 64px));
+  width: min(1160px, calc(100vw - 32px));
   max-width: calc(100vw - 32px);
+  height: min(760px, calc(100dvh - 48px));
 }
-.template-manager .dialog-body {
+.template-manager > .dialog-body {
   padding: 16px;
+  display: flex;
+  flex: 1;
+  overflow: hidden;
 }
 .template-manager-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   border: 0;
   padding: 0;
   margin: 0;
@@ -31,15 +39,23 @@
   gap: 12px;
   margin: 16px 0;
 }
-.template-manager-meta > label,
-.template-json-label,
-.template-property-pair > label,
-.template-property-section > label,
-.template-field-properties > label {
+.template-json-label {
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
+}
+.template-field-properties .template-property-label {
+  display: grid;
+  grid-template-columns: minmax(0, 96px) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.template-field-properties .template-property-label > span { overflow-wrap: anywhere; }
+.template-field-properties .template-property-label:has(> textarea) {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
 }
 .template-manager-meta .input,
 .template-manager-meta .select-trigger {
@@ -56,16 +72,17 @@
 }
 .template-editor-columns {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-columns: 240px minmax(0, 1fr);
   gap: 12px;
-  align-items: start;
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
 }
 .template-field-list,
-.template-editor-preview {
-  position: sticky;
-  top: 0;
-  align-self: start;
-  max-height: min(460px, calc(100dvh - 180px));
+.template-field-properties,
+.template-preview-column {
+  min-height: 0;
+  height: 100%;
   overflow-y: auto;
   overscroll-behavior-y: contain;
 }
@@ -117,16 +134,14 @@
 .template-field-properties {
   container-type: inline-size;
 }
-@container (max-width: 280px) {
-  .template-field-properties .template-property-pair {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 .template-field-list-row .template-field-select:hover {
   background: transparent;
 }
 .template-editor-preview > .muted {
-  margin: 8px 0 12px;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
 }
 .template-editor-group-heading .button span,
 .template-field-list-row .button span {
@@ -155,7 +170,7 @@
 }
 .template-property-pair {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 .template-field-properties .select-trigger {
@@ -171,8 +186,9 @@
   min-width: 0;
 }
 .template-live-preview {
-  max-width: 448px;
-  margin: auto;
+  width: max-content;
+  min-width: 0;
+  margin: 0;
 }
 .template-groups {
   display: grid;
@@ -191,7 +207,7 @@
 .template-group-fields {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px 16px;
+  gap: 8px 16px;
 }
 .template-group[data-layout="grid"] .template-group-fields {
   grid-template-columns: repeat(
@@ -234,10 +250,18 @@
 }
 .template-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   min-width: 0;
-  --template-label-width: 8em;
+  --template-label-width: 5.5em;
+  --template-control-min: 28px;
+  --template-choice-inset: 4px;
+  --template-toggle-line: max(20px, var(--line-body));
 }
+.template-field:is([data-widget="radio"], [data-widget="checkboxGroup"], [data-widget="select"], [data-widget="multiSelect"], [data-widget="combobox"]) {
+  --template-control-min: 7em;
+}
+.template-field[data-widget="switch"] { --template-control-min: 38px; --template-toggle-line: max(28px, var(--line-body)); }
 .template-field-body {
   display: grid;
   gap: 4px;
@@ -245,7 +269,7 @@
   width: 100%;
 }
 .template-field[data-placement="left"] > .template-field-body {
-  grid-template-columns: var(--template-label-width) minmax(0, 1fr);
+  grid-template-columns: minmax(0, var(--template-label-width)) minmax(var(--template-control-min), 1fr);
   gap: 4px 8px;
   align-items: center;
 }
@@ -264,7 +288,7 @@
 }
 .template-field-label {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 4px;
   width: var(--template-label-width);
   max-width: 100%;
@@ -280,11 +304,12 @@
 .template-required-marker {
   flex-shrink: 0;
 }
+/* Normal flow lets WebKit include wrapped choice rows in the field height. */
 .template-field-value {
-  display: grid;
-  gap: 4px;
+  display: block;
   min-width: 0;
 }
+.template-field-value > * + * { margin-top: 4px; }
 .template-field-help,
 .template-field-value small {
   overflow-wrap: anywhere;
@@ -294,10 +319,9 @@
   min-width: 0;
 }
 .template-field-control {
-  display: flex;
+  display: block;
   min-width: 0;
   min-height: 28px;
-  align-items: center;
 }
 .template-field-control > .combobox {
   width: 100%;
@@ -328,11 +352,16 @@
 }
 .template-properties-and-preview {
   display: grid;
+  grid-template-columns: minmax(250px, 1fr) minmax(280px, 1.5fr);
+  min-height: 0;
   gap: 12px;
   min-width: 0;
 }
 .template-editor-preview {
   min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
   padding: 14px;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -340,23 +369,15 @@
 .template-editor-preview h3 {
   margin: 0 0 12px;
 }
-.template-live-preview {
-  width: 100%;
-}
-.template-live-preview[data-narrow="true"] {
-  max-width: 300px;
-}
-.template-field .radio-group {
-  gap: 8px 12px;
+.template-field .radio-group, .annotation-dialog .template-field .radio-group {
+  gap: 8px;
 }
 .template-field .input,
 .template-field .select-trigger {
   width: 100%;
 }
-.template-field .checkbox-field {
-  align-items: start;
-}
-.template-field .checkbox-field label {
+.template-field .checkbox-field { align-items: center; }
+.template-field .checkbox-field > span {
   white-space: normal;
 }
 .template-editor-group > .checkbox-field {
@@ -365,14 +386,14 @@
 .template-checkboxes {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 12px;
+  gap: 8px;
 }
 .template-manager .template-json {
-  /* Reserve the dialog header, template controls and footer; override .input. */
-  height: clamp(240px, calc(100dvh - 390px), 720px);
-  min-height: 240px;
+  flex: 1;
+  height: auto;
+  min-height: 100px;
   width: 100%;
-  resize: vertical;
+  resize: none;
   tab-size: 2;
 }
 .template-error {
@@ -384,11 +405,25 @@
   color: var(--muted);
 }
 .template-impact {
-  margin-top: 14px;
-  padding: 12px;
+  flex-shrink: 0;
+  max-height: 120px;
+  overflow-y: auto;
+  margin-top: 12px;
+  padding: 8px 10px;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 6px;
+}
+.template-impact summary { cursor: pointer; }
+.template-manager-content > .template-feedback {
+  flex-shrink: 0;
+  max-height: 96px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  margin: 0 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--input-surface);
 }
 .template-impact ul {
   margin: 8px 0 0;
@@ -443,35 +478,13 @@
   background: var(--accent);
   justify-content: flex-end;
 }
-@media (max-width: 650px) {
-  .template-editor-columns,
-  .template-manager-meta,
-  .template-property-pair {
-    grid-template-columns: 1fr;
-  }
-  .template-field-list {
-    position: static;
-    max-height: 200px;
-  }
-}
-
 .template-field label,
 .template-group h3,
 .template-field-properties h3 {
   overflow-wrap: anywhere;
 }
 
-@media (min-width: 1184px) {
-  .template-properties-and-preview {
-    grid-template-columns: minmax(0, 1fr) 470px;
-    align-items: start;
-  }
-  .template-editor-preview {
-    padding: 10px;
-  }
-}
-
-.template-manager .dialog-footer {
+.template-manager > .dialog-footer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
@@ -488,6 +501,128 @@
   white-space: nowrap;
 }
 @media (max-width: 760px) {
-  .template-manager .dialog-footer { grid-template-columns: 1fr; }
+  .template-manager > .dialog-footer { grid-template-columns: 1fr; }
   .template-save-status, .template-footer-actions { grid-column: 1; }
+}
+
+.template-format-preview {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.template-format-preview > header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.template-format-preview > header h3 { margin: 0; min-width: 0; }
+.template-format-toggle { gap: 6px; padding: 0; min-width: 0; white-space: normal; text-align: left; }
+.template-format-toggle svg { flex-shrink: 0; transition: transform var(--motion-fast); }
+.template-format-toggle[data-state="open"] svg { transform: rotate(90deg); }
+.template-format-body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
+.template-format-body[data-state="closed"] { display: none; }
+.template-format-body > p { margin: 6px 0; flex-shrink: 0; overflow-wrap: anywhere; }
+.template-format-body > .annotation-preview-source { flex: 1; min-height: 0; height: auto; max-width: 100%; overflow: auto; margin: 0; }
+
+.template-format-expanded .dialog-body { height: min(480px, 65dvh); }
+.template-format-expanded .annotation-preview-source { flex: 1; }
+
+.template-field[data-label-width="auto"] > .template-field-body { grid-template-columns: fit-content(50%) minmax(var(--template-control-min), 1fr); }
+.template-field[data-label-width="auto"] .template-field-label { width: auto; }
+/* Short form labels share a column; standalone toggles use their text width. */
+.template-field[data-label-width="default"]:is([data-widget="checkbox"], [data-widget="tristate"], [data-widget="switch"]) .template-field-label {
+  width: auto;
+  /* Let the wrapping label contribute its full height in WebKit. */
+  display: block;
+}
+.template-field[data-label-width="default"]:is([data-widget="checkbox"], [data-widget="tristate"], [data-widget="switch"]) .template-label-text {
+  display: inline;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.template-field[data-label-width="default"]:is([data-widget="checkbox"], [data-widget="tristate"], [data-widget="switch"]) .template-required-marker { margin-left: 4px; }
+/* 4px column gap + 4px option inset keep the same 8px label-to-control gap. */
+.template-field[data-placement="left"]:is([data-widget="radio"], [data-widget="checkboxGroup"]) > .template-field-body {
+  column-gap: 4px;
+  align-items: start;
+}
+.template-field[data-placement="left"]:is([data-widget="radio"], [data-widget="checkboxGroup"]) .template-field-label { padding-block: calc(4px + (var(--template-toggle-line) - var(--line-body)) / 2); }
+.template-field[data-placement="top"] > .template-field-body,
+.template-field[data-placement="hidden"] > .template-field-body { grid-template-columns: minmax(0, 1fr); }
+.template-field:is([data-placement="top"], [data-placement="hidden"]) .template-field-label { width: auto; }
+.template-field .checkbox,
+.template-field .radio { width: max(16px, 1em); height: max(16px, 1em); }
+.template-field[data-widget="switch"] .template-field-control { display: flex; align-items: center; min-height: var(--template-toggle-line); }
+/* A wrapped toggle label anchors its control to the first text line. */
+.template-field[data-placement="left"]:is([data-choice="toggle"], [data-widget="switch"]) > .template-field-body {
+  display: flex;
+  align-items: flex-start;
+}
+.template-field[data-placement="left"]:is([data-choice="toggle"], [data-widget="switch"]) .template-field-value { flex-shrink: 0; }
+.template-field[data-placement="left"]:is([data-choice="toggle"], [data-widget="switch"]) .template-field-label {
+  min-height: var(--template-toggle-line);
+  padding-block: max(0px, calc((var(--template-toggle-line) - var(--line-body)) / 2));
+  align-items: flex-start;
+}
+.template-field .radio-option, .template-field .checkbox-field { min-width: 0; max-width: 100%; min-height: 28px; padding: 4px; gap: 8px; border-radius: 4px; cursor: pointer; }
+.template-field .radio-option > span, .template-field .checkbox-field > span { min-width: 0; }
+.template-field .radio-option, .template-checkboxes .checkbox-field { align-items: flex-start; }
+.template-field .radio-option > .radio, .template-checkboxes .checkbox-field > .checkbox {
+  margin-top: max(0px, calc((var(--template-toggle-line) - max(16px, 1em)) / 2));
+}
+.template-field .radio-option > span, .template-checkboxes .checkbox-field > span { min-height: var(--template-toggle-line); padding-block: max(0px, calc((var(--template-toggle-line) - var(--line-body)) / 2)); }
+.template-field .radio-option:has([data-disabled]), .template-field .checkbox-field:has([disabled]) { cursor: default; }
+.template-field .radio-option > span, .template-checkboxes .checkbox-field > span { cursor: inherit; }
+
+.template-manager-meta > label { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; min-width: 0; }
+.template-manager-meta > label > span { white-space: nowrap; }
+.template-preview-column { display: grid; grid-template-rows: minmax(100px, 1fr) auto; gap: 12px; overflow: hidden; }
+.template-preview-column:has(.template-format-preview[data-state="open"]) { grid-template-rows: minmax(100px, 1fr) minmax(140px, 0.55fr); }
+.template-format-preview > header { flex-shrink: 0; }
+.template-manager-toolbar, .template-manager-meta, .template-editor-tabs { flex-shrink: 0; }
+.template-manager > .dialog-heading p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.template-manager .template-json-label { min-height: 0; flex: 1; }
+.template-field-properties > .checkbox-field,
+.template-property-section > .checkbox-field { align-self: flex-start; align-items: center; gap: 8px; }
+.template-property-section > .checkbox-field > span { white-space: normal; }
+@media (max-width: 1000px) {
+  .template-editor-columns { grid-template-columns: 210px minmax(0, 1fr); }
+  .template-properties-and-preview { grid-template-columns: minmax(240px, 1fr) minmax(240px, 1fr); gap: 8px; }
+  .template-field-properties, .template-editor-preview, .template-format-preview { padding: 10px; }
+}
+@media (max-width: 760px) {
+  .template-manager > .dialog-body { overflow: auto; }
+  .template-manager-content { display: block; }
+  .template-editor-columns { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .template-properties-and-preview { grid-template-columns: minmax(0, 1fr); }
+  .template-field-list, .template-field-properties, .template-preview-column { height: auto; max-height: 480px; }
+  .template-manager-meta { grid-template-columns: minmax(0, 1fr); }
+  .template-preview-column { height: 480px; }
+}
+
+.template-preview-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.template-preview-heading h3 { margin: 0; }
+
+/* Highlight the complete choice, never a separate square behind its indicator. */
+.template-field[data-choice="toggle"] > .template-field-body {
+  padding: 4px var(--template-choice-inset);
+  /* Spend the group's existing gutter on the hit area, not on text indentation. */
+  margin-inline: calc(-1 * var(--template-choice-inset));
+  max-width: calc(100% + 2 * var(--template-choice-inset));
+  min-height: 28px;
+  border-radius: 4px;
+  transition: background-color var(--motion-fast);
+}
+.template-field[data-choice="toggle"] .checkbox-field { min-height: var(--template-toggle-line); padding: 0; }
+.template-field[data-choice="toggle"] .template-field-control { min-height: var(--template-toggle-line); }
+.template-field[data-choice="toggle"]:not([data-inactive]) > .template-field-body { cursor: pointer; }
+:is(.template-live-preview, .annotation-dialog) .template-field[data-choice="toggle"]:not([data-inactive]) > .template-field-body:hover,
+:is(.template-live-preview, .annotation-dialog) .template-field .radio-option:not(:has([data-disabled])):hover,
+:is(.template-live-preview, .annotation-dialog) .template-field .checkbox-field:has(> span):not(:has(:disabled)):hover {
+  background: color-mix(in srgb, var(--hover) 65%, transparent);
+}
+
+.template-field[data-label-width="default"][data-placement="left"]:is([data-choice="toggle"], [data-widget="switch"]) .template-field-value {
+  transform: translateX(calc(-1 * var(--template-label-slack, 0px)));
 }

@@ -1,7 +1,7 @@
 import type { AppConfig } from "../../lib/contracts";
 import type { Outcome } from "../session/annotation-session";
 
-export type LivePreferencePatch = Pick<AppConfig, "appearance"> & {
+export type LivePreferencePatch = Pick<AppConfig, "appearance" | "fileStatusIcons" | "fileStatusIconSize"> & {
   theme?: AppConfig["workspace"]["theme"];
   time?: NonNullable<AppConfig["editor"]>["time"];
 };
@@ -36,6 +36,8 @@ export class LivePreferences {
       const base = this.read();
       const next = {
         ...base,
+        ...(patch.fileStatusIcons ? { fileStatusIcons: patch.fileStatusIcons } : {}),
+        ...(patch.fileStatusIconSize !== undefined ? { fileStatusIconSize: patch.fileStatusIconSize } : {}),
         ...(patch.appearance ? { appearance: patch.appearance } : {}),
         ...(patch.time ? { editor: { ...base.editor, time: { ...base.editor?.time, ...patch.time } } } : {}),
         workspace: {

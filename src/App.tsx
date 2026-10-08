@@ -1,3 +1,4 @@
+import { AnnotationHistory } from "./features/workbench/AnnotationHistory";
 import { BetweenVerticalStart } from "lucide-react";
 import configDefaults from "../config/defaults.json";
 import type { CheckResult } from "./features/checks/checks-session";
@@ -450,6 +451,7 @@ export default function App() {
   useNotice(pickerError, "error", "picker-error");
   useNotice(opened?.audio.source?.warning, "warning", "audio-header-warning", active?.id);
   useNotice(work.error, "error", "workspace-error");
+  useNotice(work.warning, "warning", "workspace-warning");
   useNotice(
     state.notice &&
       state.notice !== "打开" &&
@@ -1226,6 +1228,8 @@ export default function App() {
                               onClearMatch={clearStatisticsMatch}
                               activeId={active?.id}
                               statuses={statuses}
+                              statusIcons={boot.config.fileStatusIcons}
+                              iconSize={boot.config.fileStatusIconSize}
                               durations={state.durations}
                               disabled={locked}
                               onOpen={(f) =>
@@ -1254,33 +1258,7 @@ export default function App() {
                       </Tabs>
                     </div>
                     {section === "history" && (
-                      <Panel title={t("操作历史")} className="history-panel">
-                        <div className="history-list">
-                          {state.history.length ? (
-                            state.history.map((item, i) => (
-                              <div
-                                key={i}
-                                className={`history-item ${item.applied ? "" : "undone"}`}
-                              >
-                                <History size={14} />
-                                <span>{t(item.label)}</span>
-                                <small>
-                                  {item.applied ? t("已保存") : t("已撤销")}
-                                </small>
-                              </div>
-                            ))
-                          ) : (
-                            <div className="empty-state">
-                              <History size={28} />
-                              <p>{t("暂无标注操作")}</p>
-                              <small>{t("成功保存后显示在这里")}</small>
-                            </div>
-                          )}
-                        </div>
-                        <div className="panel-footnote">
-                          {t("当前文件会话 · 最多 20 步 / 4 MiB")}
-                        </div>
-                      </Panel>
+                      <AnnotationHistory activity={state.activity} undo={state.history} locked={locked || !!draft} onNavigate={item => workspace.openRecentFile(item.path, item.fileName)} />
                     )}
                     {section === "remote" && (
                       <Panel title={t("远端任务")}>
@@ -1649,6 +1627,7 @@ export default function App() {
                         <Suspense fallback={<Spinner />}>
                           {page.kind === "checks" ? <ChecksPane
                             key={`${tab?.id}/${templateKey(boot.template)}/${JSON.stringify(boot.config.annotation)}`}
+                            client={client} repair={(fileId, reference, plan) => session.repairFormat(fileId, reference, plan)}
                             files={tab?.files ?? []} activeId={active?.id} template={boot.template}
                             documentVersion={state.documentVersion} enabled={right && page.id === statisticsPages.activeId}
                             reloadVersion={page.reloadVersion} dirty={!!draft} onLocate={locateCheck}
@@ -1766,7 +1745,7 @@ export default function App() {
           />
           <AppearanceRoot config={boot.config} theme={theme} />
           {previewOpen && active && <AnnotationFilePreview key={active.id} fileId={active.id} onClose={() => setPreviewOpen(false)} />}
-          {templatesOpen && <TemplateManager active={boot.template} client={client} workspace={tab?.name} onApply={ref=>workspace.applyTemplate(ref)} onClose={()=>setTemplatesOpen(false)}/>}
+          {templatesOpen && <TemplateManager format={boot.config.annotation?.format ?? "txt"} active={boot.template} client={client} workspace={tab?.name} fileName={active?.name} onApply={ref=>workspace.applyTemplate(ref)} onClose={()=>setTemplatesOpen(false)}/>}
           {quickOpen && <QuickAnnotations
             config={boot.config} template={boot.template} canUse={!!canAddAnnotation}
             onSave={(value) => workspace.configure(value)}

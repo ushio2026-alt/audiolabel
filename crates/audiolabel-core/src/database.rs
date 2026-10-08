@@ -8,6 +8,12 @@ pub struct RecentSource {
     pub name: String,
     pub path: String,
 }
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnnotationActivity {
+    pub id: i64, pub file_id: String, pub file_name: String, pub path: String,
+    pub action: String, pub time: String, pub rows: usize,
+}
 pub struct Database {
     connection: Connection,
 }
@@ -17,7 +23,7 @@ impl Database {
         connection.busy_timeout(std::time::Duration::from_secs(3))?;
         connection.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
         let version: u32 = connection.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-        if version > 3 {
+        if version > 4 {
             return Err(crate::AppError::new(
                 "DatabaseVersion",
                 "数据库来自更新版本，拒绝降级写入",
@@ -40,6 +46,22 @@ impl Database {
               INSERT INTO recent_sources(kind,name,path) SELECT 'file',a.display_name,a.path FROM recent_files r JOIN assets a ON a.id=r.asset_id ORDER BY r.sequence ASC;
               DROP TABLE recent_files;
               PRAGMA user_version=3; COMMIT;")?;
+        }
+        if version < 4 {
+            let tx = connection.unchecked_transaction()?;
+            tx.execute_batch("CREATE TABLE annotation_activity(sequence INTEGER PRIMARY KEY AUTOINCREMENT, asset_id TEXT NOT NULL REFERENCES assets(id), action TEXT NOT NULL, revision TEXT NOT NULL, row_count INTEGER NOT NULL, saved_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')));
+              CREATE TABLE annotation_recency(asset_id TEXT PRIMARY KEY REFERENCES assets(id), sequence INTEGER NOT NULL);
+              PRAGMA user_version=4;")?;
+            // Older versions retained only the latest successful save per file.
+            // Recover those records honestly; no guessed edit details or visit timestamps.
+            let has_index: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='document_index')", [], |row| row.get(0))?;
+            if has_index {
+                tx.execute_batch("INSERT INTO annotation_activity(asset_id,action,revision,row_count,saved_at) SELECT asset_id,'历史保存记录',revision,label_count,strftime('%Y-%m-%dT%H:%M:%fZ',updated_at) FROM document_index ORDER BY updated_at,asset_id;
+                  INSERT INTO annotation_recency(asset_id,sequence) SELECT asset_id,sequence FROM annotation_activity;
+                  DELETE FROM annotation_activity WHERE sequence NOT IN (SELECT sequence FROM annotation_activity ORDER BY sequence DESC LIMIT 1000);
+                  ")?;
+            }
+            tx.commit()?;
         }
         Ok(Self { connection })
     }
@@ -123,6 +145,27 @@ impl Database {
         self.connection.execute("DELETE FROM recent_sources", [])?;
         Ok(())
     }
+    /// Call only after the source file committed; audit/index failure must not misreport a file write as failed.
+    pub fn record_annotation(&self, id: &str, revision: &str, count: usize, action: &str) -> Result<()> {
+        if action.is_empty() || action.len() > 128 { return Err(crate::AppError::new("InvalidActivity", "操作描述无效")); }
+        let tx = self.connection.unchecked_transaction()?;
+        tx.execute("INSERT INTO annotation_activity(asset_id,action,revision,row_count) VALUES(?1,?2,?3,?4)", params![id,action,revision,count as i64])?;
+        let sequence = tx.last_insert_rowid();
+        tx.execute("INSERT INTO annotation_recency(asset_id,sequence) VALUES(?1,?2) ON CONFLICT(asset_id) DO UPDATE SET sequence=excluded.sequence",params![id,sequence])?;
+        tx.execute("DELETE FROM annotation_activity WHERE sequence NOT IN (SELECT sequence FROM annotation_activity ORDER BY sequence DESC LIMIT 1000)",[])?;
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn annotation_activity(&self) -> Result<Vec<AnnotationActivity>> {
+        let mut query = self.connection.prepare("SELECT h.sequence,a.id,a.display_name,a.path,h.action,h.saved_at,h.row_count FROM annotation_activity h JOIN assets a ON a.id=h.asset_id ORDER BY h.sequence DESC LIMIT 1000")?;
+        let rows = query.query_map([], |r| Ok(AnnotationActivity { id:r.get(0)?, file_id:r.get(1)?, file_name:r.get(2)?, path:r.get(3)?, action:r.get(4)?, time:r.get(5)?, rows:r.get(6)? }))?;
+        Ok(rows.collect::<std::result::Result<Vec<_>,_>>()?)
+    }
+    pub fn latest_annotated(&self, ids: &[String]) -> Result<Option<String>> {
+        if ids.len() > 50000 { return Err(crate::AppError::new("ActivityLimit", "最近标注查询最多 50000 个文件")); }
+        use rusqlite::OptionalExtension;
+        Ok(self.connection.query_row("SELECT asset_id FROM annotation_recency WHERE asset_id IN (SELECT value FROM json_each(?1)) ORDER BY sequence DESC LIMIT 1", [serde_json::to_string(ids)?], |r| r.get(0)).optional()?)
+    }
     pub fn index_document(&self, id: &str, revision: &str, count: usize) -> Result<()> {
         self.connection.execute("INSERT INTO document_index(asset_id,revision,label_count) VALUES(?1,?2,?3) ON CONFLICT(asset_id) DO UPDATE SET revision=excluded.revision,label_count=excluded.label_count,updated_at=CURRENT_TIMESTAMP", params![id,revision,count as i64])?;
         Ok(())
@@ -131,6 +174,42 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn v3_recovers_only_known_latest_saves_and_migration_is_idempotent() {
+        let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("old.sqlite3");
+        let db = Database::open(&path).unwrap();
+        let id = db.register(Path::new("/fixture/old.wav"), "old.wav").unwrap();
+        db.index_document(&id, "old-revision", 4).unwrap();
+        db.connection.execute_batch("DROP TABLE annotation_activity; DROP TABLE annotation_recency; PRAGMA user_version=3;").unwrap();
+        drop(db);
+        for _ in 0..2 {
+            let db = Database::open(&path).unwrap();
+            let list = db.annotation_activity().unwrap();
+            assert_eq!(list.len(), 1); assert_eq!(list[0].rows, 4); assert_eq!(list[0].action, "历史保存记录");
+            assert_eq!(db.latest_annotated(std::slice::from_ref(&id)).unwrap(), Some(id.clone()));
+        }
+    }
+    #[test]
+    fn annotation_history_and_workspace_recency_survive_reopen_and_pruning() {
+        let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("history.sqlite3");
+        let db = Database::open(&path).unwrap();
+        let a = db.register(Path::new("/fixture/a.wav"), "a.wav").unwrap();
+        let b = db.register(Path::new("/fixture/b.wav"), "b.wav").unwrap();
+        db.record_visit(&b).unwrap();
+        assert_eq!(db.latest_annotated(&[a.clone(), b.clone()]).unwrap(), None);
+        db.record_annotation(&a, "rev-a", 3, "新增标注").unwrap();
+        assert!(db.record_annotation("missing", "bad", 0, "删除标注").is_err());
+        for _ in 0..1001 { db.record_annotation(&b, "rev-b", 2, "修改标注").unwrap(); }
+        drop(db);
+        let db = Database::open(&path).unwrap();
+        let activity = db.annotation_activity().unwrap();
+        assert_eq!(activity.len(), 1000);
+        assert_eq!(activity[0].file_name, "b.wav"); assert_eq!(activity[0].rows, 2); assert_eq!(activity[0].action, "修改标注");
+        assert!(activity[0].time.ends_with('Z'));
+        assert_eq!(db.latest_annotated(&[a.clone(), b.clone()]).unwrap(), Some(b));
+        assert_eq!(db.latest_annotated(std::slice::from_ref(&a)).unwrap(), Some(a));
+        assert_eq!(db.latest_annotated(&[]).unwrap(), None);
+    }
     #[test]
     fn recent_visits_are_persistent_deduplicated_and_bounded() {
         let dir = tempfile::tempdir().unwrap();

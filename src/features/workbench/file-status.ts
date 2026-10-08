@@ -1,5 +1,9 @@
 import type { FileItem } from "../../lib/contracts";
 export type FileStatus = "annotated" | "skipped" | "pending" | "invalid";
+export const statusIconSizes = { default: 16, min: 12, max: 24 } as const;
+export function statusIconSize(value: number = statusIconSizes.default) {
+  return Number.isFinite(value) ? Math.max(statusIconSizes.min, Math.min(statusIconSizes.max, Math.round(value))) : statusIconSizes.default;
+}
 export const statusLabels: Record<FileStatus, string> = {
   annotated: "已标注",
   skipped: "跳过",

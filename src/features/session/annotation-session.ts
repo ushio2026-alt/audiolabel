@@ -4,6 +4,8 @@ import { shortcutError } from "../shortcuts/shortcuts";
 import { defaults, makeRow } from "../../lib/annotation";
 import type {
   AppConfig,
+  AnnotationActivity,
+  RepairPlan,
   Boot,
   DesktopClient,
   FileItem,
@@ -40,6 +42,7 @@ export type SessionSnapshot = {
   counts: Record<string, number>;
   durations: Record<string, number>;
   fileErrors: Record<string, string | undefined>;
+  activity: AnnotationActivity[];
   history: { label: string; applied: boolean }[];
   canUndo: boolean;
   canRedo: boolean;
@@ -72,6 +75,7 @@ export class AnnotationSession {
     counts: {},
     durations: {},
     fileErrors: {},
+    activity: [],
     history: [],
     canUndo: false,
     canRedo: false,
@@ -137,6 +141,7 @@ export class AnnotationSession {
       .then((boot) => {
         this.patch({
           boot: { ...boot, template: parseTemplate(boot.template) },
+          activity: boot.activity ?? [],
           phase: "idle",
           error: undefined,
           notice: boot.warnings.join("；"),
@@ -583,6 +588,7 @@ export class AnnotationSession {
         opened.document.revision,
         rows,
         this.state.boot ? templateRef(this.state.boot.template) : undefined,
+        label,
       );
       // Emit only after durable label success; undo/redo never count as newly created work.
       const savedEvent = {
@@ -628,6 +634,7 @@ export class AnnotationSession {
       this.patch({
         phase: "idle",
         opened: { ...opened, document: result.document },
+        activity: result.activity ?? this.state.activity,
         draft: undefined,
         selected: null,
         counts: {
@@ -646,6 +653,30 @@ export class AnnotationSession {
       this.patch({ phase: "idle" });
       return this.fail(e);
     }
+  }
+  async repairFormat(fileId: string, reference: TemplateRef, plan: RepairPlan): Promise<{ backup: string }> {
+    if (!this.available()) throw new Error(this.state.error?.message ?? "请先完成当前操作");
+    const { boot } = this.state;
+    if (!boot || !this.state.files.some(file => file.id === fileId) ||
+      (boot.template.id !== reference.id || (boot.template.revision ?? 1) !== reference.revision)) throw new Error("工作区或模板已切换，请重新检查");
+    if (!this.client.repairAnnotationFormat) throw new Error("当前环境不支持格式转换");
+    this.patch({ phase: "saving", error: undefined });
+    try {
+      const result = await this.client.repairAnnotationFormat(fileId, reference, plan.revision);
+      const active = this.state.active?.id === fileId;
+      if (active) { this.edits = []; this.cursor = 0; }
+      this.patch({
+        activity: result.activity ?? this.state.activity,
+        opened: active && this.state.opened?.document ? { ...this.state.opened, document: result.document } : this.state.opened,
+        counts: { ...this.state.counts, [fileId]: result.document.rows.length },
+        ...(active ? { selected: null, ...this.historyState() } : {}),
+        documentVersion: this.state.documentVersion + 1,
+        notice: result.warnings.join("；") || "标注格式已转换，原文件已备份",
+      });
+      for (const listener of this.savedListeners) { try { listener({ fileId, added: 0 }); } catch { /* Committed write remains successful. */ } }
+      return { backup: result.backup };
+    } catch (error) { this.fail(error); throw error; }
+    finally { this.patch({ phase: "idle" }); }
   }
   async configure(config: AppConfig): Promise<Outcome> {
     if (this.configBusy) return this.fail(new Error("配置正在保存"));

@@ -4,6 +4,64 @@ import { AnnotationSession } from "./annotation-session";
 import { WorkspaceSession } from "./workspace-session";
 import type { DesktopClient, FileItem } from "../../lib/contracts";
 
+it("opens imported files when recent annotation lookup fails and exposes the degradation", async () => {
+  const f = await fixture();
+  await f.workspace.openSource(["a"], "existing");
+  f.adapter.latestAnnotated = vi.fn().mockRejectedValue(new Error("database read failed"));
+  expect(await f.workspace.openSource(["b"], "new")).toBe(true);
+  expect(f.session.getSnapshot().active?.id).toBe("b");
+  expect(f.workspace.getSnapshot().tabs).toHaveLength(2);
+  expect(f.workspace.getSnapshot()).toMatchObject({ error: "", warning: expect.stringContaining("最近标注") });
+  expect(f.workspace.getSnapshot().tabs[1].lastAnnotatedId).toBeUndefined();
+  expect(f.adapter.retainLocal).toHaveBeenLastCalledWith(["a", "b"], expect.any(Array));
+});
+
+it.each([true, false])("reloads with a failed recent lookup, foreground=%s, keeping only valid previous recency", async foreground => {
+  const f = await fixture();
+  f.adapter.latestAnnotated = vi.fn().mockResolvedValue("a");
+  await f.workspace.openSource(["a", "b"], "target");
+  const id = f.workspace.getSnapshot().activeId!;
+  if (!foreground) {
+    await f.workspace.openSource(["other"], "other");
+    f.session.setSelection([1, 2]);
+    f.session.beginEdit();
+  }
+  f.adapter.latestAnnotated = vi.fn().mockRejectedValue(new Error("database read failed"));
+  expect(await f.workspace.reloadTab(id)).toBe(true);
+  expect(f.workspace.getSnapshot().tabs[0].lastAnnotatedId).toBe("a");
+  const b = f.workspace.getSnapshot().tabs[0].files[1];
+  vi.mocked(f.adapter.importLocal).mockResolvedValueOnce([b]);
+  expect(await f.workspace.reloadTab(id)).toBe(true);
+  expect(f.workspace.getSnapshot().tabs[0]).toMatchObject({ files: [b], lastAnnotatedId: undefined });
+  expect(f.workspace.getSnapshot()).toMatchObject({ error: "", warning: expect.stringContaining("最近标注") });
+  expect(f.adapter.retainLocal).toHaveBeenLastCalledWith(foreground ? ["b"] : ["b", "other"], expect.any(Array));
+  expect(f.session.getSnapshot().active?.id).toBe(foreground ? "b" : "other");
+  if (!foreground) expect(f.session.getSnapshot().draft).toBeDefined();
+  f.adapter.latestAnnotated = vi.fn().mockResolvedValue("b");
+  expect(await f.workspace.reloadTab(id)).toBe(true);
+  expect(f.workspace.getSnapshot().warning).toBeUndefined();
+});
+
+it.each(["open", "reload"])("cleans unpublished imports when recency and audio both fail during %s", async action => {
+  const f = await fixture();
+  await f.workspace.openSource(["a"], "existing");
+  const before = f.workspace.getSnapshot().tabs;
+  const authorized = new Set(["a"]);
+  vi.mocked(f.adapter.importLocal).mockImplementation(async () => {
+    authorized.add("bad");
+    return [{ ...before[0].files[0], id: "bad", name: "bad.wav", path: "/bad.wav" }];
+  });
+  vi.mocked(f.adapter.retainLocal).mockImplementation(async ids => {
+    for (const id of authorized) if (!ids.includes(id)) authorized.delete(id);
+  });
+  f.adapter.latestAnnotated = vi.fn().mockRejectedValue(new Error("database read failed"));
+  f.fail("bad");
+  expect(await (action === "open" ? f.workspace.openSource(["bad"], "failed") : f.workspace.reloadTab(before[0].id))).toBe(false);
+  expect(f.workspace.getSnapshot().tabs).toEqual(before);
+  expect(f.session.getSnapshot().active?.id).toBe("a");
+  expect([...authorized]).toEqual(["a"]);
+});
+
 it("reloads the original source in place, preserving filters and releasing removed files", async () => {
   const f = await fixture();
   await f.workspace.openSource(["a", "b"], "first");
@@ -523,4 +581,17 @@ it("uses descending order when no visible neighbor remains and reload restores t
   expect(f.workspace.getSnapshot().tabs[0].sourcePaths).toEqual(["a", "b", "c"]);
   await f.workspace.reloadTab(id);
   expect(f.workspace.getSnapshot().tabs[0].files.map(file => file.id)).toEqual(["a", "b", "c"]);
+});
+
+it("restores latest annotation per source after a new workspace session, independently of visits", async () => {
+  const f = await fixture();
+  f.adapter.latestAnnotated = vi.fn(async ids => ids.includes("b") ? "b" : null);
+  await f.workspace.openSource(["a", "b"], "source");
+  expect(f.workspace.getSnapshot().tabs[0].lastAnnotatedId).toBe("b");
+  await f.workspace.openSource(["c"], "other");
+  expect(f.workspace.getSnapshot().tabs[1].lastAnnotatedId).toBeUndefined();
+  const restarted = new WorkspaceSession(f.adapter, f.session);
+  await restarted.openSource(["a", "b"], "source");
+  expect(restarted.getSnapshot().tabs[0].lastAnnotatedId).toBe("b");
+  expect(f.adapter.latestAnnotated).toHaveBeenLastCalledWith(["a", "b"]);
 });

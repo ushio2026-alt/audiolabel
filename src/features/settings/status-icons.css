@@ -1,0 +1,21 @@
+.status-icon-editor { min-width: 0; width: 100%; }
+.status-icon-editor > .setting-hint { margin: 0 0 12px; }
+.status-icon-setting { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.status-icon-name { display: flex; gap: 8px; align-items: center; flex: 1; min-width: 0; }
+.dialog.status-icon-dialog { width: min(520px, calc(100vw - 32px)); }
+.status-icon-crop-layout { display: grid; grid-template-columns: minmax(0, 320px) minmax(80px, 1fr); gap: 20px; align-items: start; }
+.status-icon-crop { display: block; width: 100%; height: auto; aspect-ratio: 1; cursor: grab; touch-action: none; border-radius: 4px; }
+.status-icon-crop:active { cursor: grabbing; }
+.status-icon-crop, .status-icon-preview canvas { background: repeating-conic-gradient(var(--border) 0% 25%, var(--panel) 0% 50%) 0 / 12px 12px; }
+.status-icon-preview { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+.status-icon-preview > div { display: flex; align-items: center; gap: 8px; }
+.status-icon-preview canvas { flex-shrink: 0; }
+.status-icon-preview small { color: var(--muted); }
+.status-icon-adjust { display: flex; gap: 10px; align-items: center; margin-top: 12px; }
+.status-icon-adjust .slider { flex: 1; }
+.status-icon-adjust > span { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+
+.status-icon-animation { width: min(240px, 100%); aspect-ratio: 1; margin: auto; border: 1px solid var(--border); background: repeating-conic-gradient(var(--border) 0% 25%, var(--panel) 0% 50%) 0 / 12px 12px; }
+.status-icon-animation > img, .status-icon-animation > video { width: 100%; height: 100%; display: block; }
+.status-icon-setting { flex-wrap: wrap; }
+.status-icon-dialog .setting-hint { margin-top: 12px; }

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-import-status-icon"
+description = "Enables the import_status_icon command without any pre-configured scope."
+commands.allow = ["import_status_icon"]
+
+[[permission]]
+identifier = "deny-import-status-icon"
+description = "Denies the import_status_icon command without any pre-configured scope."
+commands.deny = ["import_status_icon"]

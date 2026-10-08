@@ -12,6 +12,8 @@ use std::{collections::HashMap, path::Path};
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Options {
     pub overlaps: bool,
+    #[serde(default)]
+    pub template_format: bool,
     #[serde(default = "default_single_record")]
     pub single_record: bool,
     #[serde(default = "default_max_issues")]
@@ -43,6 +45,7 @@ pub struct Issue {
     pub row: Option<usize>,
     pub severity: &'static str,
     pub message: String,
+    pub kind: Option<&'static str>,
 }
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,6 +69,7 @@ impl Report {
         }
         if self.issues.len() < self.limit {
             self.issues.push(Issue {
+                kind: None,
                 row: Some(row),
                 severity,
                 message,
@@ -99,6 +103,11 @@ fn check_document(
         errors: 0,
         warnings: 0,
     };
+    if options.template_format && doc.fields != document::headers(template) {
+        report.issue_count += 1;
+        report.warnings += 1;
+        report.issues.push(Issue { row: None, severity: "warning", message: "标注文件列集合或顺序与当前模板不一致".into(), kind: Some("template-format") });
+    }
     if options.single_record && doc.rows.len() > 1 {
         report.add(1, "warning", "标注文件包含多条记录，预期仅一条".into());
     }
@@ -202,6 +211,7 @@ mod tests {
     }
     fn options() -> Options {
         Options {
+            template_format: false,
             overlaps: true,
             single_record: false,
             max_issues: 200,
@@ -215,6 +225,21 @@ mod tests {
             rows,
             revision: "saved".into(),
         }
+    }
+    #[test]
+    fn format_check_is_opt_in_and_detects_order_extra_and_missing_columns() {
+        let template = crate::config::parse_template(&serde_json::from_str(crate::config::DEFAULT_TEMPLATE).unwrap()).unwrap();
+        let mut doc = document::Document { fields: document::headers(&template), rows: vec![], revision: "saved".into() };
+        let enabled = Options { template_format: true, ..options() };
+        assert_eq!(check_document(&doc, 2.0, &template, &enabled).warnings, 0);
+        doc.fields.swap(3, 4);
+        assert_eq!(check_document(&doc, 2.0, &template, &options()).warnings, 0);
+        let result = check_document(&doc, 2.0, &template, &enabled);
+        assert_eq!(result.issues[0].kind, Some("template-format"));
+        doc.fields = document::headers(&template); doc.fields.push("obsolete".into());
+        assert_eq!(check_document(&doc, 2.0, &template, &enabled).warnings, 1);
+        doc.fields.pop(); doc.fields.pop();
+        assert_eq!(check_document(&doc, 2.0, &template, &enabled).warnings, 1);
     }
     #[test]
     fn reports_range_errors_and_preserves_historical_blanks_as_warnings() {
@@ -247,7 +272,8 @@ mod tests {
             8.0,
             &template,
             &Options {
-                overlaps: false,
+                template_format: false,
+            overlaps: false,
                 ..options()
             },
         );

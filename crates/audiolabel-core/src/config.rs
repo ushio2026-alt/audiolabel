@@ -4,6 +4,7 @@ use serde_json::Value;
 use std::{collections::HashSet, io::Write, path::Path};
 
 pub const DEFAULT_CONFIG: &str = include_str!("../../../config/defaults.json");
+
 #[cfg(target_os = "macos")]
 const SHORTCUT_DEFAULTS: &str = include_str!("../../../config/shortcuts/macos.json");
 #[cfg(target_os = "windows")]
@@ -101,9 +102,15 @@ fn left_alignment() -> String {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[serde(untagged)]
+pub enum LabelWidth { Automatic(String), Pixels(u16) }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TemplateItem {
     pub field: String,
     pub widget: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_width: Option<LabelWidth>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -459,6 +466,7 @@ pub fn parse_template(value: &Value) -> Result<Template> {
                         group == id
                     })
                     .map(|f| TemplateItem {
+                        label_width: None,
                         label_placement: None,
                         content_align: None,
                         span: None,
@@ -524,7 +532,7 @@ pub fn parse_template(value: &Value) -> Result<Template> {
             layout.mode = "grid".into();
         }
         layout.align.get_or_insert_with(left_alignment);
-        let placement = layout.label_placement.take().unwrap_or_else(left_alignment);
+        let placement = layout.label_placement.take();
         let alignment = layout.control_align.take().unwrap_or_else(left_alignment);
         layout.label_align = None;
         for item in &mut group.items {
@@ -550,7 +558,9 @@ pub fn parse_template(value: &Value) -> Result<Template> {
                 item.label_placement = None;
             }
             item.label_placement
-                .get_or_insert_with(|| placement.clone());
+                .get_or_insert_with(|| placement.clone().unwrap_or_else(|| {
+                    if item.widget == "textarea" { "top".into() } else { left_alignment() }
+                }));
             item.content_align.get_or_insert_with(|| alignment.clone());
         }
     }
@@ -636,6 +646,29 @@ pub fn load_or_create(path: &Path, default: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn multiline_label_defaults_preserve_explicit_layout() {
+        let mut value = serde_json::to_value(parse_template(&serde_json::from_str(DEFAULT_TEMPLATE).unwrap()).unwrap()).unwrap();
+        value["ui"]["groups"][0]["items"][0]["widget"] = serde_json::json!("textarea");
+        value["ui"]["groups"][0]["items"][0].as_object_mut().unwrap().remove("labelPlacement");
+        assert_eq!(parse_template(&value).unwrap().ui.unwrap().groups[0].items[0].label_placement.as_deref(), Some("top"));
+        value["ui"]["groups"][0]["items"][0]["labelPlacement"] = serde_json::json!("left");
+        assert_eq!(parse_template(&value).unwrap().ui.unwrap().groups[0].items[0].label_placement.as_deref(), Some("left"));
+    }
+    #[test]
+    fn label_width_roundtrips_and_invalid_widths_fail_before_persistence() {
+        let mut value = serde_json::to_value(parse_template(&serde_json::from_str(DEFAULT_TEMPLATE).unwrap()).unwrap()).unwrap();
+        value["ui"]["groups"][0]["items"][0]["labelWidth"] = serde_json::json!("auto");
+        value["ui"]["groups"][0]["items"][1]["labelWidth"] = serde_json::json!(160);
+        let parsed = parse_template(&value).unwrap();
+        let serialized = serde_json::to_value(parsed).unwrap();
+        assert_eq!(serialized["ui"]["groups"][0]["items"][0]["labelWidth"], "auto");
+        assert_eq!(serialized["ui"]["groups"][0]["items"][1]["labelWidth"], 160);
+        for width in [serde_json::json!(0), serde_json::json!(321), serde_json::json!(100.5), serde_json::json!("wide")] {
+            value["ui"]["groups"][0]["items"][0]["labelWidth"] = width;
+            assert!(parse_template(&value).is_err());
+        }
+    }
     #[test]
     fn playback_and_time_preferences_round_trip_and_validate() {
         let directory = tempfile::tempdir().unwrap();
@@ -978,5 +1011,45 @@ mod quick_annotation_tests {
         config = original;
         config["quickAnnotations"][0]["name"] = "  ".into();
         assert!(validate_config(&config).is_err());
+    }
+    #[test]
+    fn status_icons_are_bounded_and_survive_configuration_roundtrip() {
+        let mut value: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+        value["fileStatusIcons"] = serde_json::json!({"pending": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABaElEQVR4nO3OMREAAAgAIfuX1hgM/lGAmc1rPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg+EOpMRh3LDgw/hAAAAAElFTkSuQmCC"});
+        validate_config(&value).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        atomic_json(&path, &value).unwrap();
+        assert_eq!(load_config(&path).unwrap()["fileStatusIcons"], value["fileStatusIcons"]);
+        for invalid in ["https://example.com/icon.png".to_string(), "data:image/svg+xml;base64,PHN2Zz4=".to_string(), "A".repeat(100001)] {
+            value["fileStatusIcons"]["pending"] = invalid.into();
+            assert!(validate_config(&value).is_err());
+        }
+        value["fileStatusIcons"] = serde_json::json!({});
+        validate_config(&value).unwrap();
+    }
+
+}
+
+#[cfg(test)]
+mod status_icon_size_tests {
+    use super::*;
+    #[test]
+    fn bounds_icon_size_and_roundtrips_valid_sizes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut config: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+        validate_config(&config).unwrap();
+        for size in [12, 16, 24] {
+            config["fileStatusIconSize"] = size.into();
+            validate_config(&config).unwrap();
+            atomic_json(&path, &config).unwrap();
+            assert_eq!(load_config(&path).unwrap()["fileStatusIconSize"], size);
+        }
+        for size in [serde_json::json!(11), serde_json::json!(25), serde_json::json!(16.5)] {
+            config["fileStatusIconSize"] = size;
+            assert!(validate_config(&config).is_err());
+            assert_eq!(load_config(&path).unwrap()["fileStatusIconSize"], 24);
+        }
     }
 }

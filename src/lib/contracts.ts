@@ -35,6 +35,8 @@ export type TemplateGroupLayout = {
 export type TemplateItem = {
   field: string;
   widget: Widget;
+  /** Undefined keeps the standard width; auto fits the text; numbers are CSS pixels. */
+  labelWidth?: "auto" | number;
   /** Read compatibility for v1/v2; normalized to span. */
   width?: "full" | "half";
   span?: "auto" | "full";
@@ -70,6 +72,8 @@ export type QuickAnnotation = {
 };
 export type AppConfig = {
   quickAnnotations?: QuickAnnotation[];
+  fileStatusIcons?: import("../features/workbench/FileStatusIcon").FileStatusIcons;
+  fileStatusIconSize?: number;
   schemaVersion: number;
   appearance?: import("../features/settings/appearance").AppearanceConfig;
   logging: {
@@ -116,7 +120,12 @@ export type AppConfig = {
     allowedOrigins?: string[];
   }>;
 };
+export type AnnotationFormat = "txt" | "tsv" | "csv" | "json";
+export type AnnotationActivity = { id: number; fileId: string; fileName: string; path: string; action: string; time: string; rows: number };
+export type RepairPlan = { path: string; format: AnnotationFormat; revision: string; rows: number; currentFields: string[]; targetFields: string[]; removedFields: string[]; addedFields: string[] };
+export type SavedLabels = { document: LabelDocument; warnings: string[]; activity?: AnnotationActivity[] | null };
 export type Boot = {
+  activity?: AnnotationActivity[];
   platform?: "macos" | "windows" | "linux" | "browser";
   config: AppConfig;
   template: Template;
@@ -203,6 +212,12 @@ export type AudioDevices = {
   selected: string | null;
 };
 export interface DesktopClient {
+  importStatusIcon?(bytes: Uint8Array): Promise<string>;
+  readStatusIcon?(asset: string): Promise<Uint8Array>;
+  latestAnnotated?(fileIds: string[]): Promise<string | null>;
+  previewAnnotationFormat?(value: Template, format: AnnotationFormat, row: Row): Promise<string>;
+  planAnnotationRepair?(fileId: string, template: TemplateRef): Promise<RepairPlan>;
+  repairAnnotationFormat?(fileId: string, template: TemplateRef, expectedRevision: string): Promise<SavedLabels & { backup: string }>;
   revealFile(fileId: string): Promise<void>;
   previewLabels(fileId: string): Promise<LabelFilePreview>;
   listTemplates?(): Promise<Template[]>;
@@ -224,7 +239,8 @@ export interface DesktopClient {
     expectedRevision: string,
     rows: Row[],
     template?: TemplateRef,
-  ): Promise<{ document: LabelDocument; warnings: string[] }>;
+    action?: string,
+  ): Promise<SavedLabels>;
   play(
     fileId: string,
     start: number,

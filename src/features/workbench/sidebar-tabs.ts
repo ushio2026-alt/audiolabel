@@ -39,7 +39,7 @@ export function remainingTabs<T extends Tab>(
 
 /** Unlimited independent instances; duplicate kinds are intentionally not deduplicated. */
 export class SidebarTabs {
-  private serial = 0;
+  private ordinals = { statistics: 0, checks: 0, pomodoro: 0 };
   private state: {
     tabs: {
       id: string;
@@ -62,7 +62,7 @@ export class SidebarTabs {
     this.listeners.forEach((fn) => fn());
   }
   open = (kind?: "pomodoro" | "checks") => {
-    const ordinal = ++this.serial,
+    const ordinal = ++this.ordinals[kind ?? "statistics"],
       id = `${kind ?? "statistics"}-${ordinal}`;
     this.publish({
       tabs: [
@@ -78,7 +78,8 @@ export class SidebarTabs {
       this.activate(tab.id);
       return;
     }
-    this.serial = Math.max(this.serial, tab.ordinal);
+    const kind = tab.kind ?? "statistics";
+    this.ordinals[kind] = Math.max(this.ordinals[kind], tab.ordinal);
     this.publish({ tabs: [...this.state.tabs, tab], activeId: tab.id });
   };
   activate = (id: string) => {

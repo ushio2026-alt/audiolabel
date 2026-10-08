@@ -9,6 +9,7 @@ pub mod database;
 pub mod document;
 pub mod extensions;
 pub mod project;
+pub mod status_icons;
 
 use serde::Serialize;
 

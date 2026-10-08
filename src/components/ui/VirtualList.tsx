@@ -2,7 +2,7 @@ import { ScrollArea } from "./scroll-area";
 import { IconButton } from "./controls";
 import { ArrowUp, LocateFixed } from "lucide-react";
 import { t } from "../../lib/i18n";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 /** Fixed row geometry bounds DOM work independently of dataset size. */
 export function VirtualList<T>({
@@ -31,8 +31,10 @@ export function VirtualList<T>({
   empty?: ReactNode;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const rows = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(0);
   const [height, setHeight] = useState(400);
+  const activeKey = items[activeIndex] === undefined ? undefined : itemKey(items[activeIndex]);
   useEffect(() => {
     const element = host.current!;
     const observer = new ResizeObserver(([entry]) =>
@@ -41,14 +43,21 @@ export function VirtualList<T>({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const element = host.current!;
-    if (activeIndex < 0) return;
-    const y = activeIndex * rowHeight;
-    if (y < element.scrollTop) element.scrollTop = y;
-    else if (y + rowHeight > element.scrollTop + element.clientHeight)
-      element.scrollTop = y + rowHeight - element.clientHeight;
-  }, [activeIndex, rowHeight]);
+    if (activeIndex < 0 || activeKey === undefined || !rows.current || !element.clientHeight) return;
+    // Rows start after the sticky header; that header also occludes the viewport top.
+    const inset = rows.current.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop;
+    const y = inset + activeIndex * rowHeight;
+    if (y < element.scrollTop + inset || y + rowHeight > element.scrollTop + element.clientHeight) {
+      // Reveal only when clipped; leave half a page of context for subsequent files.
+      element.scrollTop = Math.max(0, Math.min(
+        element.scrollHeight - element.clientHeight,
+        y + rowHeight / 2 - inset - (element.clientHeight - inset) / 2,
+      ));
+      setTop(Math.floor(element.scrollTop / rowHeight) * rowHeight);
+    }
+  }, [activeIndex, activeKey, rowHeight, height]);
   const start = Math.max(
     0,
     Math.min(
@@ -109,7 +118,7 @@ export function VirtualList<T>({
       <div style={{ minWidth, width: "100%" }}>
         {header}
         {!items.length && empty}
-        <div style={{ height: items.length * rowHeight, position: "relative" }}>
+        <div ref={rows} className="virtual-list-rows" style={{ height: items.length * rowHeight, position: "relative" }}>
           {items.slice(start, end).map((item, i) => (
             <div
               key={itemKey(item)}

@@ -5,16 +5,20 @@ import { Checkbox, Input, Select } from "../../components/ui/controls";
 import { ScrollArea } from "../../components/ui/scroll-area";
 import { t } from "../../lib/i18n";
 import { checkFile, native } from "../../lib/desktop";
-import type { FileItem, Template } from "../../lib/contracts";
+import type { DesktopClient, FileItem, Template } from "../../lib/contracts";
 import { templateRef } from "../templates/template-model";
 import { ChecksSession, defaultCheckOptions, type CheckResult } from "./checks-session";
+import { AnnotationRepairDialog, type Repair } from "./AnnotationRepairDialog";
 import "./checks.css";
 
-export function ChecksPane({ files, activeId, template, documentVersion, enabled, reloadVersion, dirty, onLocate, maxIssues = defaultCheckOptions.maxIssues }: {
+export function ChecksPane({ client, repair, files, activeId, template, documentVersion, enabled, reloadVersion, dirty, onLocate, maxIssues = defaultCheckOptions.maxIssues }: {
+  client?: DesktopClient; repair?: Repair;
   files: FileItem[]; activeId?: string; template: Template; documentVersion: number;
   enabled: boolean; reloadVersion: number; dirty: boolean; onLocate: (issue: CheckResult) => Promise<void>;
   maxIssues?: number;
 }) {
+  const [repairIssue, setRepairIssue] = useState<CheckResult>();
+  const reference = useMemo(() => templateRef(template), [template]);
   const session = useMemo(() => new ChecksSession(checkFile), []);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [scope, setScope] = useState("current");
@@ -53,6 +57,7 @@ export function ChecksPane({ files, activeId, template, documentVersion, enabled
         <label>{t("最长时长（秒）")}<Input type="number" min={0} max={86400} step="0.1" value={options.maxDuration} disabled={running} onChange={e => setOptions({ ...options, maxDuration: e.currentTarget.valueAsNumber })} /></label>
       </div>
       <div className="checks-toggles">
+        <Checkbox label={t("标注文件格式与当前模板匹配")} checked={!!options.templateFormat} disabled={running} onChange={templateFormat => setOptions({ ...options, templateFormat })} />
         <Checkbox label={t("提示标注重叠")} checked={options.overlaps} disabled={running} onChange={overlaps => setOptions({ ...options, overlaps })} />
         <Checkbox label={t("每个文件仅一条标注")} checked={options.singleRecord} disabled={running} onChange={singleRecord => setOptions({ ...options, singleRecord })} />
       </div>
@@ -75,7 +80,8 @@ export function ChecksPane({ files, activeId, template, documentVersion, enabled
     <ol ref={results} className="check-results" start={currentPage * pageSize + 1}>
       {state.issues.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((issue, index) => <li key={`${currentPage}-${index}`} data-severity={issue.severity}>
         <div className="check-issue-title">{issue.severity === "error" ? <CircleAlert size={15} /> : <AlertTriangle size={15} />}<strong>{issue.fileName}</strong></div>
-        <p>{issue.row === null ? t("文件读取或格式错误") : t("第 {0} 条标注", [issue.row + 1])} · {t(issue.message)}</p>
+        <p>{issue.kind === "template-format" ? t("模板格式不匹配") : issue.row === null ? t("文件读取或格式错误") : t("第 {0} 条标注", [issue.row + 1])} · {t(issue.message)}</p>
+        {issue.kind === "template-format" && client && repair && <Button size="small" variant="outline" disabled={running || dirty} onClick={() => setRepairIssue(issue)}>{t("修复为模板格式")}</Button>}
         <Button size="small" variant="ghost" disabled={locating || dirty} onClick={async () => {
           setLocating(true); setLocateError("");
           try { await onLocate(issue); } catch (error) { setLocateError(error instanceof Error ? error.message : String(error)); }
@@ -93,5 +99,6 @@ export function ChecksPane({ files, activeId, template, documentVersion, enabled
       </div>
       <label className="checks-page-size">{t("每页")}<Select label={t("每页结果数")} value={String(pageSize)} onChange={value => { setPageSize(Number(value)); changePage(0); }} options={[20, 50, 100].map(value => ({ value: String(value), label: t("{0} 项", [value]) }))} /></label>
     </nav>}
+    {repairIssue && client && repair && <AnnotationRepairDialog issue={repairIssue} reference={reference} client={client} repair={repair} onClose={() => setRepairIssue(undefined)} />}
   </section>;
 }

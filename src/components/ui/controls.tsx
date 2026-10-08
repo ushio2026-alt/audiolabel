@@ -140,7 +140,7 @@ export function Checkbox({
   const generatedId = useId();
   const id = providedId ?? generatedId;
   return (
-    <div className="checkbox-field">
+    <label className="checkbox-field" htmlFor={id}>
       <CheckboxPrimitive.Root
         id={id}
         aria-label={hideLabel ? label : undefined}
@@ -151,7 +151,7 @@ export function Checkbox({
         onCheckedChange={(v) => onChange(v === true)}
         disabled={disabled}
       >
-        <CheckboxPrimitive.Indicator>
+        <CheckboxPrimitive.Indicator className="checkbox-indicator">
           {checked === "indeterminate" ? (
             <span aria-hidden="true">−</span>
           ) : (
@@ -159,8 +159,8 @@ export function Checkbox({
           )}
         </CheckboxPrimitive.Indicator>
       </CheckboxPrimitive.Root>
-      {!hideLabel && <label htmlFor={id}>{label}</label>}
-    </div>
+      {!hideLabel && <span>{label}</span>}
+    </label>
   );
 }
 export function IconButton({
@@ -204,6 +204,7 @@ export function Dialog({
   className = "",
   frosted = false,
   onAfterClose,
+  inlinePreview = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -217,9 +218,30 @@ export function Dialog({
   className?: string;
   frosted?: boolean;
   onAfterClose?: () => void;
+  inlinePreview?: boolean;
 }) {
   const content = useRef<HTMLDivElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
+  const contents = (
+    <>
+      {!inlinePreview && <div className="dialog-heading">
+        <div>
+          <DialogPrimitive.Title>{title}</DialogPrimitive.Title>
+          <DialogPrimitive.Description>{description}</DialogPrimitive.Description>
+        </div>
+        <IconButton label={t("关闭弹窗")} onClick={onClose} disabled={busy || inlinePreview}>
+          <X size={16} />
+        </IconButton>
+      </div>}
+      <div className="dialog-body">{children}</div>
+      {footer && <div className="dialog-footer">{footer}</div>}
+    </>
+  );
+  if (inlinePreview) return open ? (
+    <div className={`dialog dialog-inline ${className}`} role="group" aria-label={title}>
+      {contents}
+    </div>
+  ) : null;
   return (
     <DialogPrimitive.Root
       open={open}
@@ -240,7 +262,7 @@ export function Dialog({
                 ? document.activeElement
                 : null;
             const input = content.current?.querySelector<HTMLElement>(
-              ".dialog-body input,.dialog-body textarea",
+              ".dialog-body input,.dialog-body textarea,.dialog-body [data-dialog-autofocus]",
             );
             if (input) {
               e.preventDefault();
@@ -265,19 +287,7 @@ export function Dialog({
               e.preventDefault();
           }}
         >
-          <div className="dialog-heading">
-            <div>
-              <DialogPrimitive.Title>{title}</DialogPrimitive.Title>
-              <DialogPrimitive.Description>
-                {description}
-              </DialogPrimitive.Description>
-            </div>
-            <IconButton label={t("关闭弹窗")} onClick={onClose} disabled={busy}>
-              <X size={16} />
-            </IconButton>
-          </div>
-          <div className="dialog-body">{children}</div>
-          {footer && <div className="dialog-footer">{footer}</div>}
+          {contents}
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
@@ -446,7 +456,7 @@ export function RadioGroup({
       disabled={disabled}
     >
       {options.map((option, index) => (
-        <div className="radio-option" key={option.value}>
+        <label className="radio-option" htmlFor={`${id}-${index}`} key={option.value}>
           <RadioPrimitive.Item
             className="radio"
             id={`${id}-${index}`}
@@ -454,8 +464,8 @@ export function RadioGroup({
           >
             <RadioPrimitive.Indicator className="radio-indicator" />
           </RadioPrimitive.Item>
-          <label htmlFor={`${id}-${index}`}>{option.label}</label>
-        </div>
+          <span>{option.label}</span>
+        </label>
       ))}
     </RadioPrimitive.Root>
   );

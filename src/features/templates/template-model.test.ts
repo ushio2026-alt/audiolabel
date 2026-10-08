@@ -284,3 +284,30 @@ it("migrates v3 group internals into independent fields without changing saved d
   expect(parseTemplate(next)).toEqual(next);
   expect(() => parseTemplate({ ...next, schemaVersion: 3 })).toThrow();
 });
+
+it("round-trips per-field label width without changing the data schema and rejects invalid widths", () => {
+  const value = template();
+  value.ui!.groups[0].items[0].labelWidth = "auto";
+  value.ui!.groups[0].items[1].labelWidth = 160;
+  const parsed = parseTemplate(JSON.parse(JSON.stringify(value)));
+  expect(parsed.ui!.groups[0].items.map(i => i.labelWidth).slice(0, 2)).toEqual(["auto", 160]);
+  expect(parsed.fields).toEqual(value.fields);
+  for (const width of [0, 31, 321, 100.5, "wide", null]) {
+    const source = JSON.parse(JSON.stringify(value));
+    source.ui.groups[0].items[0].labelWidth = width;
+    expect(() => parseTemplate(source)).toThrow();
+  }
+});
+
+it("defaults multiline labels above the control while retaining explicit layout", () => {
+  const source = parseTemplate(raw);
+  const item = source.ui!.groups[0].items[0];
+  item.widget = "textarea";
+  delete item.labelPlacement;
+  expect(parseTemplate(source).ui!.groups[0].items[0].labelPlacement).toBe("top");
+  item.labelPlacement = "left";
+  expect(parseTemplate(source).ui!.groups[0].items[0].labelPlacement).toBe("left");
+  item.widget = "input";
+  delete item.labelPlacement;
+  expect(parseTemplate(source).ui!.groups[0].items[0].labelPlacement).toBe("left");
+});

@@ -1,0 +1,22 @@
+import { expect, it } from "vitest";
+import raw from "../../../config/templates/wake-word.json";
+import { parseTemplate, orderedFields, templateHeaders } from "./template-model";
+import { previewFormat } from "./AnnotationFormatPreview";
+it("orders table fields and file preview by groups and items, including newly added fields", () => {
+  const template = parseTemplate(raw);
+  template.ui!.groups.reverse();
+  template.ui!.groups[0].items.reverse();
+  template.fields.push({ key: "new_field", label: "new", kind: "text", required: false, default: "" });
+  template.ui!.groups[0].items.unshift({ field: "new_field", widget: "input" });
+  const expected = template.ui!.groups.flatMap(g => g.items.map(i => i.field));
+  expect(orderedFields(template).map(f => f.key)).toEqual(expected);
+  expect(templateHeaders(template)).toEqual(["start_sec", "end_sec", "duration_sec", ...expected]);
+  const row = { start_sec: "0.000", end_sec: "1.000", duration_sec: "1.000", new_field: 'comma,tab\tquote"\nline' };
+  const csv = previewFormat(template, "csv", row);
+  expect(csv.split("\n")[0]).toBe(templateHeaders(template).join(","));
+  expect(csv).toContain('"comma,tab\tquote""\nline"');
+  expect(previewFormat(template, "txt", row)).toBe(previewFormat(template, "tsv", row));
+  const json = JSON.parse(previewFormat(template, "json", row));
+  expect(json.fields).toEqual(templateHeaders(template));
+  expect(json.rows[0].new_field).toBe(row.new_field);
+});

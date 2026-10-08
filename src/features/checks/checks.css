@@ -3,11 +3,13 @@
 .checks-scroll-content { position: relative; padding: 12px; }
 .checks-controls { display: flex; flex-direction: column; gap: 12px; }
 .checks-controls p, .checks-summary { color: var(--muted); margin: 0; }
-.checks-controls label { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.checks-controls label:not(.checkbox-field) { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .checks-controls label .input, .checks-controls label .select-trigger { width: 100%; min-width: 0; }
 .checks-duration { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .checks-toggles { display: flex; flex-wrap: wrap; gap: 10px 16px; }
-.checks-toggles .checkbox-field { min-width: 0; }
+.checks-toggles .checkbox-field { min-width: 0; align-items: flex-start; }
+.checks-toggles .checkbox { margin-top: 2px; }
+.checks-toggles .checkbox-field > span { min-width: 0; overflow-wrap: anywhere; }
 .checks-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .checks-summary { display: flex; flex-direction: column; gap: 6px; padding: 10px; margin-block: 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); }
 .checks-counts { display: flex; flex-wrap: wrap; gap: 6px; }

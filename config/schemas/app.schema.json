@@ -844,6 +844,29 @@
           "type": "boolean"
         }
       }
+    },
+    "fileStatusIconSize": {
+      "type": "integer",
+      "minimum": 12,
+      "maximum": 24
+    },
+    "fileStatusIcons": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "annotated": {
+          "$ref": "#/$defs/statusIcon"
+        },
+        "skipped": {
+          "$ref": "#/$defs/statusIcon"
+        },
+        "pending": {
+          "$ref": "#/$defs/statusIcon"
+        },
+        "invalid": {
+          "$ref": "#/$defs/statusIcon"
+        }
+      }
     }
   },
   "required": [
@@ -882,6 +905,43 @@
           "pattern": "^#[0-9a-fA-F]{6}$"
         }
       }
+    },
+    "statusIconPng": {
+      "type": "string",
+      "maxLength": 100000,
+      "pattern": "^data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACA[A-Za-z0-9+/]*={0,2}$"
+    },
+    "statusIcon": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/statusIconPng"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "asset",
+            "fit",
+            "poster"
+          ],
+          "properties": {
+            "asset": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}\\.(gif|webm)$"
+            },
+            "fit": {
+              "enum": [
+                "contain",
+                "cover",
+                "fill"
+              ]
+            },
+            "poster": {
+              "$ref": "#/$defs/statusIconPng"
+            }
+          }
+        }
+      ]
     }
   }
 }

@@ -1,5 +1,5 @@
 import { ChoicePicker } from "../../components/ui/choice-picker";
-import { displayField, multiValues } from "../templates/template-model";
+import { displayField, multiValues, orderedFields } from "../templates/template-model";
 import {
   useId,
   useRef,
@@ -71,6 +71,7 @@ export function StatisticsPane({
   onClearMatch: () => void;
 }) {
   useLocale();
+  const templateFields = orderedFields(template);
   const conditionId = useId();
   const [metric, setMetric] = useState<ChartMetric>("rows");
   const displayOptions = (["pie", "donut", "column", "table"] as const).map(
@@ -97,7 +98,7 @@ export function StatisticsPane({
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [scope, setScope] = useState("workspace");
   const [query, setQuery] = useState<StatisticsQuery>({
-    fields: [template.fields[0]?.key ?? "wake_word"],
+    fields: [templateFields[0]?.key ?? "wake_word"],
     conditions: [],
   });
   const [mode, setMode] = useState<DisplayMode>("pie"),
@@ -112,9 +113,9 @@ export function StatisticsPane({
   const [discovered, setDiscovered] = useState<string[]>([]);
   const [fieldValues, setFieldValues] = useState<Record<string, string[]>>({});
   const [draftCondition, setDraftCondition] = useState({
-    field: template.fields[0]?.key ?? "wake_word",
+    field: templateFields[0]?.key ?? "wake_word",
     kind: "value",
-    value: conditionInput(template.fields[0]).initialValue,
+    value: conditionInput(templateFields[0]).initialValue,
   });
   useEffect(() => {
     try {
@@ -185,7 +186,7 @@ export function StatisticsPane({
     return <div className="empty-state">{t("打开工作区后查看统计")}</div>;
   const fields = [
     ...new Set([
-      ...template.fields.map((f) => f.key),
+      ...templateFields.map((f) => f.key),
       ...discovered,
       ...query.fields,
       ...query.conditions.map((c) => c.field),

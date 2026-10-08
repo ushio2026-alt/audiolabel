@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
 import validate from "./generated/config-validator.js";
 import defaults from "../../config/defaults.json";
+it("keeps legacy icon sizing optional and rejects unsafe or fractional persisted sizes", () => {
+  expect(validate(defaults)).toBe(true);
+  for (const fileStatusIconSize of [12, 16, 24]) expect(validate({ ...defaults, fileStatusIconSize })).toBe(true);
+  for (const fileStatusIconSize of [0, 11, 25, 16.5, null, "24"]) expect(validate({ ...defaults, fileStatusIconSize })).toBe(false);
+});
 it("validates reference capacities, units and optional timeline colors", () => {
   const editor = { references: { maxLines: 2, unit: "milliseconds" }, display: { playheadColor: "#123456", selectionBoundaryColor: "#abcdef", referenceLineColor: null } };
   expect(validate({ ...defaults, editor })).toBe(true);
@@ -52,4 +57,12 @@ it("defaults to four grouping fields and accepts older file-only statistics sett
       statistics: { maxFiles: 50000, maxGroupFields: 12 },
     }),
   ).toBe(true);
+});
+
+it("bounds status icons to four known states and cropped 128px PNG data", () => {
+  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABaElEQVR4nO3OMREAAAgAIfuX1hgM/lGAmc1rPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg+EOpMRh3LDgw/hAAAAAElFTkSuQmCC";
+  expect(validate({ ...defaults, fileStatusIcons: { pending: png } })).toBe(true);
+  expect(validate({ ...defaults, fileStatusIcons: {} })).toBe(true);
+  for (const fileStatusIcons of [{ other: png }, { pending: "https://example.com/icon.png" }, { pending: "data:image/svg+xml;base64,PHN2Zz4=" }, { pending: png + "A".repeat(100000) }])
+    expect(validate({ ...defaults, fileStatusIcons })).toBe(false);
 });

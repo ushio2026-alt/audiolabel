@@ -1,6 +1,8 @@
 import { decodeAnalysis } from "./analysis-wire";
 import {
   parseTemplate,
+  orderedFields,
+  templateHeaders,
   templateKey,
 } from "../features/templates/template-model";
 import {
@@ -13,6 +15,7 @@ import type { CheckFile, CheckReport } from "../features/checks/checks-session";
 import template from "../../config/templates/wake-word.json";
 import type {
   AppConfig,
+  AnnotationActivity,
   DesktopClient,
   LabelDocument,
   Opened,
@@ -21,6 +24,12 @@ import type {
 
 export const native = isTauri();
 const nativeClient: DesktopClient = {
+  importStatusIcon: bytes => invoke("import_status_icon", bytes),
+  readStatusIcon: async asset => new Uint8Array(await invoke<ArrayBuffer>("read_status_icon", { asset })),
+  latestAnnotated: fileIds => invoke("latest_annotated", { fileIds }),
+  previewAnnotationFormat: (value, format, row) => invoke("preview_annotation_format", { value, format, row }),
+  planAnnotationRepair: (fileId, template) => invoke("plan_annotation_repair", { fileId, template }),
+  repairAnnotationFormat: (fileId, template, expectedRevision) => invoke("repair_annotation_format", { fileId, template, expectedRevision }),
   revealFile: (fileId) => invoke("reveal_file", { fileId }),
   previewLabels: (fileId) => invoke("preview_labels", { fileId }),
   listTemplates: () => invoke("list_templates"),
@@ -39,8 +48,8 @@ const nativeClient: DesktopClient = {
   importLocal: (paths) => invoke("import_local", { paths }),
   removeLocal: (fileId) => invoke("remove_local", { fileId }),
   openAudio: (fileId) => invoke("open_audio", { fileId }),
-  saveLabels: (fileId, expectedRevision, rows, template) =>
-    invoke("save_labels", { fileId, expectedRevision, rows, template }),
+  saveLabels: (fileId, expectedRevision, rows, template, action) =>
+    invoke("save_labels", { fileId, expectedRevision, rows, template, action }),
   play: (fileId, start, end, channels) =>
     invoke("play_audio", { fileId, start, end, channels }),
   stop: () => invoke("stop_audio"),
@@ -56,10 +65,13 @@ const nativeClient: DesktopClient = {
 
 // An explicit, session-only preview adapter. It never reads or writes user audio.
 const documents = new Map<string, LabelDocument>();
+const activity: AnnotationActivity[] = [];
 export const checkFile: CheckFile = async (fileId, template, options) => {
   if (native) return invoke("check_annotations", { fileId, template, options });
   const doc = documents.get(fileId);
   const report: CheckReport = { revision: doc?.revision ?? "0", rows: doc?.rows.length ?? 0, issues: [], issueCount: 0, errors: 0, warnings: 0 };
+  if (options.templateFormat && doc && JSON.stringify(doc.fields) !== JSON.stringify(templateHeaders(activeTemplate)))
+    report.issues.push({ row: null, severity: "warning", kind: "template-format", message: "标注文件列集合或顺序与当前模板不一致" });
   if (options.singleRecord && report.rows > 1)
     report.issues.push({ row: 1, severity: "warning", message: "标注文件包含多条记录，预期仅一条" });
   for (const [index, row] of (doc?.rows ?? []).entries()) {
@@ -91,7 +103,38 @@ let activeTemplate = initialTemplate;
 const previewTemplates: Template[] = [initialTemplate];
 const templateRevisions = new Map<string, number>();
 const previewBindings = new Map<string, Template>();
+function recordDemoActivity(fileId: string, action: string, rows: number) {
+  const file = demoFiles.find(f => f.id === fileId);
+  activity.unshift({ id: previewRevision, fileId, fileName: file?.name ?? fileId, path: file?.path ?? fileId, time: new Date().toISOString(), action, rows });
+  activity.splice(1000);
+  return [...activity];
+}
+const demoIcons = new Map<string, Uint8Array>();
 const demo: DesktopClient = {
+  importStatusIcon: async bytes => {
+    if (!bytes.length || bytes.length > 15 * 1024 * 1024) throw new Error("图标文件不能超过 15MB");
+    const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", Uint8Array.from(bytes)))].map(v => v.toString(16).padStart(2, "0")).join("");
+    const ext = bytes[0] === 71 ? "gif" : "webm", asset = `${hash}.${ext}`;
+    demoIcons.set(asset, bytes.slice()); return asset;
+  },
+  readStatusIcon: async asset => { const bytes = demoIcons.get(asset); if (!bytes) throw new Error("图标文件不存在"); return bytes; },
+  latestAnnotated: async ids => activity.find(item => ids.includes(item.fileId))?.fileId ?? null,
+  planAnnotationRepair: async (fileId, reference) => {
+    if (templateKey(activeTemplate) !== `${reference.id}:${reference.revision}`) throw new Error("模板已切换");
+    const doc = documents.get(fileId);
+    if (!doc) throw new Error("标注文件不存在，无需转换");
+    const targetFields = templateHeaders(activeTemplate);
+    return { path: fileId + ".txt", format: "txt", revision: doc.revision, rows: doc.rows.length, currentFields: doc.fields, targetFields, removedFields: doc.fields.filter(f => !targetFields.includes(f)), addedFields: targetFields.filter(f => !doc.fields.includes(f)) };
+  },
+  repairAnnotationFormat: async (fileId, reference, expected) => {
+    if (templateKey(activeTemplate) !== `${reference.id}:${reference.revision}`) throw new Error("模板已切换");
+    const current = documents.get(fileId);
+    if (!current || current.revision !== expected) throw new Error("文件已变化，请重新检查");
+    const fields = templateHeaders(activeTemplate);
+    const document = { fields, rows: current.rows.map(row => Object.fromEntries(fields.map(f => [f, row[f] ?? ""]))), revision: `preview-${++previewRevision}` };
+    documents.set(fileId, document);
+    return { document, activity: recordDemoActivity(fileId, "修复为模板格式", document.rows.length), warnings: ["演示模式：仅转换本页会话内容，未写入文件"], backup: "演示模式不创建磁盘备份" };
+  },
   revealFile: async () => { throw new Error("请在桌面应用中打开文件所在位置"); },
   previewLabels: async () => {
     throw new Error("浏览器演示没有磁盘标注文件，请在桌面应用中预览");
@@ -161,6 +204,7 @@ const demo: DesktopClient = {
   retainLocal: async () => {},
   bootstrap: async () => ({
     platform: "browser",
+    activity: [...activity],
     config: config as AppConfig,
     template: initialTemplate,
     configPath: "桌面应用的系统配置目录/settings.json",
@@ -195,7 +239,7 @@ const demo: DesktopClient = {
         "start_sec",
         "end_sec",
         "duration_sec",
-        ...activeTemplate.fields.map((f) => f.key),
+        ...orderedFields(activeTemplate).map((f) => f.key),
       ],
       rows: [],
       revision: "preview-0",
@@ -212,7 +256,7 @@ const demo: DesktopClient = {
       documentError: null,
     } satisfies Opened;
   },
-  saveLabels: async (fileId, expectedRevision, rows, reference) => {
+  saveLabels: async (fileId, expectedRevision, rows, reference, action = "保存标注") => {
     if (
       reference &&
       templateKey(activeTemplate) !==
@@ -223,26 +267,12 @@ const demo: DesktopClient = {
     if (previous && previous.revision !== expectedRevision)
       throw new Error("演示版本冲突");
     const document = {
-      fields: [
-        "start_sec",
-        "end_sec",
-        "duration_sec",
-        ...activeTemplate.fields.map((f) => f.key),
-        ...(previous?.fields.filter(
-          (f) =>
-            ![
-              "start_sec",
-              "end_sec",
-              "duration_sec",
-              ...activeTemplate.fields.map((v) => v.key),
-            ].includes(f),
-        ) ?? []),
-      ],
+      fields: [...new Set([...(previous?.fields ?? []), ...templateHeaders(activeTemplate)])],
       rows: structuredClone(rows),
       revision: `preview-${++previewRevision}`,
     };
     documents.set(fileId, document);
-    return { document, warnings: ["演示模式：仅保存在本页会话中，未写入文件"] };
+    return { document, activity: recordDemoActivity(fileId, action, rows.length), warnings: ["演示模式：仅保存在本页会话中，未写入文件"] };
   },
   play: async () => {
     throw new Error(
@@ -289,6 +319,6 @@ export const statisticsAdapter = native
   ? nativeStatistics
   : previewStatistics(
       documents,
-      template.fields.map((f) => f.key),
+      orderedFields(parseTemplate(template)).map((f) => f.key),
       () => activeTemplate,
     );
