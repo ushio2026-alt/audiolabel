@@ -67,7 +67,7 @@ async function main(mode) {
   if (release && !release.draft) throw new Error("Release is already published; refusing to replace existing binaries.");
   if (mode === "prepare") {
     const body = readFileSync(`docs/releases/${tag}.md`, "utf8").trim();
-    if (body.length < 100) throw new Error("Release notes must include features and installation instructions.");
+    if (body.length < 100) throw new Error("Release notes must describe new features, fixes and improvements.");
     const properties = { tag_name: tag, target_commitish: sha, name: `AudioLabel ${tag}`, body, draft: true, prerelease: false };
     release = release ? await api(`/releases/${release.id}`, { method: "PATCH", body: properties })
       : await api("/releases", { method: "POST", body: properties });
