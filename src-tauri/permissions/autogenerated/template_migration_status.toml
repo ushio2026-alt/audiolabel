@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-template-migration-status"
+description = "Enables the template_migration_status command without any pre-configured scope."
+commands.allow = ["template_migration_status"]
+
+[[permission]]
+identifier = "deny-template-migration-status"
+description = "Denies the template_migration_status command without any pre-configured scope."
+commands.deny = ["template_migration_status"]

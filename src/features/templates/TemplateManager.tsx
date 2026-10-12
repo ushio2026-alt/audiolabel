@@ -1,7 +1,7 @@
 import { KeyboardActions } from "../shortcuts/ShortcutContext";
 import { useFieldDrag } from "./use-field-drag";
 import { t, useLocale } from "../../lib/i18n";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useMemo, useSyncExternalStore } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -13,6 +13,7 @@ import {
   Upload,
   Save,
   Maximize2,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import {
@@ -52,6 +53,8 @@ import {
 import { AnnotationFormatPreview } from "./AnnotationFormatPreview";
 import { TemplateFields } from "./TemplateFields";
 import { AnnotationForm } from "./AnnotationForm";
+import { TemplateMigrationSession, type MigrationAdapter } from "./template-migration-session";
+import { TemplateMigrationDialog } from "./TemplateMigrationDialog";
 import { GroupLayoutEditor } from "./GroupLayoutEditor";
 import { errorText } from "../../lib/desktop";
 import { exportTemplate } from "./template-files";
@@ -76,6 +79,7 @@ const widgetNames: Record<Widget, string> = {
 };
 const freshField = (n: number): Field => ({
   key: `field_${n}`,
+  identity: crypto.randomUUID(),
   label: "新字段",
   kind: "text",
   required: false,
@@ -88,6 +92,7 @@ export function TemplateManager({
   fileName,
   format = "txt",
   onApply,
+  migration,
   onClose,
 }: {
   active: Template;
@@ -96,6 +101,7 @@ export function TemplateManager({
   fileName?: string;
   format?: AnnotationFormat;
   onApply: (ref: TemplateRef) => Promise<boolean>;
+  migration?: MigrationAdapter;
   onClose: () => void;
 }) {
   useLocale();
@@ -108,12 +114,22 @@ export function TemplateManager({
   const [preview, setPreview] = useState<Row>(() => defaults(active)),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
-    [busy, setBusy] = useState(false),
+    [localBusy, setBusy] = useState(false),
     [loading, setLoading] = useState(true),
     [discard, setDiscard] = useState<(() => void) | null>(null);
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
   const [expandedPreview, setExpandedPreview] = useState(false);
   const [deleteRevision, setDeleteRevision] = useState<Template | null>(null);
+  const adapter = useRef(migration); adapter.current=migration;
+  const migrationSession = useMemo(() => new TemplateMigrationSession({
+    plan: request => { if (!adapter.current) throw new Error("当前环境不支持模板迁移"); return adapter.current.plan(request); },
+    apply: id => { if (!adapter.current) throw new Error("当前环境不支持模板迁移"); return adapter.current.apply(id); },
+    status: () => adapter.current?.status() ?? Promise.resolve(null),
+    recover: () => { if (!adapter.current) throw new Error("当前环境不支持模板迁移"); return adapter.current.recover(); },
+  }), []);
+  const migrationState = useSyncExternalStore(migrationSession.subscribe,migrationSession.getSnapshot);
+  useEffect(() => () => migrationSession.dispose(), [migrationSession]);
+  const busy = localBusy || ['checking','confirm','running','recovering','recoveryRequired'].includes(migrationState.phase);
   const upload = useRef<HTMLInputElement>(null);
   const operating = useRef(false);
   useEffect(() => {
@@ -154,6 +170,12 @@ export function TemplateManager({
     setError("");
     setNotice("");
   };
+  useEffect(() => {
+    if (!migrationState.result) return;
+    const saved=migrationState.result.template;
+    setLibrary(items => [...items.filter(item=>templateKey(item)!==templateKey(saved)),saved]);
+    load(saved); setNotice("模板和标注字段已同步，原文备份已保留"); setError(migrationState.result.documentError ?? "");
+  }, [migrationState.result]);
   const guard = (action: () => void) => {
     if (dirty) setDiscard(() => action);
     else action();
@@ -282,6 +304,13 @@ export function TemplateManager({
       setError(errorText(e));
     }
   };
+  const refreshLibrary = async () => {
+    if (busy || !client.listTemplates) return;
+    setBusy(true);setError("");
+    try {if(migration?.refresh)await migration.refresh();setLibrary(await client.listTemplates());setNotice("模板库已刷新，当前草稿保留。请重新检查并应用。");}
+    catch (error) {setError(errorText(error));if(error && typeof error === "object" && "code" in error && error.code === "MigrationRecoveryRequired")migrationSession.requireRecovery(errorText(error));}
+    finally {setBusy(false);}
+  };
   const apply = async () => {
     if (operating.current || !workspace) return;
     operating.current = true;
@@ -289,6 +318,13 @@ export function TemplateManager({
     setError("");
     setNotice("");
     try {
+      if (migration) {
+        const value=parseTemplate(page === "json" ? JSON.parse(json) : draft);
+        const expectedRevision=Math.max(0,...library.filter(item=>item.id===value.id).map(item=>item.revision??1));
+        await migrationSession.prepare(dirty ? {candidate:value,expectedRevision} : {template:templateRef(value),expectedRevision});
+        return;
+      }
+      if (draft.fields.some(f=>active.fields.some(old=>(old.identity??old.key)===(f.identity??f.key)&&old.key!==f.key))) throw new Error("当前环境不支持模板迁移");
       const value = dirty ? await persistDraft() : draft;
       if (await onApply(templateRef(value)))
         setNotice("模板已应用，历史标注未改写。");
@@ -478,6 +514,7 @@ export function TemplateManager({
                 e.target.value = "";
               }}
             />
+            <IconButton label={t("刷新模板库")} disabled={busy || loading} onClick={()=>void refreshLibrary()}><RefreshCw size={16}/></IconButton>
           </div>
           <fieldset
             className="template-manager-meta"
@@ -742,11 +779,7 @@ export function TemplateManager({
                             <span>{t("字段 key")}</span>
                             <Input
                               value={f.key}
-                              disabled={library.some(
-                                (t) =>
-                                  t.id === draft.id &&
-                                  t.fields.some((x) => x.key === f.key),
-                              )}
+                              maxLength={64}
                               onChange={(e) => {
                                 const value = e.target.value;
                                 if (
@@ -758,14 +791,16 @@ export function TemplateManager({
                                   return;
                                 }
                                 change((t) => {
-                                  t.fields.find((v) => v.key === field)!.key =
-                                    value;
+                                  const target=t.fields.find((v)=>v.key===field)!;
+                                  target.identity ??= target.key;
+                                  target.key=value;
                                   for (const g of t.ui!.groups)
                                     for (const i of g.items)
                                       if (i.field === field) i.field = value;
                                   if (t.presentation?.primaryField === field)
                                     t.presentation.primaryField = value;
                                 });
+                                setPreview(row => {const next={...row}; if(field in next){next[value]=next[field];delete next[field];}return next;});
                                 setField(value);
                               }}
                             />
@@ -1213,6 +1248,7 @@ export function TemplateManager({
           </>
         }
       />
+      <TemplateMigrationDialog session={migrationSession} source={active}/>
     </>
   );
 }

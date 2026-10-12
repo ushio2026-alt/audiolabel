@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod native_menu;
+mod template_migration;
 mod log_export;
 mod playback;
 mod playback_buffer;
@@ -24,10 +26,12 @@ use std::{
 use tauri::Manager;
 
 struct Runtime {
+    write_validator: audiolabel_core::template_migration::WriteValidator,
     config: Value,
     template: Template,
     default_template: Template,
     template_workspaces: std::collections::BTreeMap<String, (Template, Vec<String>)>,
+    active_template_workspace: Option<String>,
     project: Project,
     database: Database,
     loaded: Option<(String, AudioData)>,
@@ -64,6 +68,7 @@ struct Bootstrap {
     agent_available: bool,
     task_source_available: bool,
     activity: Vec<audiolabel_core::database::AnnotationActivity>,
+    migration_recovery: Option<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -93,6 +98,11 @@ async fn job<T: Send + 'static>(
         tracing::trace!("Command started");
         let start=std::time::Instant::now();
         let mut guard = runtime.lock().map_err(|_|AppError::new("Runtime","运行状态不可用，请重启应用"))?;
+        let _migration_guard = if matches!(operation,"bootstrap"|"apply_template_migration"|"recover_template_migration") { None }
+        else if matches!(operation,"save_labels"|"plan_annotation_repair"|"repair_annotation_format"|"save_configuration") {
+            let r = &mut *guard;
+            Some(r.write_validator.write_guard(&r.config_dir, r.active_template_workspace.as_deref(), &r.template, &r.config)?)
+        } else { Some(audiolabel_core::template_migration::read_guard(&guard.config_dir)?) };
         let result=f(&mut guard);
         match &result {
             Ok(_)=>tracing::debug!(operation,elapsed_ms=start.elapsed().as_millis() as u64,"Command completed"),
@@ -102,12 +112,33 @@ async fn job<T: Send + 'static>(
     })?.await
 }
 #[tauri::command]
-async fn bootstrap(state: tauri::State<'_, State>) -> Result<Bootstrap> {
-    job(&state, "bootstrap", |r| {
+async fn update_native_menu(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, native_menu::NativeMenus>,
+    owner: String,
+    revision: u64,
+    nodes: Vec<native_menu::Node>,
+) -> Result<()> {
+    state.update(&app, owner, revision, nodes)
+}
+#[tauri::command]
+async fn clear_native_menu(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, native_menu::NativeMenus>,
+    owner: String,
+) -> Result<()> {
+    state.clear(&app, &owner)
+}
+
+#[tauri::command]
+async fn bootstrap(state: tauri::State<'_, State>, migration: tauri::State<'_, template_migration::Manager>) -> Result<Bootstrap> {
+    let migration_recovery=migration.recovery_error();
+    job(&state, "bootstrap", move |r| {
         let mut warnings = r.warnings.clone();
         let activity = r.database.annotation_activity().unwrap_or_else(|_| { warnings.push("操作历史读取失败，请重启后重试".into()); vec![] });
         Ok(Bootstrap {
             platform: std::env::consts::OS,
+            migration_recovery,
             config: r.config.clone(),
             template: r.template.clone(),
             config_path: r.config_dir.join("settings.json").display().to_string(),
@@ -186,6 +217,9 @@ async fn activate_template(
     template: Option<audiolabel_core::templates::TemplateRef>,
 ) -> Result<Template> {
     job(&state, "activate_template", move |r| {
+        let _current = if template.is_some() {
+            Some(r.write_validator.write_guard(&r.config_dir, Some(&workspace), &r.template, &r.config)?)
+        } else { None };
         let path = r.config_dir.join("templates.json");
         let library = audiolabel_core::templates::Library::load(&path, &r.default_template)?;
         let next = match &template {
@@ -208,9 +242,11 @@ async fn activate_template(
                 ));
             }
         }
+        if template.is_some() && !audiolabel_core::template_migration::renames(&r.template,&next)?.is_empty() { return Err(AppError::new("TemplateMigrationRequired","字段 key 已变化，请通过模板管理器确认工作区迁移")); }
         if let Some(reference) = template {
             library.bind(&path, &workspace, reference)?;
         }
+        r.active_template_workspace=Some(workspace.clone());
         r.template_workspaces
             .insert(workspace, (next.clone(), file_ids));
         r.template = next.clone();
@@ -491,15 +527,16 @@ async fn check_annotations(
     options.validate()?;
     let runtime = state.runtime.clone();
     state.check_tasks.spawn(file_id.len() + 256, Priority::Background, move |context| {
-        let (audio, labels, current) = {
+        let (audio, labels, current, migration_root) = {
             let r = runtime.lock().map_err(|_| AppError::new("Runtime", "运行状态不可用"))?;
             let current_ref: audiolabel_core::templates::TemplateRef = (&r.template).into();
             if current_ref != template { return Err(AppError::new("StaleTemplate", "模板已切换，请重新检查")); }
             let audio = r.project.path(&file_id)?;
             let labels = AnnotationFiles::from_config(&r.config)?.path(&audio);
-            (audio, labels, r.template.clone())
+            (audio, labels, r.template.clone(),r.config_dir.clone())
         };
         context.checkpoint()?;
+        let _migration_guard=audiolabel_core::template_migration::read_guard(&migration_root)?;
         // File I/O is outside the runtime lock and never decodes PCM or touches playback.
         audiolabel_core::checks::inspect(&audio, &labels, &current, &options)
     })?.await
@@ -517,6 +554,7 @@ async fn play_audio(
             .runtime
             .lock()
             .map_err(|_| AppError::new("Runtime", "运行状态不可用"))?;
+        let _migration_guard=audiolabel_core::template_migration::read_guard(&runtime.config_dir)?;
         runtime
             .loaded
             .as_ref()
@@ -777,6 +815,7 @@ fn start_statistics(
                 files.push((id, AnnotationFiles::from_config(&r.config)?.path(&path)));
             }
             Ok(audiolabel_core::statistics::Scope {
+                migration_root:Some(r.config_dir.clone()),
                 files,
                 template: r.template.clone(),
                 limits,
@@ -820,7 +859,7 @@ async fn retain_local(
         r.project.retain(&keep);
         r.template_workspaces.retain(|key, (_, files)| {
             files.retain(|id| keep.contains(id));
-            !files.is_empty() && workspaces.as_ref().is_none_or(|keys| keys.contains(key))
+            workspaces.as_ref().map_or(!files.is_empty(),|keys| keys.contains(key))
         });
         r.audio_cache
             .lock()
@@ -837,6 +876,14 @@ async fn retain_local(
 
 fn main() {
     tauri::Builder::default()
+        .manage(native_menu::NativeMenus::default())
+        .on_menu_event(|app, event| {
+            if let Some(action) = app.state::<native_menu::NativeMenus>().action(event.id().as_ref()) {
+                if let Err(error) = tauri::Emitter::emit_to(app, "main", "native-menu-action", action) {
+                    tracing::warn!(event = "native_menu.dispatch_failed", message = %error);
+                }
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -850,7 +897,11 @@ fn main() {
             for path in [&config_dir, &data_dir, &log_dir] {
                 std::fs::create_dir_all(path)?;
             }
+            let migration=template_migration::Manager::default();
+            migration.startup(&config_dir);
             let mut warnings = vec![];
+            if let Some(error)=migration.recovery_error(){warnings.push(error);}
+            app.manage(migration);
             let config = match config::load_config(&config_dir.join("settings.json")) {
                 Ok(v) => v,
                 Err(_) => {
@@ -908,9 +959,11 @@ fn main() {
             }
             let annotation_files = AnnotationFiles::from_config(&config)?;
             let runtime = Runtime {
+                write_validator: Default::default(),
                 config,
                 default_template: template.clone(),
                 template_workspaces: Default::default(),
+                active_template_workspace:None,
                 template,
                 project: Project::with_annotation_files(annotation_files),
                 database: Database::open(&data_dir.join("index.sqlite3"))?,
@@ -938,12 +991,19 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            update_native_menu,
+            clear_native_menu,
             bootstrap,
             list_templates,
             export_template,
             save_template,
             delete_template,
             activate_template,
+            template_migration::plan_template_migration,
+            template_migration::apply_template_migration,
+            template_migration::template_migration_status,
+            template_migration::recover_template_migration,
+            template_migration::refresh_template_workspace,
             import_local,
             remove_local,
             reveal_file,

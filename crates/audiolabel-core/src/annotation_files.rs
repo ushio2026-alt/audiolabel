@@ -282,6 +282,7 @@ mod integration_tests {
                     false,
                     move |_| {
                         Ok(Scope {
+                            migration_root:None,
                             files: vec![(file_id, path)],
                             template,
                             limits: Limits::default(),

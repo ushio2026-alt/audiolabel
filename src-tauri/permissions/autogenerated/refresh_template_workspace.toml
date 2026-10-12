@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-refresh-template-workspace"
+description = "Enables the refresh_template_workspace command without any pre-configured scope."
+commands.allow = ["refresh_template_workspace"]
+
+[[permission]]
+identifier = "deny-refresh-template-workspace"
+description = "Denies the refresh_template_workspace command without any pre-configured scope."
+commands.deny = ["refresh_template_workspace"]

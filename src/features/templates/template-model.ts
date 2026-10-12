@@ -24,7 +24,7 @@ const noteSuggestions = ["唤醒过程中机器运动自噪", "唤醒过程中�
 export function fieldSuggestions(field: Field): string[] {
   return field.suggestions?.length
     ? field.suggestions
-    : field.key === "note" ? noteSuggestions : [];
+    : (field.identity ?? field.key) === "note" ? noteSuggestions : [];
 }
 /** Retire the old bundled environment placeholder, including copies of that template.
  * This only changes choices; historical rows and custom empty choices are untouched.
@@ -33,7 +33,7 @@ export function annotationOptions(f: Field) {
   return (f.options ?? []).filter(
     (o) =>
       !(
-        f.key === "acoustic_environment" &&
+        (f.identity ?? f.key) === "acoustic_environment" &&
         f.kind === "select" &&
         o.value === "" &&
         o.label === "未标注"
@@ -171,7 +171,11 @@ export function parseTemplate(value: unknown): Template {
     );
   const t = structuredClone(value) as Template;
   const keys = new Set(["start_sec", "end_sec", "duration_sec"]);
+  const identities = new Set<string>();
   for (const f of t.fields) {
+    const identity = f.identity ?? f.key;
+    if (identities.has(identity)) throw new Error("字段身份重复，请明确重命名来源");
+    identities.add(identity);
     if (f.options) f.options = annotationOptions(f);
     if (keys.has(f.key)) throw new Error(`字段 ${f.key} 重复或使用保留名称`);
     keys.add(f.key);
@@ -211,7 +215,7 @@ export function parseTemplate(value: unknown): Template {
     throw new Error("标签主显示字段必须是文本或单选字段");
   return {
     ...t,
-    schemaVersion: 4,
+    schemaVersion: t.schemaVersion === 5 || t.fields.some(f=>f.identity) ? 5 : 4,
     revision: t.revision ?? 1,
     ui: { groups: groups(t) },
     presentation: t.presentation ?? {

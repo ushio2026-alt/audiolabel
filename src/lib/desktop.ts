@@ -1,3 +1,4 @@
+import { previewTemplateMigration } from "../features/templates/preview-template-migration";
 import { decodeAnalysis } from "./analysis-wire";
 import {
   parseTemplate,
@@ -24,6 +25,11 @@ import type {
 
 export const native = isTauri();
 const nativeClient: DesktopClient = {
+  planTemplateMigration: (workspace, fileIds, request) => invoke("plan_template_migration", { input: { workspace, fileIds, candidate: request.candidate ?? null, template: request.template ?? null, expectedRevision: request.expectedRevision, requestId:request.requestId??null } }),
+  applyTemplateMigration: planId => invoke("apply_template_migration", { planId }),
+  templateMigrationStatus: () => invoke("template_migration_status"),
+  refreshTemplateWorkspace: workspace=>invoke("refresh_template_workspace",{workspace}),
+  recoverTemplateMigration: () => invoke("recover_template_migration"),
   importStatusIcon: bytes => invoke("import_status_icon", bytes),
   readStatusIcon: async asset => new Uint8Array(await invoke<ArrayBuffer>("read_status_icon", { asset })),
   latestAnnotated: fileIds => invoke("latest_annotated", { fileIds }),
@@ -110,7 +116,9 @@ function recordDemoActivity(fileId: string, action: string, rows: number) {
   return [...activity];
 }
 const demoIcons = new Map<string, Uint8Array>();
+let previewFile: string | undefined;
 const demo: DesktopClient = {
+  ...previewTemplateMigration({templates:previewTemplates,bindings:previewBindings,revisions:templateRevisions,documents,config:config as AppConfig,active:()=>activeTemplate,activate:value=>{activeTemplate=value;},currentFile:()=>previewFile}),
   importStatusIcon: async bytes => {
     if (!bytes.length || bytes.length > 15 * 1024 * 1024) throw new Error("图标文件不能超过 15MB");
     const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", Uint8Array.from(bytes)))].map(v => v.toString(16).padStart(2, "0")).join("");
@@ -224,6 +232,7 @@ const demo: DesktopClient = {
     return demoFiles;
   },
   openAudio: async (fileId) => {
+    previewFile=fileId;
     const peaks = Array.from({ length: 1000 }, (_, i) => {
       const x = i / 1000;
       const envelope =

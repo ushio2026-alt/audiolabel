@@ -26,3 +26,53 @@ it("captures keys after a WebKit-style click that does not focus buttons, confir
     expect(save.mock.calls[0]?.[0]).toMatchObject({ quickAnnotations: [{ binding: 'KeyQ KeyW KeyE' }] });
   } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
 });
+
+it("edits and saves a migrated preset using the current revision while retaining identity", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
+  const old: Template = { ...template, fields: [{ key: "phrase", label: "Phrase", kind: "text", default: "default", required: false }] };
+  const migrated = { id: "q", name: "Migrated", templateId: old.id, binding: "", values: { renamed: "" }, fieldIdentities: { renamed: "phrase" } };
+  const save = vi.fn(async (_config: AppConfig) => ({ ok: true as const }));
+  try {
+    act(() => root.render(<TooltipProvider><QuickAnnotations config={{ ...config as AppConfig, quickAnnotations: [migrated] }} template={old} onSave={save} onUse={() => {}} onClose={() => {}} canUse={true}/></TooltipProvider>));
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="编辑快捷标注 Migrated"]')!.click());
+    await act(async () => Array.from(host.querySelectorAll('button')).find(b => b.textContent === '保存快捷标注')!.click());
+    expect(save).toHaveBeenCalledOnce();
+    expect(save.mock.calls[0]?.[0].quickAnnotations?.[0]).toMatchObject({ values: { phrase: "" }, fieldIdentities: { phrase: "phrase" } });
+    expect(save.mock.calls[0]?.[0].quickAnnotations?.[0].values).not.toHaveProperty('renamed');
+  } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});
+
+it.each(["save", "discard"])("prepares removed and reused fields as a valid draft, then %s explicitly", async (action) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
+  const current: Template = { ...template, fields: [
+    { key: "phrase", identity: "replacement", label: "Phrase", kind: "text", default: "new default", required: false },
+    { key: "note", identity: "note-identity", label: "Note", kind: "text", default: "nonempty default", required: false },
+  ] };
+  const obsolete = { id: "q", name: "Repair", templateId: current.id, binding: "", values: { phrase: "old field value", renamed_note: "", removed: "keep until save" }, fieldIdentities: { phrase: "old-identity", renamed_note: "note-identity", removed: "removed-identity" } };
+  const original = structuredClone(obsolete);
+  const save = vi.fn(async (_config: AppConfig) => ({ ok: true as const }));
+  const close = vi.fn();
+  try {
+    act(() => root.render(<TooltipProvider><QuickAnnotations config={{ ...config as AppConfig, quickAnnotations: [obsolete] }} template={current} onSave={save} onUse={() => {}} onClose={close} canUse={true}/></TooltipProvider>));
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="编辑快捷标注 Repair"]')!.click());
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('phrase、removed');
+    expect(host.querySelector('[role="status"]')?.textContent).toContain('将在保存后移除');
+    expect(save).not.toHaveBeenCalled();
+    expect(obsolete).toEqual(original);
+    if (action === 'save') {
+      await act(async () => Array.from(host.querySelectorAll('button')).find(b => b.textContent === '保存快捷标注')!.click());
+      expect(save).toHaveBeenCalledOnce();
+      expect(save.mock.calls[0]?.[0].quickAnnotations?.[0]).toMatchObject({ values: { phrase: "new default", note: "" }, fieldIdentities: { phrase: "replacement", note: "note-identity" } });
+      expect(save.mock.calls[0]?.[0].quickAnnotations?.[0].values).not.toHaveProperty('removed');
+      expect(save.mock.calls[0]?.[0].quickAnnotations?.[0].values).not.toHaveProperty('renamed_note');
+    } else {
+      act(() => host.querySelector<HTMLButtonElement>('[aria-label="关闭快捷标注"]')!.click());
+      act(() => Array.from(document.querySelectorAll('button')).find(b => b.textContent === '放弃修改')!.click());
+      expect(close).toHaveBeenCalledOnce();
+      expect(save).not.toHaveBeenCalled();
+    }
+    expect(obsolete).toEqual(original);
+  } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});

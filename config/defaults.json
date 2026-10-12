@@ -37,6 +37,7 @@
     "maxIssues": 1000
   },
   "annotation": {
+    "quickSaveMode": "direct",
     "timePrecision": "milliseconds",
     "format": "txt",
     "directory": null

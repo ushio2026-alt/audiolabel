@@ -595,3 +595,26 @@ it("restores latest annotation per source after a new workspace session, indepen
   expect(restarted.getSnapshot().tabs[0].lastAnnotatedId).toBe("b");
   expect(f.adapter.latestAnnotated).toHaveBeenLastCalledWith(["a", "b"]);
 });
+
+it('plans the entire active workspace despite visible filters and publishes revisions only after durable migration',async()=>{
+ const f=await fixture();await f.workspace.openSource(['a','b','c'],'target');await f.workspace.openSource(['other'],'other');
+ const target=f.workspace.getSnapshot().tabs[0];await f.workspace.switchTab(target.id);
+ const template=f.session.getSnapshot().boot!.template;
+ const plan={id:'plan',renames:[{from:'wake_word',to:'word'}],files:3,backupBytes:10,stagedBytes:10,unmappedOld:[],unmappedNew:[],template};
+ f.adapter.planTemplateMigration=vi.fn().mockResolvedValue(plan);
+ const result={template,config:f.session.getSnapshot().boot!.config,document:f.session.getSnapshot().opened!.document,documentError:null};
+ f.adapter.applyTemplateMigration=vi.fn().mockRejectedValueOnce({code:'MigrationRolledBack',message:'restored'}).mockResolvedValueOnce(result);
+ const request={candidate:template,expectedRevision:1};await f.workspace.planTemplateMigration(request);
+ expect(f.adapter.planTemplateMigration).toHaveBeenCalledWith(JSON.stringify(['a','b','c']),['a','b','c'],request,expect.any(Object));
+ const before=f.workspace.getSnapshot().tabs.map(t=>t.revision);
+ await expect(f.workspace.applyTemplateMigration('plan')).rejects.toMatchObject({code:'MigrationRolledBack'});
+ expect(f.workspace.getSnapshot().tabs.map(t=>t.revision)).toEqual(before);
+ await f.workspace.planTemplateMigration(request);await f.workspace.applyTemplateMigration('plan');expect(f.workspace.getSnapshot().tabs.map(t=>t.revision)).toEqual(before.map(v=>v+1));
+});
+
+it('refuses a confirmed migration plan after switching to another workspace',async()=>{
+ const f=await fixture();await f.workspace.openSource(['a'],'first');const first=f.workspace.getSnapshot().activeId!;await f.workspace.openSource(['b'],'second');const second=f.workspace.getSnapshot().activeId!;await f.workspace.switchTab(first);
+ const template=f.session.getSnapshot().boot!.template;f.adapter.planTemplateMigration=vi.fn().mockResolvedValue({id:'scope-plan',renames:[],files:0,backupBytes:0,stagedBytes:0,unmappedOld:[],unmappedNew:[],template});f.adapter.applyTemplateMigration=vi.fn();
+ await f.workspace.planTemplateMigration({template:{id:template.id,revision:template.revision??1},expectedRevision:1});await f.workspace.switchTab(second);
+ await expect(f.workspace.applyTemplateMigration('scope-plan')).rejects.toMatchObject({code:'MigrationScope'});expect(f.adapter.applyTemplateMigration).not.toHaveBeenCalled();
+});

@@ -3,6 +3,7 @@ import { searchSettings, editorDefaults } from "./settings-model";
 import config from "../../../config/defaults.json";
 import type { AppConfig } from "../../lib/contracts";
 it("finds exact names, multiple search terms and English labels rather than only category keywords", () => {
+  expect(searchSettings("快捷标注 保存").map(i => i[0])).toEqual(["quickSaveMode"]);
   expect(searchSettings("左侧栏宽度").map((i) => i[0])).toEqual(["leftWidth"]);
   expect(searchSettings("  波形   网格  ").map((i) => i[0])).toEqual([
     "waveGrid",

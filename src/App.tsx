@@ -122,6 +122,7 @@ import {
 import type { ViewMode } from "./features/timeline/AudioCanvas";
 import type { Range } from "./features/timeline/model";
 import type { AppMenu } from "./features/platform/NativeMenus";
+import { MigrationRecoveryDialog } from "./features/templates/TemplateMigrationDialog";
 import { client, native, errorText } from "./lib/desktop";
 import type { Row } from "./lib/contracts";
 const emptyRows: Row[] = [];
@@ -1036,7 +1037,7 @@ export default function App() {
     for (const item of menu.items) {
       if (item.id) item.shortcut = bindings[item.id];
     }
-  const modalMenus = blockMenus(menus, settings || templatesOpen || previewOpen || search || deleteConfirm || closePomodoroIds.length > 0 || closingRightPages);
+  const modalMenus = blockMenus(menus, !!boot.migrationRecovery || settings || templatesOpen || previewOpen || search || deleteConfirm || closePomodoroIds.length > 0 || closingRightPages);
   const newItems = [
     {
       id: "openDirectory" as const,
@@ -1646,7 +1647,7 @@ export default function App() {
                             }
                             maxFiles={boot.config.statistics?.maxFiles ?? 50000}
                             version={state.documentVersion}
-                            dirty={!!draft?.changed}
+                            dirty={!!draft?.changed} paused={state.phase === "saving" || !!boot.migrationRecovery}
                             onMatch={applyStatisticsMatch}
                             onClearMatch={clearStatisticsMatch}
                           />}
@@ -1745,7 +1746,8 @@ export default function App() {
           />
           <AppearanceRoot config={boot.config} theme={theme} />
           {previewOpen && active && <AnnotationFilePreview key={active.id} fileId={active.id} onClose={() => setPreviewOpen(false)} />}
-          {templatesOpen && <TemplateManager format={boot.config.annotation?.format ?? "txt"} active={boot.template} client={client} workspace={tab?.name} fileName={active?.name} onApply={ref=>workspace.applyTemplate(ref)} onClose={()=>setTemplatesOpen(false)}/>}
+          {boot.migrationRecovery && !templatesOpen && <MigrationRecoveryDialog source={boot.template} error={boot.migrationRecovery} onRecover={()=>session.recoverTemplateMigration()} status={()=>client.templateMigrationStatus?.() ?? Promise.resolve(null)}/>}
+          {templatesOpen && <TemplateManager format={boot.config.annotation?.format ?? "txt"} active={boot.template} client={client} workspace={tab?.name} fileName={active?.name} onApply={ref=>workspace.applyTemplate(ref)} migration={{plan: request=>workspace.planTemplateMigration(request),apply: id=>workspace.applyTemplateMigration(id),status: ()=>client.templateMigrationStatus?.() ?? Promise.resolve(null),recover: ()=>session.recoverTemplateMigration(),refresh:()=>workspace.refreshTemplateWorkspace()}} onClose={()=>setTemplatesOpen(false)}/>}
           {quickOpen && <QuickAnnotations
             config={boot.config} template={boot.template} canUse={!!canAddAnnotation}
             onSave={(value) => workspace.configure(value)}

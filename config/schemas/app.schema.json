@@ -757,6 +757,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "quickSaveMode": {
+          "enum": ["direct", "confirm"],
+          "default": "direct"
+        },
         "timePrecision": {
           "enum": [
             "milliseconds",
@@ -818,6 +822,12 @@
           "binding": {
             "type": "string",
             "maxLength": 200
+          },
+          "fieldIdentities": {
+            "type": "object",
+            "maxProperties": 256,
+            "propertyNames": { "pattern": "^[a-zA-Z_][a-zA-Z0-9_]*$" },
+            "additionalProperties": { "type": "string", "pattern": "^[a-zA-Z0-9_-]{1,80}$" }
           },
           "values": {
             "type": "object",

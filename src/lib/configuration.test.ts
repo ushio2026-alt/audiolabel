@@ -1,6 +1,13 @@
 import { expect, it } from "vitest";
 import validate from "./generated/config-validator.js";
 import defaults from "../../config/defaults.json";
+it("accepts both quick save modes and legacy omission, but rejects unsupported modes", () => {
+  expect(defaults.annotation.quickSaveMode).toBe("direct");
+  const { quickSaveMode: _mode, ...legacy } = defaults.annotation;
+  expect(validate({ ...defaults, annotation: legacy })).toBe(true);
+  for (const quickSaveMode of ["direct", "confirm"]) expect(validate({ ...defaults, annotation: { ...legacy, quickSaveMode } })).toBe(true);
+  for (const quickSaveMode of ["auto", false, null]) expect(validate({ ...defaults, annotation: { ...legacy, quickSaveMode } })).toBe(false);
+});
 it("keeps legacy icon sizing optional and rejects unsafe or fractional persisted sizes", () => {
   expect(validate(defaults)).toBe(true);
   for (const fileStatusIconSize of [12, 16, 24]) expect(validate({ ...defaults, fileStatusIconSize })).toBe(true);

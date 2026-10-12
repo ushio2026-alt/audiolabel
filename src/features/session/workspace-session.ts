@@ -1,5 +1,5 @@
 import type { RecentSource } from "./recent-sources";
-import type { AppConfig, DesktopClient, FileItem, TemplateRef } from "../../lib/contracts";
+import type { AppConfig, DesktopClient, FileItem, TemplateRef, TemplateMigrationRequest, TemplateMigrationPlan, TemplateMigrationApplied } from "../../lib/contracts";
 import { AnnotationSession } from "./annotation-session";
 import type { Range } from "../timeline/model";
 import {
@@ -38,6 +38,7 @@ export class WorkspaceSession {
   private listeners = new Set<() => void>();
   private serial = 0;
   private operating = false;
+  private migrationPlan?: {id:string;tabId:string};
   private views = new Map<string, Range>();
   constructor(
     private client: DesktopClient,
@@ -108,6 +109,40 @@ export class WorkspaceSession {
   }
   private templateWorkspace(tab: WorkspaceTab) {
     return JSON.stringify([...tab.sourcePaths].sort());
+  }
+  async planTemplateMigration(request: TemplateMigrationRequest): Promise<TemplateMigrationPlan> {
+    let plan: TemplateMigrationPlan | undefined; let failure: unknown;
+    const ok = await this.transaction(async () => {
+      const tab = this.state.tabs.find(t => t.id === this.state.activeId);
+      if (!tab) throw new Error("请先打开一个工作区");
+      try {plan=await this.annotations.planTemplateMigration(this.templateWorkspace(tab), tab.files.map(f=>f.id), request);} catch(error){failure=error;throw error;}
+    });
+    if (!ok || !plan) throw failure ?? new Error(this.state.error || "迁移预检失败");
+    this.migrationPlan={id:plan.id,tabId:this.state.activeId!};
+    return plan;
+  }
+  async applyTemplateMigration(planId: string): Promise<TemplateMigrationApplied> {
+    if(this.migrationPlan?.id!==planId || this.migrationPlan.tabId!==this.state.activeId) throw {code:"MigrationScope",message:"工作区或确认计划已切换，请重新检查"};
+    this.migrationPlan=undefined;
+    let result: TemplateMigrationApplied | undefined; let failure: unknown;
+    const ok = await this.transaction(async () => {
+      try { result=await this.annotations.applyTemplateMigration(planId); }
+      catch (error) { failure=error; throw error; }
+      this.patch({tabs:this.state.tabs.map(tab=>({...tab,revision:tab.revision+1}))});
+    });
+    if (!ok || !result) throw failure ?? new Error(this.state.error || "迁移失败");
+    return result;
+  }
+  async refreshTemplateWorkspace() {
+    let result: TemplateMigrationApplied | undefined; let failure:unknown;
+    const ok=await this.transaction(async()=>{
+      const tab=this.state.tabs.find(t=>t.id===this.state.activeId);
+      if(!tab)throw new Error("请先打开一个工作区");
+      try {result=await this.annotations.refreshTemplateWorkspace(this.templateWorkspace(tab));}catch(error){failure=error;throw error;}
+      this.migrationPlan=undefined;
+      this.patch({tabs:this.state.tabs.map(t=>t.id===tab.id?{...t,revision:t.revision+1}:t)});
+    });
+    if(!ok||!result)throw failure??new Error(this.state.error||"模板刷新失败");return result;
   }
   async applyTemplate(reference: TemplateRef) {
     return this.transaction(async () => {

@@ -2,6 +2,7 @@ export type Row = Record<string, string>;
 export type Choice = { value: string; label: string };
 export type Field = {
   key: string;
+  identity?: string;
   label: string;
   kind: "text" | "select" | "boolean" | "tristate" | "multiselect";
   required: boolean;
@@ -69,6 +70,7 @@ export type QuickAnnotation = {
   templateId: string;
   binding: string;
   values: Row;
+  fieldIdentities?: Record<string, string>;
 };
 export type AppConfig = {
   quickAnnotations?: QuickAnnotation[];
@@ -82,7 +84,7 @@ export type AppConfig = {
   };
   statistics?: { maxFiles: number; maxGroupFields?: number };
   annotationChecks?: { maxIssues: number };
-  annotation?: { timePrecision: "milliseconds" | "samples"; format?: "txt" | "tsv" | "csv" | "json"; directory?: string | null };
+  annotation?: { timePrecision: "milliseconds" | "samples"; format?: "txt" | "tsv" | "csv" | "json"; directory?: string | null; quickSaveMode?: "direct" | "confirm" };
   audio: { maxDecodedMiB: number; waveformBins: number };
   workspace: {
     theme: import("../features/settings/appearance").ThemeMode;
@@ -125,6 +127,7 @@ export type AnnotationActivity = { id: number; fileId: string; fileName: string;
 export type RepairPlan = { path: string; format: AnnotationFormat; revision: string; rows: number; currentFields: string[]; targetFields: string[]; removedFields: string[]; addedFields: string[] };
 export type SavedLabels = { document: LabelDocument; warnings: string[]; activity?: AnnotationActivity[] | null };
 export type Boot = {
+  migrationRecovery?: string | null;
   activity?: AnnotationActivity[];
   platform?: "macos" | "windows" | "linux" | "browser";
   config: AppConfig;
@@ -212,6 +215,11 @@ export type AudioDevices = {
   selected: string | null;
 };
 export interface DesktopClient {
+  planTemplateMigration?(workspace: string, fileIds: string[], request: TemplateMigrationRequest, config?: AppConfig): Promise<TemplateMigrationPlan>;
+  applyTemplateMigration?(planId: string): Promise<TemplateMigrationApplied>;
+  templateMigrationStatus?(): Promise<TemplateMigrationProgress | null>;
+  refreshTemplateWorkspace?(workspace:string): Promise<TemplateMigrationApplied>;
+  recoverTemplateMigration?(): Promise<TemplateMigrationApplied>;
   importStatusIcon?(bytes: Uint8Array): Promise<string>;
   readStatusIcon?(asset: string): Promise<Uint8Array>;
   latestAnnotated?(fileIds: string[]): Promise<string | null>;
@@ -263,3 +271,8 @@ export interface DesktopClient {
   ): Promise<Analysis>;
   retainLocal(fileIds: string[], workspaces?: string[]): Promise<void>;
 }
+
+export type TemplateMigrationRequest = { requestId?: string; candidate?: Template; template?: TemplateRef; expectedRevision: number };
+export type TemplateMigrationPlan = { id: string; renames: { from: string; to: string }[]; files: number; backupBytes: number; stagedBytes: number; workingBytes?: number; unmappedOld: string[]; unmappedNew: string[]; template: Template };
+export type TemplateMigrationApplied = { template: Template; config: AppConfig; document: LabelDocument | null; documentError: string | null; migrationRecovery?: string | null };
+export type TemplateMigrationProgress = { id: string; phase: string; completed: number; total: number; error: string | null };

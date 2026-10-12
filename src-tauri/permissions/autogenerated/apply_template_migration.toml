@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-apply-template-migration"
+description = "Enables the apply_template_migration command without any pre-configured scope."
+commands.allow = ["apply_template_migration"]
+
+[[permission]]
+identifier = "deny-apply-template-migration"
+description = "Denies the apply_template_migration command without any pre-configured scope."
+commands.deny = ["apply_template_migration"]

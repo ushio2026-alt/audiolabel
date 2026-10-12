@@ -117,6 +117,7 @@ fn main() {
                         gate.wait();
                         context.checkpoint()?;
                         Ok(Scope {
+                            migration_root:None,
                             files: files.as_ref().clone(),
                             template: serde_json::from_str(config::DEFAULT_TEMPLATE).unwrap(),
                             limits: Limits::default(),

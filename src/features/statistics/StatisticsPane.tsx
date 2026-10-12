@@ -41,12 +41,15 @@ import {
 } from "./statistics-session";
 import {
   readPresets,
+  resolvePreset,
+  bindPreset,
   writePresets,
   type StatisticsPreset,
 } from "./statistics-presets";
 
 export function StatisticsPane({
   enabled,
+  paused=false,
   reloadVersion,
   tab,
   template,
@@ -59,6 +62,7 @@ export function StatisticsPane({
   onClearMatch,
 }: {
   enabled: boolean;
+  paused?: boolean;
   reloadVersion: number;
   tab?: WorkspaceTab;
   template: Template;
@@ -97,10 +101,21 @@ export function StatisticsPane({
   const session = useMemo(() => new StatisticsSession(statisticsAdapter), []);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [scope, setScope] = useState("workspace");
-  const [query, setQuery] = useState<StatisticsQuery>({
-    fields: [templateFields[0]?.key ?? "wake_word"],
-    conditions: [],
-  });
+  const [queryDraft, setQueryDraft] = useState(() => bindPreset({
+    id: "active", name: "active",
+    query: {fields: [templateFields[0]?.key ?? "wake_word"], conditions: []},
+  }, template));
+  const resolvedQuery = useMemo(() => resolvePreset(queryDraft, template), [queryDraft, template]);
+  const query = resolvedQuery.query;
+  const queryUnavailable = !!resolvedQuery.unavailableFields?.length;
+  const unavailableMessage = "统计方案中的字段已删除或替换，请移除失效字段或选择其他方案";
+  const setQuery = (update: StatisticsQuery | ((current: StatisticsQuery) => StatisticsQuery)) => {
+    setQueryDraft(previous => {
+      const resolved = resolvePreset(previous, template);
+      const next = typeof update === "function" ? update(resolved.query) : update;
+      return bindPreset({...resolved, query: next}, template);
+    });
+  };
   const [mode, setMode] = useState<DisplayMode>("pie"),
     [expanded, setExpanded] = useState(false);
   const [presetsAvailable, setPresetsAvailable] = useState(false);
@@ -119,18 +134,28 @@ export function StatisticsPane({
   });
   useEffect(() => {
     try {
-      setPresets(readPresets(template.id));
+      setPresets(readPresets(template.id, template));
       setPresetsAvailable(true);
     } catch (e) {
+      setPresetsAvailable(false);
       setLocalError(errorText(e));
     }
-  }, [enabled]);
+  }, [enabled, template]);
+  const previousTemplate=useRef(template);
+  useEffect(() => {
+    const previous=previousTemplate.current;previousTemplate.current=template;
+    if(previous===template)return;
+    const keys=new Map(template.fields.map(f=>[f.identity??f.key,f.key]));
+    const resolve=(key:string)=>keys.get(previous.fields.find(f=>f.key===key)?.identity??key)??templateFields[0]?.key??key;
+    setDraftCondition(current=>({...current,field:resolve(current.field)}));
+    setSelectedGroup(undefined);setDiscovered([]);setFieldValues({});onClearMatch();
+  }, [template]);
   useEffect(() => () => session.dispose(), [session]);
   useEffect(() => {
     session.setActive(enabled);
   }, [session, enabled]);
   useEffect(() => {
-    if (!tab) {
+    if (!tab || paused || queryUnavailable) {
       session.stop();
       setSelectedGroup(undefined);
       setDiscovered([]);
@@ -169,6 +194,8 @@ export function StatisticsPane({
     version,
     maxFiles,
     maxGroupFields,
+    paused,
+    queryUnavailable,
     query,
   ]);
   useEffect(() => {
@@ -246,8 +273,8 @@ export function StatisticsPane({
           query: structuredClone(query),
         },
       ];
-      writePresets(next, template.id);
-      setPresets(next);
+      writePresets(next, template.id, template);
+      setPresets(readPresets(template.id, template));
       setPresetId(next.at(-1)!.id);
       setSaveOpen(false);
       setLocalError("");
@@ -258,9 +285,9 @@ export function StatisticsPane({
   const refresh = () => {
     onClearMatch();
     setSelectedGroup(undefined);
-    session.refresh();
+    if (!queryUnavailable) session.refresh();
   };
-  const report = state.report;
+  const report = queryUnavailable ? undefined : state.report;
   const usable = state.phase === "ready" && !state.stale;
   const results = (large = false) =>
     report && (
@@ -325,7 +352,14 @@ export function StatisticsPane({
             onChange={(id) => {
               setPresetId(id);
               const p = presets.find((p) => p.id === id);
-              if (p) setQuery(structuredClone(p.query));
+              if (p) {
+                if (p.unavailableFields?.length) {
+                  setLocalError(unavailableMessage);
+                  return;
+                }
+                setQueryDraft(bindPreset(structuredClone(p), template));
+                setLocalError("");
+              }
             }}
             options={[
               { value: "", label: t("自定义统计") },
@@ -334,7 +368,7 @@ export function StatisticsPane({
           />
           <IconButton
             label={t("保存统计方案")}
-            disabled={!presetsAvailable}
+            disabled={!presetsAvailable || queryUnavailable}
             onClick={() => {
               setName("");
               setSaveOpen(true);
@@ -348,7 +382,7 @@ export function StatisticsPane({
               onClick={() => {
                 try {
                   const next = presets.filter((p) => p.id !== presetId);
-                  writePresets(next, template.id);
+                  writePresets(next, template.id, template);
                   setPresets(next);
                   setPresetId("");
                 } catch (e) {
@@ -589,10 +623,21 @@ export function StatisticsPane({
             </div>
           </div>
         </details>
-        {localError && (
+        {(localError || queryUnavailable) && (
           <p className="statistics-error" role="alert">
-            {t(localError)}
+            {t(queryUnavailable ? unavailableMessage : localError)}
           </p>
+        )}
+        {queryUnavailable && (
+          <Button size="small" variant="outline" onClick={() => {
+            setQueryDraft(bindPreset({id: "active", name: "active", query: {
+              fields: [templateFields[0].key], conditions: [],
+            }}, template));
+            setPresetId("");
+            setLocalError("");
+          }}>
+            {t("重置统计字段")}
+          </Button>
         )}
         <div className="statistics-status" role="status" aria-live="polite">
           {state.phase === "queued" && (
@@ -749,9 +794,9 @@ export function StatisticsPane({
           maxLength={80}
           onChange={(e) => setName(e.target.value)}
         />
-        {localError && (
+        {(localError || queryUnavailable) && (
           <p role="alert" className="statistics-error">
-            {t(localError)}
+            {t(queryUnavailable ? unavailableMessage : localError)}
           </p>
         )}
       </Dialog>

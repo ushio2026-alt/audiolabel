@@ -20,6 +20,8 @@ const TEMPLATE_SCHEMA: &str = include_str!("../../../config/schemas/template.sch
 #[serde(rename_all = "camelCase")]
 pub struct Field {
     pub key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub identity: Option<String>,
     pub label: String,
     pub kind: String,
     pub required: bool,
@@ -371,10 +373,14 @@ pub fn parse_template(value: &Value) -> Result<Template> {
     let mut keys: HashSet<&str> = ["start_sec", "end_sec", "duration_sec"]
         .into_iter()
         .collect();
+    let mut identities = HashSet::new();
     for field in &mut template.fields {
+        if !identities.insert(field.identity.as_deref().unwrap_or(&field.key).to_owned()) {
+            return Err(AppError::new("InvalidTemplate", "字段身份重复，请明确重命名来源"));
+        }
         // Retire only the placeholder shipped in older environment templates.
         // Do not fill historical row values or change this field's required/default flags.
-        if field.key == "acoustic_environment" && field.kind == "select" {
+        if field.identity.as_deref().unwrap_or(&field.key) == "acoustic_environment" && field.kind == "select" {
             field
                 .options
                 .retain(|o| !(o.value.is_empty() && o.label == "未标注"));
@@ -564,7 +570,7 @@ pub fn parse_template(value: &Value) -> Result<Template> {
             item.content_align.get_or_insert_with(|| alignment.clone());
         }
     }
-    template.schema_version = 4;
+    template.schema_version = if template.schema_version==5 || template.fields.iter().any(|f|f.identity.is_some()){5}else{4};
     Ok(template)
 }
 pub fn validate_field(field: &Field, value: &str) -> Result<()> {
@@ -622,7 +628,10 @@ pub fn atomic_write(path: &Path, data: &[u8]) -> Result<()> {
 /// Load current preferences while dropping retired icon customization fields.
 /// The source file is preserved until the user next saves valid settings.
 pub fn load_config(path: &Path) -> Result<Value> {
-    let mut value = load_or_create(path, DEFAULT_CONFIG)?;
+    normalize_loaded_config(load_or_create(path, DEFAULT_CONFIG)?)
+}
+/// Share normalization and validation with snapshot-based write checks.
+pub(crate) fn normalize_loaded_config(mut value: Value) -> Result<Value> {
     if let Some(appearance) = value.get_mut("appearance").and_then(Value::as_object_mut) {
         for key in ["iconSize", "iconStroke", "iconColor", "customIcons"] {
             appearance.remove(key);
@@ -976,6 +985,25 @@ mod save_precision_tests {
 #[cfg(test)]
 mod quick_annotation_tests {
     use super::*;
+    #[test]
+    fn quick_save_mode_roundtrips_and_accepts_legacy_omission() {
+        let mut config: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+        assert_eq!(config["annotation"]["quickSaveMode"], "direct");
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        for mode in ["direct", "confirm"] {
+            config["annotation"]["quickSaveMode"] = mode.into();
+            validate_config(&config).unwrap();
+            atomic_json(&path, &config).unwrap();
+            assert_eq!(load_config(&path).unwrap()["annotation"]["quickSaveMode"], mode);
+        }
+        config["annotation"].as_object_mut().unwrap().remove("quickSaveMode");
+        validate_config(&config).unwrap();
+        for invalid in [serde_json::json!("auto"), serde_json::json!(false), Value::Null] {
+            config["annotation"]["quickSaveMode"] = invalid;
+            assert!(validate_config(&config).is_err());
+        }
+    }
     #[test]
     fn validates_quick_annotation_config_and_conflicts_before_writing() {
         let mut config: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();

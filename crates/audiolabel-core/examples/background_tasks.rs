@@ -61,6 +61,7 @@ fn main() {
                             files.push((id, path));
                         }
                         Ok(Scope {
+                            migration_root:None,
                             files,
                             template: serde_json::from_str(config::DEFAULT_TEMPLATE).unwrap(),
                             limits: Limits::default(),

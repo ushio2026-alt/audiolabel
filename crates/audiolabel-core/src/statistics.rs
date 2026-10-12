@@ -148,6 +148,7 @@ impl TaskOutput for Report {
     }
 }
 pub struct Scope {
+    pub migration_root: Option<PathBuf>,
     /// Resolved annotation paths (not audio paths), including the selected extension.
     pub files: Vec<(String, PathBuf)>,
     pub template: Template,
@@ -328,11 +329,13 @@ impl Statistics {
         lane.submit(task.generation, input_bytes, total, move |mut context| {
             context.checkpoint()?;
             let Scope {
+                migration_root,
                 files,
                 template,
                 limits,
             } = resolve(&context)?;
             context.checkpoint()?;
+            let _migration_guard=migration_root.as_deref().map(crate::template_migration::read_guard).transpose()?;
             validate_query(files.len(), &query, limits)?;
             let files = files
                 .into_iter()
@@ -1192,6 +1195,7 @@ mod tests {
                     wait.recv_timeout(std::time::Duration::from_secs(5))
                         .unwrap();
                     Ok(Scope {
+                        migration_root:None,
                         files: vec![],
                         template: template(),
                         limits: Limits::default(),

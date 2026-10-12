@@ -10,7 +10,7 @@ import { t } from "../../lib/i18n";
 import type { AppConfig, QuickAnnotation, Template } from "../../lib/contracts";
 import type { Outcome } from "../session/annotation-session";
 import { captureBinding, MAX_SEQUENCE_STEPS, shortcutError } from "../shortcuts/shortcuts";
-import { quickAnnotationError } from "./quick-annotations";
+import { quickAnnotationError, prepareQuickAnnotationEdit } from "./quick-annotations";
 import "./quick-annotations.css";
 
 export function QuickAnnotations({ config, template, onSave, onUse, canUse, onClose }: {
@@ -32,6 +32,7 @@ export function QuickAnnotations({ config, template, onSave, onUse, canUse, onCl
   const [selected, setSelected] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [editNotice, setEditNotice] = useState("");
   const [discard, setDiscard] = useState(false);
   const [recording, setRecording] = useState(false);
   const [steps, setSteps] = useState<string[]>([]);
@@ -49,6 +50,7 @@ export function QuickAnnotations({ config, template, onSave, onUse, canUse, onCl
     try {
       const result = await onSave({ ...config, quickAnnotations: presets });
       if (!result.ok) setError(result.error.message);
+      else setEditNotice("");
     } finally { setSaving(false); }
   };
   return <aside ref={panel} tabIndex={-1} className="quick-annotations" aria-label={t("快捷标注")} onKeyDown={(e) => {
@@ -56,11 +58,13 @@ export function QuickAnnotations({ config, template, onSave, onUse, canUse, onCl
   }}>
     <header><h2><Zap size={17}/>{t("快捷标注")}</h2><IconButton label={t("关闭快捷标注")} disabled={saving} onClick={close}><X size={16}/></IconButton></header>
     <div className="quick-annotation-scroll">
-      <p className="setting-hint">{t("选取音频范围后，点击使用或按快捷键，打开预填标注，确认后保存。")}</p>
+      <p className="setting-hint">{t(config.annotation?.quickSaveMode === "confirm"
+        ? "选取音频范围后，点击使用或按快捷键，打开预填标注，确认后保存。"
+        : "选取音频范围后，点击使用或按快捷键直接保存；保存失败会保留草稿，可修改后重试。")}</p>
       <p className="setting-hint">{t("当前模板")}：{template.name}</p>
       <Button variant="outline" disabled={saving || presets.length >= 100} onClick={() => {
-        const next = { id: crypto.randomUUID(), name: t("新建快捷标注"), templateId: template.id, binding: "", values: defaults(template) };
-        setPresets([...presets, next]); setSelected(next.id); setRecording(false); setError("");
+        const next = { id: crypto.randomUUID(), name: t("新建快捷标注"), templateId: template.id, binding: "", values: defaults(template), fieldIdentities: Object.fromEntries(template.fields.map(f => [f.key, f.identity ?? f.key])) };
+        setPresets([...presets, next]); setSelected(next.id); setRecording(false); setError(""); setEditNotice("");
       }}><Plus size={15}/>{t("新增快捷标注")}</Button>
       {!presets.length && <p className="quick-empty">{t("还没有快捷标注，添加常用内容并绑定快捷键。")}</p>}
       <div className="quick-preset-list">{presets.map((p) => {
@@ -70,14 +74,19 @@ export function QuickAnnotations({ config, template, onSave, onUse, canUse, onCl
           {invalid && <p className="setting-hint">{invalid}</p>}
           <div className="quick-preset-actions">
             <Button size="small" variant="outline" disabled={!canUse || dirty || !!invalid || saving} onClick={() => onUse(p)}>{t("使用")}</Button>
-            <IconButton label={t("编辑快捷标注 {0}", [p.name])} disabled={saving || p.templateId !== template.id} onClick={() => { setSelected(p.id); setRecording(false); setError("");
-              setPresets((all) => all.map((item) => item.id === p.id ? { ...item, values: Object.fromEntries(template.fields.map((field) => [field.key, item.values[field.key] ?? field.default])) } : item)); }}><Pencil size={14}/></IconButton>
+            <IconButton label={t("编辑快捷标注 {0}", [p.name])} disabled={saving || p.templateId !== template.id} onClick={() => { setRecording(false); setError("");
+              const prepared = prepareQuickAnnotationEdit(p, template);
+              if (!prepared.ok) { setError(prepared.error); return; }
+              setSelected(p.id);
+              setEditNotice(prepared.removed.length ? t("失效字段 {0} 的旧值将在保存后移除；新字段使用默认值。", [prepared.removed.join("、")]) : "");
+              setPresets((all) => all.map((item) => item.id === p.id ? prepared.preset : item)); }}><Pencil size={14}/></IconButton>
             <IconButton label={t("删除快捷标注 {0}", [p.name])} disabled={saving} onClick={() => { setPresets(presets.filter((item) => item.id !== p.id)); if (selected === p.id) { setSelected(undefined); setRecording(false); } }}><Trash2 size={14}/></IconButton>
           </div>
         </article>;
       })}</div>
       {preset && <fieldset disabled={saving} className="quick-preset-editor">
         <legend>{t("预设内容")}</legend>
+        {editNotice && <p role="status" className="setting-hint">{editNotice}</p>}
         <label>{t("名称")}<Input aria-label={t("快捷标注名称")} maxLength={100} value={preset.name} onChange={(e) => update({ name: e.target.value })}/></label>
         <div className="quick-binding"><span>{t("快捷键")}</span><Button variant="outline" data-shortcut-recorder data-escape-local={recording || undefined}
           aria-label={t("录入快捷标注快捷键")} onClick={(e) => { e.currentTarget.focus(); setSteps([]); setRecording(true); }} onBlur={() => setRecording(false)}

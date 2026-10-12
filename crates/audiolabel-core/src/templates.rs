@@ -27,6 +27,106 @@ pub struct Library {
     #[serde(default)]
     pub revision_high_water: BTreeMap<String, u32>,
 }
+/// Read-only index for ordinary writes. Historical bodies are opaque until selected;
+/// this type deliberately cannot be persisted or used to mutate the template library.
+/// At most one 16 MiB library snapshot, 128 revisions and 1000 bindings are retained.
+pub(crate) struct BindingSnapshot {
+    templates: BTreeMap<(String, u32), RevisionSnapshot>,
+    bindings: BTreeMap<String, TemplateRef>,
+}
+pub(crate) struct RevisionSnapshot {
+    raw: Box<serde_json::value::RawValue>,
+    digest: std::sync::OnceLock<[u8; 32]>,
+}
+impl RevisionSnapshot {
+    pub(crate) fn digest(&self) -> [u8; 32] {
+        *self
+            .digest
+            .get_or_init(|| Sha256::digest(self.raw.get().as_bytes()).into())
+    }
+    pub(crate) fn validate(&self) -> Result<Template> {
+        // Same legacy normalization as Library::load, only for this selected body.
+        let template: Template = serde_json::from_str(self.raw.get())?;
+        config::parse_template(&serde_json::to_value(template)?)
+    }
+}
+impl BindingSnapshot {
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        #[derive(Deserialize)]
+        struct Envelope {
+            templates: Vec<Box<serde_json::value::RawValue>>,
+            bindings: BTreeMap<String, TemplateRef>,
+            #[serde(default)]
+            revision_high_water: BTreeMap<String, u32>,
+        }
+        #[derive(Deserialize)]
+        struct Identity {
+            id: String,
+            #[serde(default = "first_revision")]
+            revision: u32,
+        }
+        fn first_revision() -> u32 {
+            1
+        }
+        if bytes.len() > 16 * 1024 * 1024 {
+            return Err(AppError::new("TemplateLimit", "模板库超过 16 MiB"));
+        }
+        let envelope: Envelope = serde_json::from_slice(bytes)?;
+        if envelope.templates.is_empty()
+            || envelope.templates.len() > 128
+            || envelope.bindings.len() > 1000
+            || envelope.revision_high_water.len() > 4096
+        {
+            return Err(AppError::new("InvalidTemplate", "模板库为空或超过容量"));
+        }
+        let mut templates = BTreeMap::new();
+        for raw in envelope.templates {
+            // Parse only identity, not fields/defaults/layout. JSON syntax is still checked.
+            let identity: Identity = serde_json::from_str(raw.get())?;
+            if identity.id.is_empty() || identity.id.chars().count() > 80 || identity.revision == 0
+            {
+                return Err(AppError::new("InvalidTemplate", "模板修订身份无效"));
+            }
+            if templates
+                .insert(
+                    (identity.id, identity.revision),
+                    RevisionSnapshot {
+                        raw,
+                        digest: Default::default(),
+                    },
+                )
+                .is_some()
+            {
+                return Err(AppError::new("InvalidTemplate", "模板修订重复"));
+            }
+        }
+        for reference in envelope.bindings.values() {
+            if !templates.contains_key(&(reference.id.clone(), reference.revision)) {
+                return Err(AppError::new(
+                    "TemplateConflict",
+                    "模板修订不存在，请重新加载模板库",
+                ));
+            }
+        }
+        Ok(Self {
+            templates,
+            bindings: envelope.bindings,
+        })
+    }
+    pub(crate) fn bound_revision(&self, workspace: &str) -> Result<Option<&RevisionSnapshot>> {
+        self.bindings
+            .get(&workspace_identity(workspace))
+            .map(|reference| {
+                self.templates
+                    .get(&(reference.id.clone(), reference.revision))
+                    .ok_or_else(|| {
+                        AppError::new("TemplateConflict", "模板修订不存在，请重新加载模板库")
+                    })
+            })
+            .transpose()
+    }
+}
+
 impl Library {
     pub fn load(path: &Path, fallback: &Template) -> Result<Self> {
         if !path.exists() {
@@ -39,7 +139,14 @@ impl Library {
         if std::fs::metadata(path)?.len() > 16 * 1024 * 1024 {
             return Err(AppError::new("TemplateLimit", "模板库超过 16 MiB"));
         }
-        let mut library: Self = serde_json::from_slice(&std::fs::read(path)?)?;
+        Self::from_bytes(&std::fs::read(path)?)
+    }
+    /// Validate the exact snapshot read by the write freshness check.
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Result<Self> {
+        if bytes.len() > 16 * 1024 * 1024 {
+            return Err(AppError::new("TemplateLimit", "模板库超过 16 MiB"));
+        }
+        let mut library: Self = serde_json::from_slice(bytes)?;
         if library.templates.is_empty()
             || library.templates.len() > 128
             || library.bindings.len() > 1000
@@ -82,7 +189,14 @@ impl Library {
     ) -> Result<(Self, Template)> {
         let _lock = library_lock(path)?;
         let latest = Self::load(path, &self.templates[0])?;
+        let (next, t) = latest.prepare_save(value, expected_revision)?;
+        persist_library(path, &next)?;
+        Ok((next, t))
+    }
+    /// Prepare an immutable revision; the migration Module persists it with the files.
+    pub fn prepare_save(&self, value: serde_json::Value, expected_revision: u32) -> Result<(Self, Template)> {
         let mut t = config::parse_template(&value)?;
+        let latest = self;
         let current = latest
             .templates
             .iter()
@@ -96,7 +210,7 @@ impl Library {
                 "模板已更新，请重新加载后再编辑",
             ));
         }
-        let mut next = latest;
+        let mut next = latest.clone();
         if next.templates.len() >= 128 {
             return Err(AppError::new(
                 "TemplateLimit",
@@ -112,7 +226,6 @@ impl Library {
             .ok_or_else(|| AppError::new("TemplateLimit", "模板版本过多"))?;
         next.revision_high_water.insert(t.id.clone(), t.revision);
         next.templates.push(t.clone());
-        persist_library(path, &next)?;
         Ok((next, t))
     }
     /// Delete one unbound revision, preserving identity high-water marks and bindings.
@@ -155,10 +268,10 @@ impl Library {
         Ok(next)
     }
 }
-fn workspace_identity(workspace: &str) -> String {
+pub fn workspace_identity(workspace: &str) -> String {
     format!("{:x}", Sha256::digest(workspace.as_bytes()))
 }
-fn library_lock(path: &Path) -> Result<std::fs::File> {
+pub(crate) fn library_lock(path: &Path) -> Result<std::fs::File> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }

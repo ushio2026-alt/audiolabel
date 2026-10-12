@@ -1,4 +1,4 @@
-import { quickAnnotationError } from "../quick-annotations/quick-annotations";
+import { quickAnnotationError, resolveQuickAnnotation } from "../quick-annotations/quick-annotations";
 import { parseTemplate, templateRef } from "../templates/template-model";
 import { shortcutError } from "../shortcuts/shortcuts";
 import { defaults, makeRow } from "../../lib/annotation";
@@ -13,6 +13,9 @@ import type {
   Row,
   TemplateRef,
   QuickAnnotation,
+  TemplateMigrationRequest,
+  TemplateMigrationPlan,
+  TemplateMigrationApplied,
 } from "../../lib/contracts";
 import validateConfig from "../../lib/generated/config-validator.js";
 
@@ -109,11 +112,12 @@ export class AnnotationSession {
   }
   private fail(error: unknown): Outcome {
     const value = failure(error);
-    this.patch({ error: value });
+    this.patch({ error: value, ...(value.code === "MigrationRecoveryRequired" && this.state.boot ? {boot:{...this.state.boot,migrationRecovery:value.message}} : {}) });
     return { ok: false, error: value };
   }
   dismissError = () => this.patch({ error: undefined });
-  private available(draftAllowed = false): boolean {
+  private available(draftAllowed = false, recoveryAllowed = false): boolean {
+    if (this.state.boot?.migrationRecovery && !recoveryAllowed) { this.fail({ code: "MigrationRecoveryRequired", message: this.state.boot.migrationRecovery }); return false; }
     if (this.state.phase !== "idle" || this.configBusy) {
       this.fail(new Error("请等待当前操作完成"));
       return false;
@@ -156,6 +160,51 @@ export class AnnotationSession {
         this.initializing = undefined;
       });
     return this.initializing;
+  }
+  async planTemplateMigration(workspace: string, fileIds: string[], request: TemplateMigrationRequest): Promise<TemplateMigrationPlan> {
+    if (!this.available()) throw this.state.error;
+    if (!this.client.planTemplateMigration) throw new Error("当前环境不支持模板迁移");
+    this.patch({ phase: "saving", error: undefined });
+    try { return await this.client.planTemplateMigration(workspace, fileIds, request, this.state.boot?.config); }
+    catch (error) { this.fail(error); throw error; }
+    finally { this.patch({ phase: "idle" }); }
+  }
+  private publishTemplateMigration(result: TemplateMigrationApplied, resetHistory=true) {
+    if(resetHistory){this.edits = []; this.cursor = 0;}
+    this.patch({ boot: this.state.boot ? { ...this.state.boot, config: result.config, template: parseTemplate(result.template), migrationRecovery: result.migrationRecovery ?? null } : undefined,
+      ...this.historyState(), selected: resetHistory?null:this.state.selected, documentVersion: this.state.documentVersion + 1,
+      ...(this.state.opened ? { opened: { ...this.state.opened, document: result.document, documentError: result.documentError } } : {}),
+      ...(this.state.active ? { counts: result.document ? {...this.state.counts,[this.state.active.id]:result.document.rows.length} : this.state.counts,
+        fileErrors:{...this.state.fileErrors,[this.state.active.id]:result.documentError ?? undefined} } : {}),
+      notice: result.documentError ?? "模板和标注字段已同步，原文备份已保留", error: undefined });
+  }
+  private templateDocumentChanged(result: TemplateMigrationApplied) {
+    return JSON.stringify(this.state.boot?.template)!==JSON.stringify(parseTemplate(result.template)) || this.state.opened?.document?.revision!==result.document?.revision;
+  }
+  async applyTemplateMigration(planId: string): Promise<TemplateMigrationApplied> {
+    if (!this.available()) throw this.state.error;
+    if (!this.client.applyTemplateMigration) throw new Error("当前环境不支持模板迁移");
+    this.patch({ phase: "saving", error: undefined });
+    try { const result = await this.client.applyTemplateMigration(planId); this.publishTemplateMigration(result); return result; }
+    catch (error) { const outcome=this.fail(error); if (!outcome.ok && outcome.error.code === "MigrationRecoveryRequired") this.patch({ boot: this.state.boot ? { ...this.state.boot, migrationRecovery: outcome.error.message } : undefined }); throw error; }
+    finally { this.patch({ phase: "idle" }); }
+  }
+  async refreshTemplateWorkspace(workspace: string): Promise<TemplateMigrationApplied> {
+    if (!this.available()) throw this.state.error;
+    if (!this.client.refreshTemplateWorkspace) throw new Error("当前环境不支持模板刷新");
+    this.patch({phase:"saving",error:undefined});
+    try {const result=await this.client.refreshTemplateWorkspace(workspace);
+      const changed=this.templateDocumentChanged(result);
+      this.publishTemplateMigration(result,changed);this.patch({notice:"模板和当前标注已重新读取，编辑草稿保留"});return result;
+    }catch(error){this.fail(error);throw error;}finally{this.patch({phase:"idle"});}
+  }
+  async recoverTemplateMigration(): Promise<TemplateMigrationApplied> {
+    if (!this.available(false, true)) throw this.state.error;
+    if (!this.client.recoverTemplateMigration) throw new Error("当前环境不支持模板迁移");
+    this.patch({ phase: "saving", error: undefined });
+    try { const result=await this.client.recoverTemplateMigration(); this.publishTemplateMigration(result,this.templateDocumentChanged(result)); return result; }
+    catch (error) { this.fail(error); throw error; }
+    finally { this.patch({ phase: "idle" }); }
   }
   async useTemplate(
     workspace: string,
@@ -411,13 +460,30 @@ export class AnnotationSession {
       selected: null,
     });
   }
-  beginQuickAnnotation(preset: QuickAnnotation) {
-    if (!this.available() || !this.state.boot) return;
+  async beginQuickAnnotation(preset: QuickAnnotation): Promise<Outcome> {
+    if (!this.available()) return { ok: false, error: this.state.error! };
+    if (!this.state.boot) return this.fail(new Error("工作区尚未就绪"));
+    if (!(this.state.selection[1] > this.state.selection[0]))
+      return this.fail(new Error("请先选取有效的音频范围"));
     const error = quickAnnotationError(preset, this.state.boot.template);
-    if (error) { this.fail(new Error(error)); return; }
-    this.beginEdit(null, preset.values);
+    if (error) return this.fail(new Error(error));
+    const resolved = resolveQuickAnnotation(preset, this.state.boot.template);
+    if (!resolved.ok) return this.fail(new Error(resolved.error));
+    const draft = this.createDraft(null, resolved.preset.values);
+    if (!draft) return this.state.error
+      ? { ok: false, error: this.state.error }
+      : this.fail(new Error("请先选取有效的音频范围"));
+    if (this.state.boot.config.annotation?.quickSaveMode === "confirm") {
+      this.patch({ draft, selected: null, error: undefined });
+      return success;
+    }
+    return this.submitDraft(draft, true);
   }
   beginEdit(index: number | null = null, preset?: Row) {
+    const draft = this.createDraft(index, preset);
+    if (draft) this.patch({ draft, selected: index, error: undefined });
+  }
+  private createDraft(index: number | null, preset?: Row): Draft | undefined {
     if (index === null && !(this.state.selection[1] > this.state.selection[0]))
       return;
     if (this.state.opened && this.state.opened.audio.channels !== 1) {
@@ -437,11 +503,7 @@ export class AnnotationSession {
       index === null
         ? this.state.selection
         : [Number(row.start_sec), Number(row.end_sec)];
-    this.patch({
-      draft: { index, row: { ...row }, start, end, changed: false },
-      selected: index,
-      error: undefined,
-    });
+    return { index, row: { ...row }, start, end, changed: false };
   }
   updateDraft(
     change: Partial<Pick<Draft, "start" | "end">> & {
@@ -472,6 +534,11 @@ export class AnnotationSession {
     const { draft, opened, boot } = this.state;
     if (!draft || !opened?.document || !boot)
       return this.fail(new Error("没有可保存的标注"));
+    return this.submitDraft(draft);
+  }
+  private async submitDraft(draft: Draft, revealOnFailure = false): Promise<Outcome> {
+    const { opened, boot } = this.state;
+    if (!opened?.document || !boot) return this.fail(new Error("没有可保存的标注"));
     try {
       const row = makeRow(
         boot.template,
@@ -489,6 +556,7 @@ export class AnnotationSession {
         rows,
         draft.index === null ? "新增标注" : `修改标注 ${draft.index + 1}`,
       );
+      if (!result.ok && revealOnFailure) this.patch({ draft });
       if (
         result.ok &&
         draft.index === null &&
@@ -503,6 +571,7 @@ export class AnnotationSession {
       }
       return result;
     } catch (e) {
+      if (revealOnFailure) this.patch({ draft });
       return this.fail(e);
     }
   }
@@ -679,6 +748,7 @@ export class AnnotationSession {
     finally { this.patch({ phase: "idle" }); }
   }
   async configure(config: AppConfig): Promise<Outcome> {
+    if (this.state.boot?.migrationRecovery) return this.fail({code:"MigrationRecoveryRequired",message:this.state.boot.migrationRecovery});
     if (this.configBusy) return this.fail(new Error("配置正在保存"));
     const storageChanged = JSON.stringify([this.state.boot?.config.annotation?.format ?? "txt", this.state.boot?.config.annotation?.directory ?? null]) !== JSON.stringify([config.annotation?.format ?? "txt", config.annotation?.directory ?? null]);
     if (storageChanged && (this.state.draft || this.state.phase !== "idle")) return this.fail(new Error("请先完成当前操作，保存或放弃标注编辑。"));

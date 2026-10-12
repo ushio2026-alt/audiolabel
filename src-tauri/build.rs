@@ -6,11 +6,18 @@ fn main() {
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
             "bootstrap",
+            "update_native_menu",
+            "clear_native_menu",
             "list_templates",
             "export_template",
             "save_template",
             "delete_template",
             "activate_template",
+            "plan_template_migration",
+            "apply_template_migration",
+            "template_migration_status",
+            "recover_template_migration",
+            "refresh_template_workspace",
             "new_window",
             "import_local",
             "remove_local",

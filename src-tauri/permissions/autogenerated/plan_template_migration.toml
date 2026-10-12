@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plan-template-migration"
+description = "Enables the plan_template_migration command without any pre-configured scope."
+commands.allow = ["plan_template_migration"]
+
+[[permission]]
+identifier = "deny-plan-template-migration"
+description = "Denies the plan_template_migration command without any pre-configured scope."
+commands.deny = ["plan_template_migration"]

@@ -7,7 +7,8 @@
         1,
         2,
         3,
-        4
+        4,
+        5
       ]
     },
     "id": {
@@ -42,6 +43,12 @@
             "type": "string",
             "pattern": "^[a-z][a-z0-9_]*$",
             "maxLength": 64
+          },
+          "identity": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[a-zA-Z0-9_-]+$"
           },
           "label": {
             "type": "string",

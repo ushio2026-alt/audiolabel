@@ -17,10 +17,13 @@ const MAX_DOCUMENT_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_ROWS: usize = 100_000;
 const MAX_FIELDS: usize = 256;
 const MAX_CELLS: usize = 1_000_000;
+// A short TSV/CSV can repeat a very long unknown header in each row map.
+// Bound that amplification before cloning keys, independently of encoded input size.
+const MAX_EXPANDED_KEY_BYTES: usize = 64 * 1024 * 1024;
 fn capacity_error() -> AppError {
     AppError::new(
         "DocumentLimit",
-        "标注文档超过容量上限（16 MiB、10 万行、256 列或 100 万单元格）；原文件未修改",
+        "标注文档超过容量上限（16 MiB、10 万行、256 列、100 万单元格或展开字段名 64 MiB）；原文件未修改",
     )
 }
 pub type Row = BTreeMap<String, String>;
@@ -128,6 +131,40 @@ pub fn read_limited(audio: &Path, template: &Template, limit: u64) -> Result<Doc
 pub fn read_at(path: &Path, template: &Template) -> Result<Document> {
     parse_payload(&bytes(path)?, template, path)
 }
+/// Rename only physical columns/keys. Preserve unknown values, historical empties,
+/// absent JSON members and time strings; migration does not reinterpret old rows.
+pub fn rename_payload(path: &Path, template: &Template, payload: &[u8], renames: &[(String, String)]) -> Result<Vec<u8>> {
+    if payload.len() as u64 > MAX_DOCUMENT_BYTES { return Err(capacity_error()); }
+    if payload.iter().all(u8::is_ascii_whitespace) { return Ok(payload.to_vec()); }
+    let current = parse_payload_with_ranges(payload, template, path, false)?;
+    for (from, to) in renames {
+        if from != to && current.fields.contains(to) {
+            return Err(AppError::new("MigrationConflict", format!("{}：目标列 {to} 已存在，未覆盖或合并", path.display())));
+        }
+    }
+    let map: BTreeMap<_, _> = renames.iter().cloned().collect();
+    if !current.fields.iter().any(|f| map.contains_key(f)) { return Ok(payload.to_vec()); }
+    let key_bytes = current.rows.iter().flat_map(|row| row.keys())
+        .fold(0usize, |total, key| total.saturating_add(map.get(key).unwrap_or(key).len()));
+    if key_bytes > MAX_EXPANDED_KEY_BYTES { return Err(capacity_error()); }
+    let fields: Vec<_> = current.fields.into_iter().map(|f| map.get(&f).cloned().unwrap_or(f)).collect();
+    // Move existing values instead of retaining two complete copies of every row.
+    let rows: Vec<Row> = current.rows.into_iter().map(|row| row.into_iter().map(|(k,v)| (map.get(&k).cloned().unwrap_or(k),v)).collect()).collect();
+    validate_document(&fields, &rows, false)?;
+    let format = Format::from_path(path)?;
+    let mut output = Vec::new();
+    if payload.starts_with(b"\xef\xbb\xbf") { output.extend_from_slice(b"\xef\xbb\xbf"); }
+    if format == Format::Json {
+        // Unknown metadata must not pass through f64: large integers, decimals,
+        // exponents and escaped strings retain their original JSON tokens.
+        let mut source: BTreeMap<String, Box<serde_json::value::RawValue>> = serde_json::from_slice(payload.strip_prefix(b"\xef\xbb\xbf").unwrap_or(payload))?;
+        source.insert("fields".into(), serde_json::value::to_raw_value(&fields)?);
+        source.insert("rows".into(), serde_json::value::to_raw_value(&rows)?);
+        serde_json::to_writer(&mut output, &source)?;
+    } else { write_document(&mut output, &format, &fields, &rows)?; }
+    if output.len() as u64 > MAX_DOCUMENT_BYTES { return Err(capacity_error()); }
+    Ok(output)
+}
 pub fn read_limited_at(path: &Path, template: &Template, limit: u64) -> Result<Document> {
     parse_payload(
         &read_bytes(path, limit.min(MAX_DOCUMENT_BYTES), true)?,
@@ -205,8 +242,12 @@ fn parse_payload_with_ranges(
         ));
     }
     let mut rows = Vec::new();
+    let row_key_bytes = fields.iter().fold(0usize, |total, field| total.saturating_add(field.len()));
     for record in reader.records() {
-        if rows.len() >= MAX_ROWS || (rows.len() + 1).saturating_mul(fields.len()) > MAX_CELLS {
+        if rows.len() >= MAX_ROWS
+            || (rows.len() + 1).saturating_mul(fields.len()) > MAX_CELLS
+            || (rows.len() + 1).saturating_mul(row_key_bytes) > MAX_EXPANDED_KEY_BYTES
+        {
             return Err(capacity_error());
         }
         let record = record?;

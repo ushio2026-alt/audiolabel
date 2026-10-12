@@ -3,7 +3,7 @@ import { AnnotationSession } from "./annotation-session";
 import { client } from "../../lib/desktop";
 import type { DesktopClient, LabelDocument, Row } from "../../lib/contracts";
 
-async function fixture(channels = 1) {
+async function fixture(channels = 1, quickSaveMode?: "direct" | "confirm") {
   let document: LabelDocument = {
     fields: ["start_sec", "end_sec", "duration_sec", "legacy"],
     rows: [],
@@ -13,6 +13,13 @@ async function fixture(channels = 1) {
   let serial = 0;
   const adapter: DesktopClient = {
     ...client,
+    bootstrap: async () => {
+      const boot = structuredClone(await client.bootstrap());
+      boot.config.annotation = { timePrecision: "milliseconds", ...boot.config.annotation };
+      if (quickSaveMode) boot.config.annotation.quickSaveMode = quickSaveMode;
+      else delete boot.config.annotation.quickSaveMode;
+      return boot;
+    },
     openAudio: async () => ({
       audio: {
         sampleRate: 16000,
@@ -369,7 +376,7 @@ it("defaults to advancing only after a successful new annotation save", async ()
 });
 
 it("opens quick content in a selection-scoped draft without writing; refuses template drift and preserves existing drafts", async () => {
-  const f = await fixture();
+  const f = await fixture(1, "confirm");
   const template = f.session.getSnapshot().boot!.template;
   const preset = { id: "quick-1", name: "常用唤醒", templateId: template.id, binding: "Alt+Digit9", values: { wake_word: "你好机器人", notes: "测试备注" } };
   // Only actual fields can be supplied, including time-column protection.
@@ -394,6 +401,101 @@ it("opens quick content in a selection-scoped draft without writing; refuses tem
   f.setFail(false);
   expect((await f.session.submit()).ok).toBe(true);
   expect(f.saved().rows).toHaveLength(1);
+});
+
+it("saves quick annotations directly by default, including legacy configs, without showing a draft", async () => {
+  for (const mode of [undefined, "direct"] as const) {
+    const f = await fixture(1, mode);
+    const template = f.session.getSnapshot().boot!.template;
+    const preset = { id: "q", name: "快捷", templateId: template.id, binding: "", values: {} };
+    const observed: boolean[] = [];
+    const unsubscribe = f.session.subscribe(() => observed.push(!!f.session.getSnapshot().draft));
+    f.session.setSelection([1.25, 2.75]);
+    expect((await f.session.beginQuickAnnotation(preset)).ok).toBe(true);
+    expect(f.saved().rows).toHaveLength(1);
+    expect(f.saved().rows[0]).toMatchObject({ start_sec: "1.250", end_sec: "2.750" });
+    expect(f.session.getSnapshot().canUndo).toBe(true);
+    expect(observed).not.toContain(true);
+    await f.session.undo();
+    expect(f.saved().rows).toHaveLength(0);
+    unsubscribe();
+  }
+});
+
+it("retains the quick draft on failed direct save and retries through the normal save interface", async () => {
+  const f = await fixture();
+  const template = f.session.getSnapshot().boot!.template;
+  const preset = { id: "q", name: "快捷", templateId: template.id, binding: "", values: { wake_word: "重试内容" } };
+  f.session.setSelection([1, 2]);
+  f.setFail(true);
+  expect((await f.session.beginQuickAnnotation(preset)).ok).toBe(false);
+  expect(f.session.getSnapshot()).toMatchObject({ phase: "idle", canUndo: false, draft: { start: 1, end: 2, row: preset.values } });
+  expect(f.saved().rows).toHaveLength(0);
+  f.setFail(false);
+  expect((await f.session.submit()).ok).toBe(true);
+  expect(f.saved().rows[0].wake_word).toBe("重试内容");
+  expect(f.session.getSnapshot().draft).toBeUndefined();
+});
+
+it("shows incomplete quick drafts for correction and refuses empty ranges and multichannel files", async () => {
+  const f = await fixture();
+  const template = f.session.getSnapshot().boot!.template;
+  const preset = { id: "q", name: "快捷", templateId: template.id, binding: "", values: {} };
+  expect((await f.session.beginQuickAnnotation(preset)).ok).toBe(false);
+  expect(f.adapter.saveLabels).not.toHaveBeenCalled();
+  f.session.dismissError();
+  f.session.setSelection([1, 2]);
+  expect((await f.session.beginQuickAnnotation({ ...preset, values: { wake_word: "" } })).ok).toBe(false);
+  expect(f.session.getSnapshot().draft?.row.wake_word).toBe("");
+  expect(f.adapter.saveLabels).not.toHaveBeenCalled();
+  const multi = await fixture(2);
+  multi.session.setSelection([1, 2]);
+  expect((await multi.session.beginQuickAnnotation(preset)).ok).toBe(false);
+  expect(multi.session.getSnapshot().draft).toBeUndefined();
+  expect(multi.adapter.saveLabels).not.toHaveBeenCalled();
+});
+
+it("blocks repeated quick saves while persisting and advances only after durable success", async () => {
+  const f = await fixture();
+  const current = f.session.getSnapshot().active!;
+  f.adapter.importLocal = async () => [current, { id: "b", name: "b.wav", path: "/b.wav", sourceId: "test" }];
+  await f.session.import(["/b.wav"]);
+  const template = f.session.getSnapshot().boot!.template;
+  const preset = { id: "q", name: "快捷", templateId: template.id, binding: "", values: {} };
+  const save = f.adapter.saveLabels;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  f.adapter.saveLabels = vi.fn(async (...args: Parameters<DesktopClient["saveLabels"]>) => { await pending; return save(...args); });
+  f.session.setSelection([1, 2]);
+  const first = f.session.beginQuickAnnotation(preset);
+  expect(f.session.getSnapshot().phase).toBe("saving");
+  expect(f.session.getSnapshot().active?.id).toBe("a");
+  expect((await f.session.beginQuickAnnotation(preset)).ok).toBe(false);
+  expect(f.adapter.saveLabels).toHaveBeenCalledTimes(1);
+  release();
+  expect((await first).ok).toBe(true);
+  expect(f.saved().rows).toHaveLength(1);
+  expect(f.session.getSnapshot().active?.id).toBe("b");
+  expect(f.session.getSnapshot().draft).toBeUndefined();
+});
+
+it("does not offer to resave an already committed quick draft when opening the next file fails", async () => {
+  const f = await fixture();
+  const current = f.session.getSnapshot().active!;
+  f.adapter.importLocal = async () => [current, { id: "b", name: "b.wav", path: "/b.wav", sourceId: "test" }];
+  await f.session.import(["/b.wav"]);
+  const open = f.adapter.openAudio;
+  f.adapter.openAudio = async (...args) => {
+    if (args[0] === "b") throw new Error("next file failed");
+    return open(...args);
+  };
+  const template = f.session.getSnapshot().boot!.template;
+  f.session.setSelection([1, 2]);
+  expect((await f.session.beginQuickAnnotation({ id: "q", name: "快捷", templateId: template.id, binding: "", values: {} })).ok).toBe(false);
+  expect(f.saved().rows).toHaveLength(1);
+  expect(f.adapter.saveLabels).toHaveBeenCalledTimes(1);
+  expect(f.session.getSnapshot().draft).toBeUndefined();
+  expect(f.session.getSnapshot().canUndo).toBe(true);
 });
 
 it("rejects quick shortcut collisions before persistence and retains the saved presets on write failure", async () => {
@@ -452,4 +554,57 @@ it("explicit repair owns busy state, rejects drafts and stale templates, and cle
   expect(f.session.getSnapshot().canUndo).toBe(false);
   expect(f.session.getSnapshot().opened?.document?.revision).toBe("converted");
   expect(f.session.getSnapshot().phase).toBe("idle");
+});
+
+it('publishes migration state only after durable apply and keeps the old history after rollback',async()=>{
+ const f=await fixture();f.session.setSelection([1,2]);f.session.beginEdit();await f.session.submit();
+ const before=f.session.getSnapshot();
+ f.adapter.applyTemplateMigration=vi.fn().mockRejectedValueOnce({code:'MigrationRolledBack',message:'restored'});
+ await expect(f.session.applyTemplateMigration('plan')).rejects.toMatchObject({code:'MigrationRolledBack'});
+ expect(f.session.getSnapshot().boot).toBe(before.boot);expect(f.session.getSnapshot().opened).toBe(before.opened);expect(f.session.getSnapshot().canUndo).toBe(true);
+ const config={...before.boot!.config,quickAnnotations:[]};const template={...before.boot!.template,revision:20};
+ const result={template,config,document:{fields:['start_sec','end_sec','word','unknown'],rows:[],revision:'migrated'},documentError:null};
+ let release!:(value:typeof result)=>void;
+ f.adapter.applyTemplateMigration=vi.fn().mockReturnValue(new Promise(resolve=>{release=resolve;}));
+ const applying=f.session.applyTemplateMigration('new');expect(f.session.getSnapshot().phase).toBe('saving');expect(f.session.getSnapshot().boot).toBe(before.boot);
+ release(result);await applying;
+ expect(f.session.getSnapshot().opened?.document).toBe(result.document);expect(f.session.getSnapshot().boot?.template.revision).toBe(20);expect(f.session.getSnapshot().canUndo).toBe(false);expect(f.session.getSnapshot().documentVersion).toBe(before.documentVersion+1);
+});
+it('blocks annotation and configuration changes while recovery is required and enables them after recovery',async()=>{
+ const f=await fixture();const before=f.session.getSnapshot();
+ f.adapter.applyTemplateMigration=vi.fn().mockRejectedValue({code:'MigrationRecoveryRequired',message:'recovery required'});
+ await expect(f.session.applyTemplateMigration('plan')).rejects.toMatchObject({code:'MigrationRecoveryRequired'});
+ expect(f.session.getSnapshot().boot?.migrationRecovery).toBe('recovery required');
+ expect((await f.session.configure(before.boot!.config)).ok).toBe(false);
+ f.session.setSelection([1,2]);f.session.beginEdit();expect(f.session.getSnapshot().draft).toBeUndefined();
+ f.adapter.recoverTemplateMigration=vi.fn().mockResolvedValue({template:before.boot!.template,config:before.boot!.config,document:before.opened!.document,documentError:null});
+ await f.session.recoverTemplateMigration();expect(f.session.getSnapshot().boot?.migrationRecovery).toBeNull();f.session.beginEdit();expect(f.session.getSnapshot().draft).toBeDefined();
+});
+
+it('refreshes externally changed template data while preserving valid undo history on a no-op refresh',async()=>{
+ const f=await fixture();f.session.setSelection([1,2]);f.session.beginEdit();await f.session.submit();const before=f.session.getSnapshot();
+ f.adapter.refreshTemplateWorkspace=vi.fn().mockResolvedValue({template:before.boot!.template,config:before.boot!.config,document:before.opened!.document,documentError:null});await f.session.refreshTemplateWorkspace('workspace');expect(f.session.getSnapshot().canUndo).toBe(true);
+ const result={template:{...before.boot!.template,revision:50},config:before.boot!.config,document:{...before.opened!.document!,revision:'externally-migrated'},documentError:null};f.adapter.refreshTemplateWorkspace=vi.fn().mockResolvedValue(result);await f.session.refreshTemplateWorkspace('workspace');expect(f.session.getSnapshot().boot!.template.revision).toBe(50);expect(f.session.getSnapshot().opened!.document!.revision).toBe('externally-migrated');expect(f.session.getSnapshot().canUndo).toBe(false);
+});
+
+it("uses migrated preset identities when reopening an older workspace revision", async () => {
+  const f = await fixture(1, "confirm");
+  const template = f.session.getSnapshot().boot!.template;
+  const field = template.fields[0];
+  f.session.setSelection([1, 2]);
+  const outcome = await f.session.beginQuickAnnotation({ id: "identity", name: "跨修订", templateId: template.id, binding: "", values: { renamed: field.default }, fieldIdentities: { renamed: field.identity ?? field.key } });
+  expect(outcome.ok).toBe(true);
+  expect(f.session.getSnapshot().draft?.row[field.key]).toBe(field.default);
+  expect(f.session.getSnapshot().draft?.row).not.toHaveProperty("renamed");
+});
+
+it('keeps valid undo history after rollback recovery and clears it after recovering a committed migration',async()=>{
+ const f=await fixture();f.session.setSelection([1,2]);f.session.beginEdit();await f.session.submit();const before=f.session.getSnapshot();
+ f.adapter.applyTemplateMigration=vi.fn().mockRejectedValue({code:'MigrationRecoveryRequired',message:'retry rollback'});
+ await expect(f.session.applyTemplateMigration('plan')).rejects.toMatchObject({code:'MigrationRecoveryRequired'});
+ f.adapter.recoverTemplateMigration=vi.fn().mockResolvedValue({template:before.boot!.template,config:before.boot!.config,document:before.opened!.document,documentError:null});
+ await f.session.recoverTemplateMigration();expect(f.session.getSnapshot().canUndo).toBe(true);
+ expect(f.session.getSnapshot().selected).toEqual(before.selected);
+ f.adapter.recoverTemplateMigration=vi.fn().mockResolvedValue({template:{...before.boot!.template,revision:99},config:before.boot!.config,document:{...before.opened!.document!,revision:'committed-migration'},documentError:null});
+ await f.session.recoverTemplateMigration();expect(f.session.getSnapshot().canUndo).toBe(false);
 });

@@ -626,3 +626,10 @@
 .template-field[data-label-width="default"][data-placement="left"]:is([data-choice="toggle"], [data-widget="switch"]) .template-field-value {
   transform: translateX(calc(-1 * var(--template-label-slack, 0px)));
 }
+
+.template-migration-dialog { width: min(560px, calc(100vw - 32px)); }
+.template-migration-dialog code { overflow-wrap: anywhere; }
+.template-migration-dialog ul { margin: 0; padding-inline-start: 20px; }
+.template-migration-dialog p { overflow-wrap: anywhere; }
+.template-migration-mapping { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(140px, 1fr); gap: 12px; align-items: center; margin-block: 8px; }
+.template-migration-mapping > span { overflow-wrap: anywhere; }

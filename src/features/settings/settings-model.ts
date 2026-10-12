@@ -17,6 +17,7 @@ export const settingItems = [
   ["leftWidth", "appearance", "左侧栏宽度"],
   ["rightWidth", "appearance", "右侧栏宽度"],
   ["autoAdvance", "annotation", "保存后自动打开下一个文件"],
+  ["quickSaveMode", "annotation", "快捷标注保存方式"],
   ["annotationFormat", "annotation", "标注文件格式"],
   ["annotationDirectory", "annotation", "标注保存位置"],
   ["saveTimePrecision", "annotation", "标注保存精度"],

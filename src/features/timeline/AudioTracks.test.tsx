@@ -11,15 +11,16 @@ const shared = { theme: 'dark', ticks: [], amplitudeZoom: 1, view: [0, 8] as [nu
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let draws: { width: number; height: number }[];
+let imageAllocations: number;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 180));
-  draws = [];
+  draws = []; imageAllocations = 0;
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function(this: HTMLCanvasElement) {
     return { scale() {}, setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
       fillRect: () => draws.push({ width: this.width, height: this.height }),
-      createImageData: (width: number, height: number) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+      createImageData: (width: number, height: number) => { imageAllocations++; return { width, height, data: new Uint8ClampedArray(width * height * 4) }; },
       putImageData() {}, drawImage() {},
     } as unknown as CanvasRenderingContext2D;
   });
@@ -71,4 +72,27 @@ it('keeps expensive spectrum paint out of the layout phase and shows a static pe
   expect(drawsInLayout).toBe(0);
   expect(host.textContent).toContain('频谱准备中');
   expect(host.querySelector('.spectrum-placeholder .spinner')).toBeNull();
+});
+
+it('keeps one colour bitmap through 400 analyses and releases canvas backing stores on unmount', () => {
+  const bitmaps: HTMLCanvasElement[] = [];
+  const create = document.createElement.bind(document);
+  vi.spyOn(document, 'createElement').mockImplementation((tag, options) => {
+    const element = create(tag, options);
+    if(tag === 'canvas') bitmaps.push(element as HTMLCanvasElement);
+    return element;
+  });
+  for(let i=0;i<400;i++){
+    const spectrum = { columns: 2, bins: 3, fftSize: 4, firstCenter: 0, frameStep: 1, floorDb: -160, ceilingDb: 0,
+      magnitudes:new Uint8Array([0,160,120,0,180,150]),sampledOverview:false };
+    act(()=>root.render(<AudioCanvas {...shared} display={{...defaultDisplay,palette:'gray'}} analysis={{...analysis,spectrum}}
+      mode="spectrum" width={600} height={180} yTicks={[]} />));
+  }
+  expect(bitmaps).toHaveLength(2); // The visible canvas and one reusable bitmap.
+  expect(imageAllocations).toBe(1);
+  const visible=host.querySelector('canvas')!;
+  act(()=>root.unmount());
+  expect(visible.width).toBe(0);expect(visible.height).toBe(0);
+  expect(bitmaps.every(bitmap=>bitmap.width===0&&bitmap.height===0)).toBe(true);
+  root=createRoot(host);
 });

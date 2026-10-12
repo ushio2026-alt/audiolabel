@@ -415,6 +415,11 @@ export function Settings({
         }
       />
     ),
+    quickSaveMode: select(
+      "快捷标注保存方式", draft.annotation?.quickSaveMode ?? "direct",
+      [["direct", "直接保存（默认）"], ["confirm", "弹窗手动确认保存"]],
+      (v) => setDraft({ ...draft, annotation: { timePrecision: "milliseconds", ...draft.annotation, quickSaveMode: v as "direct" | "confirm" } }),
+    ),
     annotationFormat: select(
       "标注文件格式", draft.annotation?.format ?? "txt",
       [["txt", "TXT（TSV，默认）"], ["tsv", "TSV（制表符分隔）"], ["csv", "CSV（逗号分隔）"], ["json", "JSON（完整标注）"]],

@@ -47,11 +47,16 @@ export const AudioCanvas = memo(function AudioCanvas({
     spectrum: NonNullable<Analysis["spectrum"]>;
     key: string;
     bitmap: HTMLCanvasElement;
+    pixels: ImageData;
   } | null>(null);
   const draw = useCallback(() => {
     const element = canvas.current,
       ctx = element?.getContext("2d");
     if (!element || !ctx || width <= 0 || height <= 0) return;
+    if ((mode === "waveform" || !analysis.spectrum) && raster.current) {
+      raster.current.bitmap.width = raster.current.bitmap.height = 0;
+      raster.current = null;
+    }
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const pixelWidth = Math.round(width * dpr), pixelHeight = Math.round(height * dpr);
     if (element.width !== pixelWidth) element.width = pixelWidth;
@@ -77,12 +82,14 @@ export const AudioCanvas = memo(function AudioCanvas({
       );
       const key = `${rasterHeight}/${theme}/${display.palette}/${display.dynamicRange}/${display.frequencyScale}/${display.minFrequency}/${display.maxFrequency}/${display.spectrumGain}/${display.frequencyGain}/${sampleRate}`;
       if (raster.current?.spectrum !== s || raster.current.key !== key) {
-        const bitmap = document.createElement("canvas");
-        bitmap.width = s.columns;
-        bitmap.height = rasterHeight;
+        const bitmap = raster.current?.bitmap ?? document.createElement("canvas");
+        if (bitmap.width !== s.columns) bitmap.width = s.columns;
+        if (bitmap.height !== rasterHeight) bitmap.height = rasterHeight;
         const target = bitmap.getContext("2d");
         if (!target) return;
-        const pixels = target.createImageData(bitmap.width, bitmap.height);
+        const previous = raster.current?.pixels;
+        const pixels = previous?.width === bitmap.width && previous.height === bitmap.height
+          ? previous : target.createImageData(bitmap.width, bitmap.height);
         const stops =
           display.palette === "roseus"
             ? roseus
@@ -103,7 +110,7 @@ export const AudioCanvas = memo(function AudioCanvas({
                   );
         spectrumRaster(s, bitmap.height, sampleRate, display, stops, pixels.data);
         target.putImageData(pixels, 0, 0);
-        raster.current = { spectrum: s, key, bitmap };
+        raster.current = { spectrum: s, key, bitmap, pixels };
       }
       const bitmap = raster.current.bitmap;
       ctx.imageSmoothingEnabled = false;
@@ -204,6 +211,14 @@ export const AudioCanvas = memo(function AudioCanvas({
     rasterMaxHeight,
     yTicks,
   ]);
+  useLayoutEffect(() => {
+    const element = canvas.current;
+    return () => {
+      if (raster.current) raster.current.bitmap.width = raster.current.bitmap.height = 0;
+      raster.current = null;
+      if (element) element.width = element.height = 0;
+    };
+  }, []);
   // Overview peaks are already available. Paint them before exposing the new file.
   useLayoutEffect(() => { if (mode === "waveform") draw(); }, [draw, mode]);
   // Color rasterization stays out of the synchronous layout effect.
