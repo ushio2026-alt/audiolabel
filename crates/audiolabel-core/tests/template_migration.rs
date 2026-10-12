@@ -1192,4 +1192,3 @@ fn lazy_validation_preserves_legacy_revision_default_and_normalization() {
         );
     }
 }
-
