@@ -62,3 +62,5 @@ pub mod focus;
 
 pub mod templates;
 pub mod template_migration;
+
+pub mod file_lock;

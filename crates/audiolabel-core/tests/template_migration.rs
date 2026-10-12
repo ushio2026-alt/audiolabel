@@ -538,7 +538,23 @@ fn long_unicode_filenames_migrate_without_exceeding_artifact_filename_limits() {
     f.paths[0] = long.clone();
     f.originals.push((long.clone(), original));
     let (t, _) = migration::execute(f.plan(), |_| Ok(())).unwrap();
-    assert_eq!(document::read_at(&long, &t).unwrap().rows[0]["word"], "");
+    let doc = document::read_at(&long, &t).unwrap();
+    assert_eq!(doc.rows[0]["word"], "");
+    let mut rows = doc.rows;
+    // Ordinary form saves supply all required fields; this migration fixture began sparse.
+    for field in &t.fields {
+        if rows[0].get(&field.key).is_none_or(|value| value.is_empty()) {
+            rows[0].insert(field.key.clone(), field.default.clone());
+        }
+    }
+    rows[0].insert("word".into(), "edited".into());
+    let saved = document::save_at(&long, &t, &doc.revision, rows, 2.0).unwrap();
+    assert_eq!(saved.rows[0]["unknown"], "中文\t\"quoted\"\nnext");
+    let repaired = document::repair_at(&long, &t, &saved.revision).unwrap();
+    assert_eq!(repaired.document.rows[0]["word"], "edited");
+    for entry in fs::read_dir(f.dir.path()).unwrap() {
+        assert!(entry.unwrap().file_name().as_encoded_bytes().len() <= 255);
+    }
     assert!(fs::read_dir(f.dir.path())
         .unwrap()
         .filter_map(|f| f.ok())
@@ -1191,4 +1207,14 @@ fn lazy_validation_preserves_legacy_revision_default_and_normalization() {
                 .unwrap(),
         );
     }
+}
+
+#[test]
+fn native_canonical_configuration_root_accepts_read_guards_and_planning() {
+    let f = Fixture::new();
+    let root = f.root.canonicalize().unwrap();
+    let guard = migration::read_guard(&root).expect("native canonical root must be usable, including Windows verbatim prefixes");
+    drop(guard);
+    f.plan();
+    f.unchanged();
 }

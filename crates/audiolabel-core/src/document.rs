@@ -1,9 +1,9 @@
+use crate::file_lock::{FileLock, sidecar_path};
 use crate::annotation_files::Format;
 use crate::{
     config::{validate_field, Template},
     AppError, Result,
 };
-use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
@@ -342,15 +342,7 @@ pub fn save_at(
         path.parent()
             .ok_or_else(|| AppError::new("UnsafePath", "无标注保存目录"))?,
     )?;
-    let lock_path = path.with_extension(format!("{}.audiolabel.lock", format.extension()));
-    let lock = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(lock_path)?;
-    lock.try_lock_exclusive()
-        .map_err(|_| AppError::new("FileLocked", "其他 AudioLabel 进程正在保存"))?;
+    let _lock = FileLock::acquire(&sidecar_path(path, ".audiolabel.lock"), true, "FileLocked", "其他 AudioLabel 进程正在保存")?;
     let current = read_at(path, template)?;
     if current.revision != expected {
         return Err(AppError::new(
@@ -390,11 +382,7 @@ pub fn save_at(
     }
     let original = bytes(path)?;
     if !original.is_empty() && fields != current.fields {
-        let backup = path.with_extension(format!(
-            "{}.backup-{}",
-            format.extension(),
-            uuid::Uuid::new_v4()
-        ));
+        let backup = sidecar_path(path, &format!(".backup-{}", uuid::Uuid::new_v4()));
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -526,9 +514,7 @@ pub fn repair_at(path: &Path, template: &Template, expected: &str) -> Result<Rep
         return Err(AppError::new("UnsafePath", "不写入符号链接标注文件"));
     }
     let format = Format::from_path(path)?;
-    let lock = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true)
-        .open(path.with_extension(format!("{}.audiolabel.lock", format.extension())))?;
-    lock.try_lock_exclusive().map_err(|_| AppError::new("FileLocked", "其他 AudioLabel 进程正在保存"))?;
+    let _lock = FileLock::acquire(&sidecar_path(path, ".audiolabel.lock"), true, "FileLocked", "其他 AudioLabel 进程正在保存")?;
     let original = bytes(path)?;
     if revision(path, &original) != expected { return Err(AppError::new("RevisionConflict", "标注已被外部修改，请重新检查后转换")); }
     let current = parse_payload_with_ranges(&original, template, path, false)?;
@@ -543,7 +529,7 @@ pub fn repair_at(path: &Path, template: &Template, expected: &str) -> Result<Rep
     if writer.overflow { return Err(capacity_error()); }
     result?;
     temp.as_file().sync_all()?;
-    let backup = path.with_extension(format!("{}.backup-{}", format.extension(), uuid::Uuid::new_v4()));
+    let backup = sidecar_path(path, &format!(".backup-{}", uuid::Uuid::new_v4()));
     let mut backup_file = std::fs::OpenOptions::new().write(true).create_new(true).open(&backup)?;
     backup_file.set_permissions(std::fs::metadata(path)?.permissions())?;
     backup_file.write_all(&original)?;

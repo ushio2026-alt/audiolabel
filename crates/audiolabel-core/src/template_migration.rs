@@ -6,13 +6,13 @@ use crate::{
     templates::{self, Library, TemplateRef},
     AppError, Result,
 };
-use fs2::FileExt;
+use crate::file_lock::{FileLock, sidecar_path};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
@@ -123,6 +123,10 @@ fn safe_path(path: &Path) -> Result<()> {
     let mut cursor = PathBuf::new();
     for component in path.components() {
         cursor.push(component);
+        // A Windows prefix (e.g. \\?\C:) is not a filesystem root until RootDir follows it.
+        if matches!(component, std::path::Component::Prefix(_)) {
+            continue;
+        }
         match fs::symlink_metadata(&cursor) {
             Ok(m) if m.file_type().is_symlink() => {
                 return Err(err(format!("拒绝符号链接：{}", cursor.display())))
@@ -240,27 +244,15 @@ fn decode_journal(bytes: &[u8]) -> Result<Journal> {
     Ok(serde_json::from_value(stored.journal)
         .map_err(|e| AppError::new("MigrationRecoveryRequired", format!("事务内容无效：{e}")))?)
 }
-fn lock(root: &Path, exclusive: bool) -> Result<File> {
+fn lock(root: &Path, exclusive: bool) -> Result<FileLock> {
     safe_path(root)?;
     fs::create_dir_all(root)?;
     let path = root.join("template-migration.lock");
     safe_path(&path)?;
-    let f = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(path)?;
-    let result = if exclusive {
-        f.try_lock_exclusive()
-    } else {
-        FileExt::try_lock_shared(&f)
-    };
-    result.map_err(|_| AppError::new("MigrationBusy", "相关文件操作正在进行，请稍后重试"))?;
-    Ok(f)
+    FileLock::acquire(&path, exclusive, "MigrationBusy", "相关文件操作正在进行，请稍后重试")
 }
 /// All ordinary host operations retain this guard. Pending recovery blocks writes/opens.
-pub fn read_guard(root: &Path) -> Result<File> {
+pub fn read_guard(root: &Path) -> Result<FileLock> {
     let canonical = canonical_path(root)?;
     let root = canonical.as_path();
     let f = lock(root, false)?;
@@ -320,7 +312,7 @@ impl WriteValidator {
         workspace: Option<&str>,
         current: &Template,
         expected_config: &Value,
-    ) -> Result<File> {
+    ) -> Result<FileLock> {
         let root = canonical_path(root)?;
         let guard = read_guard(&root)?;
         if let Some(workspace) = workspace {
@@ -640,26 +632,12 @@ fn check_scope(plan: &Plan, committed: bool) -> Result<()> {
     }
     Ok(())
 }
-fn file_lock(e: &Entry) -> Result<File> {
-    let extension = e
-        .path
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or("json");
-    let path = e
-        .path
-        .with_extension(format!("{extension}.audiolabel.lock"));
+fn file_lock(e: &Entry) -> Result<FileLock> {
+    let path = sidecar_path(&e.path, ".audiolabel.lock");
     safe_path(&path)?;
-    let f = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(path)?;
-    f.try_lock_exclusive()
-        .map_err(|_| err(format!("文件正在使用：{}", e.path.display())))?;
-    Ok(f)
+    FileLock::acquire(&path, true, "MigrationConflict", &format!("文件正在使用：{}", e.path.display()))
 }
+
 /// Crash-safe staging/commit. Notification failure stops forward work and rolls back.
 pub fn execute(
     plan: Plan,

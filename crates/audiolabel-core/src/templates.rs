@@ -3,7 +3,7 @@ use crate::{
     config::{self, Template},
     AppError, Result,
 };
-use fs2::FileExt;
+use crate::file_lock::FileLock;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
@@ -271,20 +271,13 @@ impl Library {
 pub fn workspace_identity(workspace: &str) -> String {
     format!("{:x}", Sha256::digest(workspace.as_bytes()))
 }
-pub(crate) fn library_lock(path: &Path) -> Result<std::fs::File> {
+pub(crate) fn library_lock(path: &Path) -> Result<FileLock> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(path.with_extension("json.lock"))?;
-    file.try_lock_exclusive()
-        .map_err(|_| AppError::new("TemplateConflict", "模板库正在被另一窗口修改，请稍后重试"))?;
-    Ok(file)
+    FileLock::acquire(&path.with_extension("json.lock"), true, "TemplateConflict", "模板库正在被另一窗口修改，请稍后重试")
 }
+
 fn persist_library(path: &Path, library: &Library) -> Result<()> {
     let data = serde_json::to_vec_pretty(library)?;
     if data.len() > 16 * 1024 * 1024 {
@@ -482,5 +475,24 @@ mod tests {
         let mut value = serde_json::to_value(&t).unwrap();
         value["fields"][0]["default"] = "".into();
         assert!(config::parse_template(&value).is_ok());
+    }
+}
+
+#[cfg(all(test, unix))]
+mod lock_lifetime_tests {
+    use super::*;
+
+    #[test]
+    fn library_lock_releases_when_scope_ends_even_if_a_handle_is_inherited() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("templates.json");
+        let guard = library_lock(&path).unwrap();
+        // dup has the same shared open-file description as a child during fork/exec.
+        let inherited = guard.duplicate_for_test().unwrap();
+        assert!(library_lock(&path).is_err());
+        drop(guard);
+        let next = library_lock(&path).expect("scope exit must release the lock before all duplicate handles close");
+        drop(inherited);
+        drop(next);
     }
 }
