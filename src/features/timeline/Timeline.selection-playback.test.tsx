@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vitest";
+import App from "../../App";
+import { client } from "../../lib/desktop";
+
+it.each(["missing-up", "late-up", "playing-next", "blur-cancel", "stale-capture", "down-space-move-up", "not-yet-drawn", "released"])("orders real timeline selection and playback: %s", async mode => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 300));
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  const captures = new Set<number>();
+  let frameId = 0;
+  const frames = new Map<number, FrameRequestCallback>();
+  vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => { frames.set(++frameId, fn); return frameId; });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+  const draw = () => { const ready = [...frames.values()]; frames.clear(); ready.forEach(fn => fn(0)); };
+  const proto = HTMLElement.prototype;
+  const originals = new Map<string, PropertyDescriptor | undefined>();
+  for (const [name, value] of Object.entries({ scrollIntoView() {}, scrollTo() {},
+    setPointerCapture(id: number) { captures.add(id); },
+    hasPointerCapture(id: number) { return captures.has(id); },
+    releasePointerCapture(id: number) { captures.delete(id); },
+  })) { originals.set(name, Object.getOwnPropertyDescriptor(proto, name)); Object.defineProperty(proto, name, { configurable: true, value }); }
+  const styleProto = Object.getPrototypeOf(document.createElement("div").style);
+  const left = Object.getOwnPropertyDescriptor(styleProto, "left")!;
+  Object.defineProperty(styleProto, "left", { configurable: true, get: left.get, set(value) { try { left.set!.call(this, value); } catch { /* jsdom CSS calc limitation */ } } });
+  let status = { playing: false, position: 0, error: null };
+  const play = vi.spyOn(client, "play").mockImplementation(async (_id, start) => { status = { ...status, playing: true, position: start }; });
+  vi.spyOn(client, "stop").mockImplementation(async () => { status = { ...status, playing: false }; });
+  vi.spyOn(client, "playback").mockImplementation(async () => ({ ...status }));
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 80)); });
+  const key = () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true }));
+  const pointer = (type: string, x: number) => {
+    const e = new MouseEvent(type, { button: 0, clientX: x, clientY: 50, bubbles: true, cancelable: true });
+    Object.defineProperty(e, "pointerId", { value: 1 });
+    host.querySelector(".plot-overlays")!.dispatchEvent(e);
+  };
+  try {
+    await act(async () => root.render(<App />)); await settle();
+    await act(async () => Array.from(host.querySelectorAll("button")).find(b => b.textContent === "加载演示工作区")!.click()); await settle();
+    await act(async () => { pointer("pointerdown", 50); pointer("pointermove", 700); pointer("pointerup", 700); });
+    if (mode === "playing-next" || mode === "down-space-move-up") await act(async () => { key(); });
+    const count = play.mock.calls.length;
+    await act(async () => {
+      pointer("pointerdown", 200);
+      if (mode === "stale-capture") pointer("lostpointercapture", 50);
+      if (mode !== "down-space-move-up") pointer("pointermove", 400);
+      if (mode === "released") pointer("pointerup", 400);
+      else if (mode !== "down-space-move-up" && mode !== "not-yet-drawn") draw();
+      if (mode === "blur-cancel") window.dispatchEvent(new Event("blur"));
+    });
+    const input = (label: string) => host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!.value;
+    const oldStillVisible = ["blur-cancel", "down-space-move-up", "not-yet-drawn"].includes(mode);
+    expect([input("选区起点"), input("选区终点")]).toEqual(oldStillVisible ? ["0.500", "7.000"] : ["2.000", "4.000"]);
+    await act(async () => { key(); });
+    expect.soft(captures.size).toBe(["blur-cancel", "released"].includes(mode) ? 0 : 1);
+    if (mode === "down-space-move-up") {
+      // Native case 123: Space is delivered after down, before delayed move/up.
+      expect(play).toHaveBeenCalledTimes(count);
+      expect.soft([input("选区起点"), input("选区终点")]).toEqual(["0.500", "7.000"]);
+      await act(async () => { pointer("pointermove", 400); pointer("pointerup", 400); });
+      expect(captures.size).toBe(0);
+      expect.soft([input("选区起点"), input("选区终点")]).toEqual(["2.000", "4.000"]);
+      await act(async () => { key(); });
+      expect(play.mock.calls.at(-1)?.slice(1, 3)).toEqual([2, 4]);
+    } else if (mode === "not-yet-drawn") {
+      expect(play.mock.calls.at(-1)?.slice(1, 3)).toEqual([0.5, 7]);
+      await act(async () => { draw(); });
+      expect.soft([input("选区起点"), input("选区终点")]).toEqual(["2.000", "4.000"]);
+      expect(play.mock.calls.at(-1)?.slice(1, 3)).toEqual([0.5, 7]);
+      await act(async () => { key(); }); await act(async () => { key(); });
+      expect(play.mock.calls.at(-1)?.slice(1, 3)).toEqual([2, 4]);
+    } else {
+      if (mode === "playing-next") {
+        expect(play).toHaveBeenCalledTimes(count);
+        await act(async () => { key(); });
+      }
+      expect(play.mock.calls.at(-1)?.slice(1, 3)).toEqual(mode === "blur-cancel" ? [0.5, 7] : [2, 4]);
+      if (mode === "late-up") {
+        await act(async () => { pointer("pointermove", 650); pointer("pointerup", 650); });
+        expect(input("选区终点")).toBe("6.500");
+        expect(play.mock.calls.at(-1)?.slice(1, 3)).toEqual([2, 4]);
+        expect(captures.size).toBe(0);
+        await act(async () => { key(); }); await act(async () => { key(); });
+        expect(play.mock.calls.at(-1)?.slice(1, 3)).toEqual([2, 6.5]);
+      }
+    }
+  } finally {
+    await act(async () => root.unmount()); host.remove(); Object.defineProperty(styleProto, "left", left);
+    for (const [name, descriptor] of originals) { if (descriptor) Object.defineProperty(proto, name, descriptor); else Reflect.deleteProperty(proto, name); }
+    vi.restoreAllMocks(); vi.unstubAllGlobals();
+  }
+});

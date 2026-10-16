@@ -261,10 +261,12 @@ export const Timeline = memo(function Timeline({
     return labels;
   }, [ticks, size.width, timeFormat]);
   const plot = useRef<HTMLDivElement>(null);
+  const capturedPointer = useRef<number | undefined>(undefined);
   const selectionCommit = useRef(onSelection);
   selectionCommit.current = onSelection;
-  const gestureSelection = useRef<Range | null>(null);
   const [selectionPreview, setSelectionPreview] = useState<Range | null>(null);
+  // The rendered range is also the playback snapshot; unfinished input stays in the gesture.
+  const currentSelection = selectionPreview ?? selection;
   const gesture = useMemo(
     () =>
       new SelectionGesture(
@@ -273,17 +275,37 @@ export const Timeline = memo(function Timeline({
           updateSelectionPreview(range);
         },
         (range) => {
-          gestureSelection.current = range;
           selectionCommit.current(range);
-          transport.select(range, channelSelectionRef.current);
         },
         undefined,
         () => transport.beginSelection(),
       ),
     [transport],
   );
-  useEffect(() => () => gesture.cancel(), [gesture]);
-  useEffect(() => { if (referenceState.armed) gesture.cancel(); }, [gesture, referenceState.armed]);
+  const releasePointer = useCallback(() => {
+    const id = capturedPointer.current;
+    capturedPointer.current = undefined;
+    channelAnchor.current = undefined;
+    panAnchor.current = undefined;
+    if (id !== undefined && plot.current?.hasPointerCapture(id))
+      plot.current.releasePointerCapture(id);
+  }, []);
+  const cancelInteraction = useCallback(() => {
+    gesture.cancel();
+    if (channelAnchor.current !== undefined) {
+      channelSelectionRef.current = previousChannels.current;
+      setChannelSelection(previousChannels.current);
+    }
+    releasePointer();
+  }, [gesture, releasePointer]);
+  useEffect(() => {
+    window.addEventListener("blur", cancelInteraction);
+    return () => {
+      window.removeEventListener("blur", cancelInteraction);
+      cancelInteraction();
+    };
+  }, [cancelInteraction]);
+  useEffect(() => { if (referenceState.armed) cancelInteraction(); }, [cancelInteraction, referenceState.armed]);
   useEffect(() => {
     updatePlaybackView({ position, playing, loop });
   }, [position, playing, loop]);
@@ -324,33 +346,32 @@ export const Timeline = memo(function Timeline({
     );
     return () => { clearTimeout(pendingTimer); analysisSession.cancel(); };
   }, [view, mode, display.fftSize, display.zeroPadding, analysisPixels, analysisSession, retry]);
-  useEffect(() => {
-    gestureSelection.current = null;
+  useLayoutEffect(() => {
     transport.activate();
     return () => transport.dispose();
   }, [transport]);
-  useEffect(() => {
-    const committed = gestureSelection.current;
-    gestureSelection.current = null;
-    // Pointer commits already queued this range; do not submit it twice.
-    if (committed && committed[0] === selection[0] && committed[1] === selection[1]) return;
-    transport.select(selection, channelSelectionRef.current);
-  }, [selection, transport]);
+  useLayoutEffect(() => {
+    // Stage the same complete pair supplied to the drawing, before this render is painted.
+    // Preview frames remain local; this never commits the annotation document.
+    transport.select(currentSelection, channelSelection);
+  }, [currentSelection, channelSelection, transport]);
   useEffect(() => {
     if (disabled) {
-      gesture.cancel();
+      cancelInteraction();
     }
-  }, [disabled, gesture]);
+  }, [disabled, cancelInteraction]);
   useEffect(() => {
     if (suspendPlayback) void transport.stop(false);
   }, [suspendPlayback, transport]);
   const play = useCallback(() => {
-    if (!disabled)
-      void transport.toggle(selection, channelSelectionRef.current);
-  }, [disabled, transport, selection]);
+    if (disabled) return;
+    const { playing, starting } = transport.getSnapshot();
+    if (playing || starting) void transport.stop();
+    else void transport.play(currentSelection, channelSelection);
+  }, [disabled, transport, currentSelection, channelSelection]);
   const seek = useCallback((next: number) => transport.seek(next), [transport]);
   const resetCanvas = useCallback(() => {
-    gesture.cancel();
+    cancelInteraction();
     setView([...openingView.current]);
     setAmplitudeZoom(1);
     setTracksHeight(undefined);
@@ -359,7 +380,7 @@ export const Timeline = memo(function Timeline({
       top: 0,
       behavior: "instant",
     });
-  }, [gesture]);
+  }, [cancelInteraction]);
   useImperativeHandle(
     ref,
     () => ({
@@ -417,11 +438,11 @@ export const Timeline = memo(function Timeline({
   );
   const startX = Math.max(
       0,
-      Math.min(1, fractionAt((selectionPreview ?? selection)[0], view)),
+      Math.min(1, fractionAt(currentSelection[0], view)),
     ),
     endX = Math.max(
       0,
-      Math.min(1, fractionAt((selectionPreview ?? selection)[1], view)),
+      Math.min(1, fractionAt(currentSelection[1], view)),
     );
   const spectrum =
     analysis?.spectrum ?? analysis?.channelAnalyses?.[0]?.spectrum;
@@ -641,7 +662,9 @@ export const Timeline = memo(function Timeline({
             )
               return;
             e.preventDefault();
+            cancelInteraction();
             e.currentTarget.focus({ preventScroll: true });
+            capturedPointer.current = e.pointerId;
             e.currentTarget.setPointerCapture(e.pointerId);
             if (tool === "pan") {
               panAnchor.current = { x: e.clientX, view };
@@ -653,7 +676,7 @@ export const Timeline = memo(function Timeline({
             gesture.begin(pointerTime(e.clientX, true), e.clientX);
           }}
           onPointerMove={(e) => {
-            if (disabled) return;
+            if (disabled || capturedPointer.current !== e.pointerId) return;
             if (panAnchor.current) {
               const { x, view: initial } = panAnchor.current;
               const delta =
@@ -677,29 +700,18 @@ export const Timeline = memo(function Timeline({
             }
           }}
           onPointerUp={(e) => {
+            if (capturedPointer.current !== e.pointerId) return;
             if (channelAnchor.current !== undefined)
               selectChannels(channelAnchor.current, pointerChannel(e.clientY));
             gesture.finish(pointerTime(e.clientX, true), e.clientX);
-            channelAnchor.current = undefined;
-            panAnchor.current = undefined;
+            releasePointer();
           }}
-          onPointerCancel={() => {
-            gesture.cancel();
-            if (channelAnchor.current !== undefined) {
-              channelSelectionRef.current = previousChannels.current;
-              setChannelSelection(previousChannels.current);
-            }
-            channelAnchor.current = undefined;
-            panAnchor.current = undefined;
+          onPointerCancel={(e) => {
+            if (capturedPointer.current === e.pointerId) cancelInteraction();
           }}
-          onLostPointerCapture={() => {
-            gesture.cancel();
-            if (channelAnchor.current !== undefined) {
-              channelSelectionRef.current = previousChannels.current;
-              setChannelSelection(previousChannels.current);
-            }
-            channelAnchor.current = undefined;
-            panAnchor.current = undefined;
+          onLostPointerCapture={(e) => {
+            if (capturedPointer.current === e.pointerId && !e.currentTarget.hasPointerCapture(e.pointerId))
+              cancelInteraction();
           }}
         >
           {analysis ? (
@@ -809,7 +821,7 @@ export const Timeline = memo(function Timeline({
             </div>
           )}
           <div className="plot-overlays">
-            <ReferenceOverlay lines={referenceState.lines} view={view} selection={selectionPreview ?? selection}
+            <ReferenceOverlay lines={referenceState.lines} view={view} selection={currentSelection}
               unit={referenceSettings.unit} sampleRate={audio.sampleRate} armed={referenceState.armed} />
             {markers && (
               <MarkerOverlay

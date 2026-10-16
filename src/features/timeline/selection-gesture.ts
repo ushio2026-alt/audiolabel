@@ -48,9 +48,11 @@ export class SelectionGesture {
   finish(time: number, clientX: number) {
     if (this.anchor === undefined) return;
     this.move(time, clientX);
-    const range = this.latest!;
-    this.commit(range);
+    if (this.latest === null) return;
+    const range = this.latest;
     this.cancel();
+    this.commit(range);
+    return range;
   }
   cancel() {
     if (this.frame !== undefined) this.clock.cancel(this.frame);
