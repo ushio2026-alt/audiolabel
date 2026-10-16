@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, win32 } from "node:path";
 import { inspectEnvironment, formatEnvironmentReport, probeCommand } from "../preflight.mjs";
 import { root } from "../lib.mjs";
 
@@ -16,12 +16,12 @@ function environment(platform, overrides = {}) {
   return {
     nodeVersion: "22.12.0", env: {},
     exists: () => true,
-    list: () => ["10.0.22621.0"],
+    list: (path) => path.endsWith("MSVC") ? ["14.44.35207"] : ["10.0.22621.0"],
     probe: (command, args) => {
       if (command === "rustc") return ok(`host: ${targets[platform]}\n`);
       if (command === "rustup" && args[0] === "target") return ok(targets[platform]);
       if (command === "xcrun" && args.includes("--show-sdk-path")) return ok("/SDK/MacOSX.sdk");
-      if (command.endsWith("vswhere.exe")) return ok("C:\\VS\\VC\\Tools\\MSVC\\14.44\\bin\\Hostx64\\x64\\cl.exe\r\n");
+      if (command.endsWith("vswhere.exe")) return ok("C:\\VS\r\n");
       if (command.endsWith("ldconfig")) return ok("libfuse.so.2 (libc6,x86-64) => /lib/x86_64-linux-gnu/libfuse.so.2");
       return ok();
     },
@@ -89,7 +89,7 @@ test("Windows SDK may live in the path registered by its installer", () => {
   const report = inspectEnvironment("windows", targets.windows, {
     ...base,
     probe: (command, args) => command === "reg.exe" ? ok("    KitsRoot10    REG_SZ    D:\\Custom SDK\\10\\") : base.probe(command, args),
-    list: (path) => path.startsWith("D:\\Custom SDK") ? ["10.0.22621.0"] : [],
+    list: (path) => path.endsWith("MSVC") ? base.list(path) : path.startsWith("D:\\Custom SDK") ? ["10.0.22621.0"] : [],
   });
   assert.equal(report.ok, true);
 });
@@ -139,4 +139,54 @@ test("real packaging entry stops before npm ci when tools are missing, including
     assert.match(result.stdout, /修复建议/);
     assert.doesNotMatch(result.stdout, /> npm ci/);
   }
+});
+
+// Reproduce the CI boundary: recursive vswhere file discovery times out even
+// though the installation metadata and the x64 compiler/linker are available.
+test("Windows preflight accepts installed MSVC without recursive vswhere discovery", () => {
+  const base = environment("windows");
+  const tool = win32.join("C:/VS", "VC", "Tools", "MSVC", "14.44.35207", "bin", "Hostx64", "x64");
+  const report = inspectEnvironment("windows", targets.windows, {
+    ...base,
+    probe: (command, args) => command.endsWith("vswhere.exe")
+      ? args.includes("-find") ? missing("检查超时（10 秒）") : ok("C:/VS\r\n")
+      : base.probe(command, args),
+    list: (path) => path === win32.join("C:/VS", "VC", "Tools", "MSVC") ? ["14.44.35207"] : base.list(path),
+    exists: (path) => /(?:cl|link)\.exe$/.test(path)
+      ? [win32.join(tool, "cl.exe"), win32.join(tool, "link.exe")].includes(path) : base.exists(path),
+  });
+  assert.equal(report.ok, true, formatEnvironmentReport(report));
+});
+
+test("Windows requires compiler and linker together in one installed x64 toolset", () => {
+  const base = environment("windows");
+  for (const absent of ["cl.exe", "link.exe"]) {
+    const report = inspectEnvironment("windows", targets.windows, {
+      ...base, exists: (path) => !path.endsWith(absent),
+    });
+    assert.deepEqual(report.checks.filter((check) => !check.ok).map((check) => check.name), ["MSVC x64 compiler and linker"], absent);
+  }
+  const report = inspectEnvironment("windows", targets.windows, {
+    ...base,
+    list: (path) => path.endsWith("MSVC") ? ["14.43", "14.44", "unrelated"] : base.list(path),
+    exists: (path) => path.endsWith("cl.exe") ? path.includes("14.43")
+      : path.endsWith("link.exe") ? path.includes("14.44") : base.exists(path),
+  });
+  assert.equal(report.ok, false, "different versions must not supply half a toolset each");
+});
+
+test("Windows still reports metadata timeouts and missing toolsets", () => {
+  const base = environment("windows");
+  for (const discovery of [missing("检查超时（10 秒）"), ok("")]) {
+    const report = inspectEnvironment("windows", targets.windows, {
+      ...base,
+      probe: (command, args) => command.endsWith("vswhere.exe") ? discovery : base.probe(command, args),
+    });
+    assert.equal(report.ok, false);
+    if (!discovery.ok) assert.match(formatEnvironmentReport(report), /MSVC x64 compiler and linker.*检查超时/);
+  }
+  const report = inspectEnvironment("windows", targets.windows, {
+    ...base, list: (path) => path.endsWith("MSVC") ? [] : base.list(path),
+  });
+  assert.equal(report.ok, false);
 });

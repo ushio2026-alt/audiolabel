@@ -80,9 +80,19 @@ export function inspectEnvironment(platform, target, {
     if (compiler.ok) record("MSVC Rust host toolchain", /^host: .*?-pc-windows-msvc$/m.test(compiler.output.replaceAll("\r", "")), rustup("override set stable-msvc"));
     const programFiles = env["ProgramFiles(x86)"] ?? "C:\\Program Files (x86)";
     const vswherePath = win32.join(programFiles, "Microsoft Visual Studio", "Installer", "vswhere.exe");
-    const vc = probe(exists(vswherePath) ? vswherePath : "vswhere.exe", ["-utf8", "-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-find", "VC\\Tools\\MSVC\\**\\bin\\Host*\\x64\\cl.exe"]);
-    const compilerFiles = vc.output.split(/\r?\n/).filter(Boolean);
-    record("MSVC x64 compiler and linker", vc.ok && compilerFiles.some((file) => exists(file) && exists(win32.join(win32.dirname(file), "link.exe"))), windowsInstall, vc.detail);
+    // Query setup metadata, then inspect only installed MSVC version directories.
+    // vswhere -find recursively searches installation files and can hit the probe deadline.
+    const vc = probe(exists(vswherePath) ? vswherePath : "vswhere.exe", ["-utf8", "-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"]);
+    const installations = vc.output.split(/\r?\n/).map((path) => path.trim()).filter(Boolean);
+    const msvcInstalled = vc.ok && installations.some((installation) => {
+      const tools = win32.join(installation, "VC", "Tools", "MSVC");
+      return list(tools).filter((version) => /^\d+(?:\.\d+)+$/.test(version)).some((version) =>
+        ["Hostx64", "Hostx86", "Hostarm64"].some((host) => {
+          const bin = win32.join(tools, version, "bin", host, "x64");
+          return exists(win32.join(bin, "cl.exe")) && exists(win32.join(bin, "link.exe"));
+        }));
+    });
+    record("MSVC x64 compiler and linker", msvcInstalled, windowsInstall, vc.detail);
     const registered = probe("reg.exe", ["query", "HKLM\\SOFTWARE\\Microsoft\\Windows Kits\\Installed Roots", "/v", "KitsRoot10", "/reg:32"]);
     const sdkRoots = [env.WindowsSdkDir, registered.output.match(/KitsRoot10\s+REG_SZ\s+(.+)/)?.[1]?.trim(), win32.join(programFiles, "Windows Kits", "10")].filter(Boolean);
     const sdkInstalled = sdkRoots.some((sdkRoot) => list(win32.join(sdkRoot, "Lib")).filter((v) => /^10\.[\d.]+$/.test(v)).some((version) => [
