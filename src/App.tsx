@@ -39,7 +39,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
-  useLayoutEffect,
+  useInsertionEffect,
   useMemo,
   useRef,
   useState,
@@ -404,7 +404,8 @@ export default function App() {
     }
   }, [boot?.config.workspace.leftWidth, boot?.config.workspace.rightWidth]);
   const theme = useTheme(boot?.config.workspace.theme ?? "dark");
-  useLayoutEffect(() => {
+  // Publish theme CSS before descendant layout effects read colors to paint Canvas.
+  useInsertionEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
   useEffect(() => {
