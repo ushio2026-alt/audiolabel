@@ -71,7 +71,7 @@ export function QuickAnnotations({ config, template, onSave, onUse, canUse, onCl
         const invalid = quickAnnotationError(p, template);
         return <article key={p.id} data-selected={selected === p.id}>
           <div className="quick-preset-summary"><strong>{p.name || t("未命名")}</strong><ShortcutKeys binding={p.binding}/></div>
-          {invalid && <p className="setting-hint">{invalid}</p>}
+          {invalid && <p className="setting-hint feedback-text" data-tone="warning">{invalid}</p>}
           <div className="quick-preset-actions">
             <Button size="small" variant="outline" disabled={!canUse || dirty || !!invalid || saving} onClick={() => onUse(p)}>{t("使用")}</Button>
             <IconButton label={t("编辑快捷标注 {0}", [p.name])} disabled={saving || p.templateId !== template.id} onClick={() => { setRecording(false); setError("");
@@ -86,7 +86,7 @@ export function QuickAnnotations({ config, template, onSave, onUse, canUse, onCl
       })}</div>
       {preset && <fieldset disabled={saving} className="quick-preset-editor">
         <legend>{t("预设内容")}</legend>
-        {editNotice && <p role="status" className="setting-hint">{editNotice}</p>}
+        {editNotice && <p role="status" className="setting-hint feedback-text" data-tone="warning">{editNotice}</p>}
         <label>{t("名称")}<Input aria-label={t("快捷标注名称")} maxLength={100} value={preset.name} onChange={(e) => update({ name: e.target.value })}/></label>
         <div className="quick-binding"><span>{t("快捷键")}</span><Button variant="outline" data-shortcut-recorder data-escape-local={recording || undefined}
           aria-label={t("录入快捷标注快捷键")} onClick={(e) => { e.currentTarget.focus(); setSteps([]); setRecording(true); }} onBlur={() => setRecording(false)}
@@ -107,7 +107,7 @@ export function QuickAnnotations({ config, template, onSave, onUse, canUse, onCl
     </div>
     <footer>
       {(error || conflict) && <p role="alert" className="settings-error">{error || conflict}</p>}
-      <p className="setting-hint">{dirty ? t("有未保存的修改") : t("快捷标注已保存")}</p>
+      <p className="setting-hint feedback-text" data-tone={dirty ? "warning" : undefined}>{dirty ? t("有未保存的修改") : t("快捷标注已保存")}</p>
       <Button disabled={!dirty || saving || !!conflict || recording} onClick={() => void save()}><Save size={15}/>{t(saving ? "正在保存…" : "保存快捷标注")}</Button>
     </footer>
     <AlertDialog open={discard} onClose={() => setDiscard(false)} title={t("放弃尚未保存的修改？")} description={t("取消可继续编辑，放弃后无法恢复草稿。")}

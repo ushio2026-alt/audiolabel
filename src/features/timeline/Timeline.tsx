@@ -787,7 +787,7 @@ export const Timeline = memo(function Timeline({
               }
             />
           ) : (
-            <div className="plot-message" role="status">
+            <div className="plot-message feedback-text" data-tone={analysisError ? "error" : undefined} role="status">
               {!analysisError && <Spinner />}
               {analysisError ? t("未能加载视图") : t("正在分析当前视窗…")}
               {analysisError && (

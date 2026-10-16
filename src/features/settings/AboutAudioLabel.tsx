@@ -20,7 +20,7 @@ export function AboutAudioLabel() {
 
   if (failed) return (
     <div className="settings-about-status">
-      <p role="alert">{t("无法读取应用信息")}</p>
+      <p role="alert" className="feedback-text" data-tone="error">{t("无法读取应用信息")}</p>
       <Button variant="outline" onClick={() => { setFailed(false); setAttempt((value) => value + 1); }}>
         {t("重试")}
       </Button>

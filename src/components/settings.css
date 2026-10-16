@@ -103,7 +103,7 @@
 }
 .settings-error {
   margin-right: auto;
-  color: var(--danger);
+  color: var(--error);
 }
 .shortcut-row {
   display: flex;

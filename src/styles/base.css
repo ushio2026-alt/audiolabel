@@ -114,3 +114,9 @@ small {
   transition: none !important;
   scroll-behavior: auto !important;
 }
+
+/* Explicit message severity; ordinary help and labels retain their own hierarchy. */
+.feedback-text { overflow-wrap: anywhere; }
+.feedback-text[data-tone="warning"] { color: var(--warning); }
+.feedback-text[data-tone="error"] { color: var(--error); }
+.feedback-text[data-tone="success"] { color: var(--success); }

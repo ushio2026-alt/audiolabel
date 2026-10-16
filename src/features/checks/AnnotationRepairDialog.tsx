@@ -38,7 +38,7 @@ export function AnnotationRepairDialog({ issue, reference, client, repair, onClo
     {phase === "loading" && <p role="status"><Spinner />{t("正在读取目标格式…")}</p>}
     {plan && <><p className="annotation-preview-path">{plan.path}</p><p>{plan.format.toUpperCase()} · {t("{0} 条标注", [plan.rows])}</p><h3>{t("目标列顺序")}</h3><pre tabIndex={0} className="annotation-preview-source">{plan.targetFields.join(" → ")}</pre>
       <p>{t("将移除的列")}: {plan.removedFields.join("、") || t("无")}</p><p>{t("新增空值列")}: {plan.addedFields.join("、") || t("无")}</p>
-      <p>{t("模板外的列及其值将从标注文件移除。保留列的原值不变，缺失列补空值。转换前在同目录保存完整备份。此操作不可通过撤销恢复，可使用备份恢复。")}</p></>}
+      <p className="feedback-text" data-tone="warning">{t("模板外的列及其值将从标注文件移除。保留列的原值不变，缺失列补空值。转换前在同目录保存完整备份。此操作不可通过撤销恢复，可使用备份恢复。")}</p></>}
     {(phase === "running" || phase === "done") && <div role="status"><p>{t(phase === "running" ? "正在备份并转换文件… 0/1" : "转换完成 1/1")}</p><Progress value={phase === "done" ? 100 : null} aria-label={t("转换进度")} />{phase === "running" && <Spinner />}</div>}
     {backup && <p className="annotation-preview-path">{t("原文件备份")}: {backup}</p>}
     {error && <p role="alert" className="checks-error">{error}</p>}

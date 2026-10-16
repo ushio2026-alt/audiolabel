@@ -88,12 +88,20 @@ function Counts({
   records,
   from,
   to,
+  compact = false,
 }: {
   records: FocusRecord[];
   from?: number;
   to?: number;
+  compact?: boolean;
 }) {
   const count = useMemo(() => totals(records, from, to), [records, from, to]);
+  if (compact) return (
+    <span className="focus-counts-compact">
+      <span>{t("标注文件")} <strong>{count.files}</strong></span>{" · "}
+      <span>{t("新增标注数")} <strong>{count.added}</strong></span>
+    </span>
+  );
   return (
     <div className="focus-counts">
       <div>
@@ -111,23 +119,28 @@ function WorkspaceCounts({
   records,
   from,
   to,
+  summaryWorkspace,
 }: {
   records: FocusRecord[];
   from?: number;
   to?: number;
+  summaryWorkspace?: { id: string; name: string };
 }) {
   const groups = useMemo(
     () => byWorkspace(records, from, to),
     [records, from, to],
   );
   const [limit, setLimit] = useState(20);
+  // Hide only a genuinely duplicate single-workspace breakdown, never merge names.
+  if (groups.length === 1 && summaryWorkspace && groups[0].name === summaryWorkspace.name &&
+      (groups[0].id === summaryWorkspace.id || groups[0].id === `${records[0]?.id}:${summaryWorkspace.id}`)) return null;
   return groups.length ? (
     <div className="focus-workspaces" aria-label={t("分工作区成果")}>
       {groups.slice(0, limit).map((group, index) => (
         <div className="focus-workspace-row" key={group.id}>
-          <span>
+          <span className="focus-workspace-name">
             {index + 1}. {group.name}
-          </span>
+          </span>{" · "}
           <small>
             {t("{0} 个文件 · 新增 {1} 条", [group.files, group.added])}
           </small>
@@ -214,10 +227,10 @@ export function PomodoroPane({
           {active?.status === "paused" ? "☕️" : active ? "🧑‍💻" : "🍅"}
         </span>
         <h2>{ordinal ? t("番茄钟 {0}", [ordinal]) : t("认真工作番茄钟")}</h2>
-        <span className="focus-status" role="status">
+        <span className="focus-status focus-state" data-status={active?.status} role="status">
           {t(active ? statusText[active.status] : "一段专注，一点进步")}
         </span>
-        <output className="focus-clock" aria-label={t("剩余时间")}>
+        <output className="focus-clock" data-status={active?.status} aria-label={t("剩余时间")}>
           {clockText(Number.isFinite(duration) ? duration - used : 0)}
         </output>
         <Progress
@@ -275,7 +288,7 @@ export function PomodoroPane({
               {t(active ? "本轮成果" : "最近一轮成果")}
             </h3>
             <Counts records={latestRecords} />
-            <WorkspaceCounts records={latestRecords} />
+            <WorkspaceCounts records={latestRecords} summaryWorkspace={workspace} />
           </>
         )}
       </div>
@@ -297,7 +310,7 @@ export function PomodoroPane({
               {t("间隔 0 关闭定期提醒。右上角提醒不打断操作，悬停可延长显示。")}
             </p>
             {!validSettings(settings) && (
-              <p role="alert">
+              <p role="alert" className="feedback-text" data-tone="error">
                 {t(
                   "请输入整数：倒计时 1–180 分钟，间隔 0–180 分钟，停留 1–60 秒。",
                 )}
@@ -306,9 +319,14 @@ export function PomodoroPane({
           </fieldset>
         </CollapsibleContent>
       </Collapsible>
-      <section className="focus-history">
-        <h3>{t("历史专注记录")}</h3>
-        <p className="focus-hint">{t("回顾每轮专注的时间与标注成果。")}</p>
+      <Collapsible className="focus-history" defaultOpen={false}>
+        <CollapsibleTrigger asChild>
+          <Button variant="ghost" className="focus-section-trigger focus-history-trigger">
+            <span>{t("历史专注记录")} <span className="focus-history-count">{records.length}</span></span>
+            <ChevronDown size={14} className="disclosure-chevron" />
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
         <Collapsible
           open={filterOpen}
           onOpenChange={setFilterOpen}
@@ -364,17 +382,12 @@ export function PomodoroPane({
               {t("清除时间范围")}
             </Button>
           </div>
-        ) : (
-          <p className="focus-hint">
-            {t("全部记录 · {0} 轮", [records.length])}
-          </p>
-        )}
+        ) : null}
         {!rangeValid ? (
-          <p role="alert">{t("结束时间不能早于开始时间")}</p>
+          <p role="alert" className="feedback-text" data-tone="error">{t("结束时间不能早于开始时间")}</p>
         ) : (
           <>
-            <Counts records={records} from={fromMs} to={toMs} />
-            <WorkspaceCounts records={records} from={fromMs} to={toMs} />
+            <div className="focus-history-totals"><Counts compact records={records} from={fromMs} to={toMs} /></div>
             {matching
               .slice(currentPage * 10, currentPage * 10 + 10)
               .map((r) => (
@@ -382,31 +395,24 @@ export function PomodoroPane({
                   <CollapsibleTrigger asChild>
                     <Button variant="ghost" className="focus-record-trigger">
                       <span className="focus-record-title">
-                        <span>{t(statusText[r.status])}</span>
+                        <span className="focus-state" data-status={r.status}>{t(statusText[r.status])}</span>
                         <ChevronDown size={14} className="disclosure-chevron" />
                       </span>
-                      <time>{stamp(r.startedAt)}</time>
-                      <span className="focus-record-workspace">
-                        {t("起始工作区：{0}", [r.workspaceName])}
+                      <span className="focus-record-meta">
+                        <span className="focus-record-period">
+                          <time>{stamp(r.startedAt)}</time><span aria-hidden="true"> → </span>
+                          <span>{r.status === "interrupted"
+                            ? t("上次保存于 {0}", [stamp(r.updatedAt)])
+                            : r.endedAt ? stamp(r.endedAt) : t("进行中")}</span>
+                        </span>{" · "}
+                        <span className="focus-duration">{t("有效专注 {0}", [clockText(r === active ? used : r.elapsedMs)])}</span>
                       </span>
+                      <span className="focus-record-workspace">{t("起始工作区：{0}", [r.workspaceName])}</span>
+                      <Counts compact records={[r]} from={fromMs} to={toMs} />
                     </Button>
                   </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <p>
-                      {stamp(r.startedAt)} →{" "}
-                      {r.status === "interrupted"
-                        ? t("上次保存于 {0}", [stamp(r.updatedAt)])
-                        : r.endedAt
-                          ? stamp(r.endedAt)
-                          : t("进行中")}
-                    </p>
-                    <p>
-                      {t("有效专注 {0}", [
-                        clockText(r === active ? used : r.elapsedMs),
-                      ])}
-                    </p>
-                    <Counts records={[r]} from={fromMs} to={toMs} />
-                    <WorkspaceCounts records={[r]} from={fromMs} to={toMs} />
+                  <CollapsibleContent className="focus-record-detail">
+                    <WorkspaceCounts records={[r]} from={fromMs} to={toMs} summaryWorkspace={{ id: r.workspaceId, name: r.workspaceName }} />
                     {r.events.filter((e) => e.kind !== "save").length > 100 && (
                       <p>{t("仅显示最近 100 次状态变化")}</p>
                     )}
@@ -416,7 +422,7 @@ export function PomodoroPane({
                         .slice(-100)
                         .map((e, i) => (
                           <li key={i}>
-                            <time>{stamp(e.at)}</time> · {t(eventText[e.kind])}
+                            <time>{stamp(e.at)}</time>{" "}<span>{t(eventText[e.kind])}</span>
                           </li>
                         ))}
                     </ol>
@@ -466,8 +472,11 @@ export function PomodoroPane({
               : "浏览器演示：记录仅保留在当前页面会话。",
           )}
         </p>
+        </CollapsibleContent>
+      </Collapsible>
+      <div className="focus-feedback">
         {state.pending && <p role="status">{t("正在保存专注记录…")}</p>}
-        {state.warning && <p role="status">{t(state.warning)}</p>}
+        {state.warning && <p className="focus-warning" role="status">{t(state.warning)}</p>}
         {state.error && (
           <div className="focus-error" role="alert">
             <p>{t(state.error)}</p>
@@ -477,7 +486,7 @@ export function PomodoroPane({
             </Button>
           </div>
         )}
-      </section>
+      </div>
     </section>
   );
 }

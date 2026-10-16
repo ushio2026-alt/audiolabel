@@ -35,7 +35,7 @@ export function AnnotationFormatPreview({ template, row, format, client }: { tem
     }, 150);
     return () => { stale = true; clearTimeout(timer); };
   }, [template, row, format, client, open, large]);
-  const content = state.loading ? <p role="status">{t("正在生成预览…")}</p> : state.error ? <p role="alert">{t(state.error)}</p> : <pre data-dialog-autofocus className="annotation-preview-source" tabIndex={0} aria-label={t("标注文件格式预览内容")}>{state.content}</pre>;
+  const content = state.loading ? <p role="status">{t("正在生成预览…")}</p> : state.error ? <p role="alert" className="feedback-text" data-tone="error">{t(state.error)}</p> : <pre data-dialog-autofocus className="annotation-preview-source" tabIndex={0} aria-label={t("标注文件格式预览内容")}>{state.content}</pre>;
   return <Collapsible open={open} onOpenChange={setOpen} asChild><section className="template-format-preview" aria-label={t("标注文件格式预览")}>
     <header><h3><CollapsibleTrigger asChild><Button variant="ghost" className="template-format-toggle"><ChevronRight size={14} /><span>{t("标注文件格式预览")} · {format.toUpperCase()}</span></Button></CollapsibleTrigger></h3><IconButton label={t("放大格式预览")} onClick={() => setLarge(true)}><Maximize2 size={16} /></IconButton></header>
     <CollapsibleContent className="template-format-body">

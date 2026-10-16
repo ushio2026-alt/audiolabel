@@ -61,19 +61,19 @@ export function ChecksPane({ client, repair, files, activeId, template, document
         <Checkbox label={t("提示标注重叠")} checked={options.overlaps} disabled={running} onChange={overlaps => setOptions({ ...options, overlaps })} />
         <Checkbox label={t("每个文件仅一条标注")} checked={options.singleRecord} disabled={running} onChange={singleRecord => setOptions({ ...options, singleRecord })} />
       </div>
-      {dirty && <p>{t("存在未保存编辑，检查结果不包含草稿。")}</p>}
+      {dirty && <p className="feedback-text" data-tone="warning">{t("存在未保存编辑，检查结果不包含草稿。")}</p>}
       <div className="checks-actions"><Button variant="outline" onClick={run} disabled={running || !files.length || (scope === "current" && !activeId)}><SearchCheck size={15} />{t("开始检查")}</Button>{running && <Button variant="ghost" onClick={session.cancel}><X size={15} />{t("取消")}</Button>}</div>
     </div>
     <div role="status" className="checks-summary">
       {state.phase === "idle" ? t("选择范围后开始检查") : <>
-        <span>{t("已检查 {0}/{1} 个文件", [state.scanned, state.total])}</span>
-        <div className="checks-counts"><span data-severity={state.errors ? "error" : undefined}>{t("错误 {0}", [state.errors])}</span><span data-severity={state.warnings ? "warning" : undefined}>{t("提示 {0}", [state.warnings])}</span></div>
-        {state.phase === "ready" && <span>{t("检查完成")}</span>}
-        {state.phase === "cancelled" && <span>{t("检查已取消，以下为部分结果")}</span>}
+        <p className="checks-summary-progress"><span>{t("已检查 {0}/{1} 个文件", [state.scanned, state.total])}</span>{" · "}
+        <span className="checks-counts"><span data-severity={state.errors ? "error" : undefined}>{t("错误 {0}", [state.errors])}</span><span data-severity={state.warnings ? "warning" : undefined}>{t("提示 {0}", [state.warnings])}</span></span>
+        {state.phase === "ready" && <span> · {t("检查完成")}</span>}</p>
+        {state.phase === "cancelled" && <span className="feedback-text" data-tone="warning">{t("检查已取消，以下为部分结果")}</span>}
         {state.emptyFiles > 0 && <span>{t("{0} 个文件没有标注，不视为错误", [state.emptyFiles])}</span>}
       </>}
       {state.error && <span className="checks-error">{t(state.error)}</span>}
-      {checkedVersion !== documentVersion && state.phase !== "idle" && <span>{t("文件或标注已变化，结果可能过期，请重新检查。")}</span>}
+      {checkedVersion !== documentVersion && state.phase !== "idle" && <span className="feedback-text" data-tone="warning">{t("文件或标注已变化，结果可能过期，请重新检查。")}</span>}
       {state.issueCount > state.issues.length && <span className="checks-truncated">{t("已保留 {0}/{1} 项；可在设置 → 标注 → 标注检查中提高上限后重新检查。", [state.issues.length, state.issueCount])}</span>}
     </div>
     {locateError && <p role="alert" className="checks-error">{locateError}</p>}

@@ -12,8 +12,8 @@
 .checks-toggles .checkbox-field > span { min-width: 0; overflow-wrap: anywhere; }
 .checks-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .checks-summary { display: flex; flex-direction: column; gap: 6px; padding: 10px; margin-block: 12px; border: 1px solid var(--border); border-radius: 4px; background: var(--panel); }
-.checks-counts { display: flex; flex-wrap: wrap; gap: 6px; }
-.checks-counts > span { padding: 2px 6px; border-radius: 4px; }
+.checks-counts { display: inline; }
+.checks-counts > span { display: inline-block; margin-block: 2px; padding: 2px 6px; border-radius: 4px; }
 .checks-counts > [data-severity="error"] { color: var(--error); background: color-mix(in srgb, var(--error) 8%, transparent); }
 .checks-counts > [data-severity="warning"] { color: var(--warning); background: color-mix(in srgb, var(--warning) 8%, transparent); }
 .checks-error { color: var(--error); overflow-wrap: anywhere; }

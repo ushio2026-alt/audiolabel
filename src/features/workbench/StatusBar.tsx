@@ -4,7 +4,7 @@ import { t } from "../../lib/i18n";
 import { SelectionPanel } from "../timeline/SelectionPanel";
 import { Spinner } from "../../components/ui/spinner";
 import { Tooltip } from "../../components/ui/controls";
-import { FileAudio2, CircleCheck, Tags, Volume2 } from "lucide-react";
+import { FileAudio2, CircleCheck, CircleAlert, Tags, Volume2 } from "lucide-react";
 import { usePlaybackView } from "../timeline/playback-view";
 import type { TimeDisplay } from "../timeline/display-model";
 import type { Range } from "../timeline/model";
@@ -40,9 +40,11 @@ export function StatusBar({
     : fileName.length;
   return (
     <footer className="statusbar" aria-label={t("工作台状态")}>
-      <span>
+      <span className="feedback-text" data-tone={dirty && phase !== "loading" && phase !== "saving" ? "warning" : undefined}>
         {phase === "loading" || phase === "saving" ? (
           <Spinner size={13} />
+        ) : dirty ? (
+          <CircleAlert size={13} />
         ) : (
           <CircleCheck size={13} />
         )}

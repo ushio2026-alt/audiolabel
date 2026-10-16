@@ -474,7 +474,7 @@ export default function App() {
         <Toaster />
         {!error && <Spinner size={32} />}
         <h1>AudioLabel</h1>
-        <p>{error ? t("工作台加载失败") : t("正在加载工作台…")}</p>
+        <p className="feedback-text" data-tone={error ? "error" : undefined}>{error ? t("工作台加载失败") : t("正在加载工作台…")}</p>
         {error && (
           <Button onClick={() => void session.initialize()}>{t("重试")}</Button>
         )}

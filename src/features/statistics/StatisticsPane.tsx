@@ -335,12 +335,9 @@ export function StatisticsPane({
         </IconButton>
       </div>
       <div className="statistics-scroll">
-        <p className="statistics-scope">
-          {scope === "workspace"
-            ? tab.name
-            : (tab.files.find((f) => f.id === activeId)?.name ??
-              t("没有当前文件"))}
-        </p>
+        {scope === "file" && <p className="statistics-scope">
+          {tab.files.find((f) => f.id === activeId)?.name ?? t("没有当前文件")}
+        </p>}
         <label className="statistics-label" htmlFor={`${conditionId}-preset`}>
           {t("常用统计")}
         </label>
@@ -657,7 +654,7 @@ export function StatisticsPane({
             </span>
           )}
           {state.error && <p className="statistics-error">{t(state.error)}</p>}
-          {state.stale && report && <p>{t("显示上次结果，等待刷新成功")}</p>}
+          {state.stale && report && <p className="feedback-text" data-tone="warning">{t("显示上次结果，等待刷新成功")}</p>}
           {report && (
             <p className="statistics-summary">
               {t("{0} 条标注 · {1} 个文件", [report.rows, report.files])}
@@ -665,7 +662,7 @@ export function StatisticsPane({
           )}
         </div>
         {dirty && (
-          <p className="statistics-note">{t("未保存的编辑不计入统计")}</p>
+          <p className="statistics-note feedback-text" data-tone="warning">{t("未保存的编辑不计入统计")}</p>
         )}
         <div className="statistics-metric-toolbar">
           <label

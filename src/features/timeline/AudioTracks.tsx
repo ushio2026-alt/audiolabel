@@ -116,7 +116,7 @@ const AudioPane = memo(function AudioPane({
           height={size.height}
           yTicks={yTicks}
         />}
-        {mode === "spectrum" && <div className="spectrum-placeholder" role="status">
+        {mode === "spectrum" && <div className="spectrum-placeholder feedback-text" data-tone={error ? "warning" : undefined} role="status">
           {error ? t("频谱暂不可用") : t("频谱准备中…")}
         </div>}
       </div>

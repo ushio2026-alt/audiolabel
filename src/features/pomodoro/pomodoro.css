@@ -31,6 +31,22 @@
   margin: 20px 0 12px;
   color: var(--text);
 }
+.focus-clock[data-status="running"],
+.focus-state[data-status="running"],
+.focus-duration,
+.focus-counts strong,
+.focus-counts-compact strong {
+  color: var(--accent);
+}
+.focus-clock[data-status="paused"],
+.focus-state[data-status="paused"],
+.focus-state[data-status="interrupted"],
+.focus-warning {
+  color: var(--warning);
+}
+.focus-state[data-status="complete"] {
+  color: var(--success);
+}
 .focus-scope {
   overflow-wrap: anywhere;
   margin: 12px 0;
@@ -82,8 +98,28 @@
 .focus-counts span {
   color: var(--muted);
 }
-.focus-history h3 {
-  margin: 0 0 8px;
+.focus-history-trigger {
+  margin-bottom: 8px;
+}
+.focus-history-count {
+  color: var(--muted);
+  margin-left: 4px;
+}
+.focus-history-totals {
+  padding: 12px 8px;
+}
+.focus-counts-compact,
+.focus-record-meta {
+  display: block;
+}
+.focus-counts-compact {
+  color: var(--muted);
+}
+.focus-record-period {
+  color: var(--muted);
+}
+.focus-record-detail {
+  padding: 0 8px;
 }
 .focus-record {
   border-top: 1px solid var(--border);
@@ -91,12 +127,16 @@
   overflow-wrap: anywhere;
 }
 .focus-record ol {
-  padding-left: 16px;
+  padding: 0;
+  list-style: none;
   max-height: 180px;
   overflow: auto;
 }
 .focus-record li {
-  margin-bottom: 8px;
+  margin-bottom: 6px;
+}
+.focus-record li time {
+  margin-inline-end: 8px;
 }
 .focus-empty {
   color: var(--muted);
@@ -107,6 +147,7 @@
   padding: 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
+  color: var(--error);
 }
 [data-sonner-toast].focus-toast {
   width: min(340px, calc(100vw - 32px));
@@ -127,14 +168,13 @@
   overflow: auto;
 }
 .focus-workspace-row {
-  display: grid;
-  gap: 4px;
   padding: 8px 0;
   border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
 }
 .focus-workspace-row small {
   color: var(--muted);
+  white-space: normal;
 }
 
 .focus-settings-body {

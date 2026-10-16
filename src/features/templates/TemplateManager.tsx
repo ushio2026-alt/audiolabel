@@ -384,7 +384,7 @@ export function TemplateManager({
         busy={busy}
         footer={
           <>
-            <span className="muted template-save-status" role="status">
+            <span className="muted template-save-status feedback-text" data-tone={dirty ? "warning" : undefined} role="status">
               {t(dirty ? "有未保存的修改" : "模板修订已保存")}
             </span>
             <div className="template-footer-actions">

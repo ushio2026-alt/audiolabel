@@ -250,7 +250,7 @@ pre,
 .focus-mascot { font-size: 52px; line-height: 1; }
 .focus-toast-emoji { font-size: 42px; line-height: 1; }
 .focus-clock { font: var(--font-weight-semibold) 3.2rem / 1.1 var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: -.04em; }
-.focus-hero h2, .focus-history h3 { font-size: var(--font-size-heading); font-weight: var(--font-weight-medium); }
+.focus-hero h2, .focus-history-trigger { font-size: var(--font-size-heading); font-weight: var(--font-weight-medium); }
 .focus-status, .focus-hint, .focus-scope, .focus-record, .focus-range > span, .focus-counts span { font-size: var(--font-size-caption); line-height: var(--line-caption); }
 .focus-counts strong { font-size: var(--font-size-title); font-variant-numeric: tabular-nums; }
 
@@ -265,6 +265,8 @@ pre,
 .focus-section-trigger, .focus-record-title { font-weight: var(--font-weight-medium); }
 .focus-results-heading { font-size: var(--font-size-heading); line-height: var(--line-heading); font-weight: var(--font-weight-medium); }
 .focus-counts strong { font-weight: var(--font-weight-semibold); }
+.focus-counts-compact strong, .focus-duration { font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
+.focus-counts-compact { font-size: var(--font-size-caption); line-height: var(--line-caption); }
 
 .file-drop-overlay small { font-size: var(--font-size-caption); line-height: var(--line-caption); }
 

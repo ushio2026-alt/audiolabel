@@ -22,14 +22,14 @@ export function TemplateMigrationDialog({session,source}:{session:TemplateMigrat
   {state.plan&&<><p>{state.plan.template.name} · r{state.plan.template.revision??1}</p><ul>{state.plan.renames.map(r=><li key={r.from}><code>{r.from}</code> → <code>{r.to}</code></li>)}</ul>
    {state.phase==='confirm'&&state.plan.unmappedOld.length>0&&state.plan.unmappedNew.map(key=><label key={key} className="template-migration-mapping"><span>{t('新字段来源')}：{key}</span><Select label={`${t('新字段来源')}：${key}`} value="new" options={[{value:'new',label:t('新增字段，不复制旧值')},...state.plan!.unmappedOld.map(from=>({value:from,label:from}))]} onChange={from=>void session.remap(key,from==='new'?'':from,source)}/></label>)}
    <p>{t('将同步 {0} 个已有标注文件，备份与暂存约需 {1} MiB。',[state.plan.files,((state.plan.backupBytes+state.plan.stagedBytes+(state.plan.workingBytes??0))/1024/1024).toFixed(2)])}</p>
-   <p>{t('含字段身份的新修订需要新构建读取。迁移时请关闭旧版窗口和外部标注编辑器。')}</p>
+   <p className="feedback-text" data-tone="warning">{t('含字段身份的新修订需要新构建读取。迁移时请关闭旧版窗口和外部标注编辑器。')}</p>
    <p>{t('未知列、历史空值及时间字符串保留；缺失的标注文件不会创建。任一错误停止同步并回退，失败保留模板草稿。')}</p>
    {!!state.plan.unmappedOld.length&&<p>{t('未映射的旧字段作为未知列保留')}：{state.plan.unmappedOld.join('、')}</p>}
    {!!state.plan.unmappedNew.length&&<p>{t('未映射的新字段按新增处理，不从旧字段复制值')}：{state.plan.unmappedNew.join('、')}</p>}
   </>}
   {busy&&<div role="status"><p>{t(phases[progress?.phase ?? 'checking'] ?? '正在处理')} · {progress?.completed ?? 0}/{progress?.total ?? '…'}</p><Progress aria-label={t('字段同步进度')} value={progress?.total ? 100*progress.completed/progress.total : null}/></div>}
   {state.error&&<p role="alert" className="settings-error">{t(state.error)}</p>}
-  {state.phase==='recoveryRequired'&&<p>{t('备份和事务记录已保留。恢复完成前禁止继续修改工作区；请修复磁盘、权限或外部文件冲突后重试。')}</p>}
+  {state.phase==='recoveryRequired'&&<p className="feedback-text" data-tone="error">{t('备份和事务记录已保留。恢复完成前禁止继续修改工作区；请修复磁盘、权限或外部文件冲突后重试。')}</p>}
  </AlertDialog>;
 }
 export function MigrationRecoveryDialog({source,error,onRecover,status}:{source:Template;error:string;onRecover:()=>Promise<TemplateMigrationApplied>;status:()=>Promise<TemplateMigrationProgress|null>}) {
