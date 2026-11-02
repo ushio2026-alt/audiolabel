@@ -98,6 +98,7 @@ export type AppConfig = {
     mode?: "waveform" | "spectrum" | "both";
     snap?: boolean;
     markers?: boolean;
+    rulerSelection?: boolean;
     display?: Partial<
       import("../features/timeline/display-model").DisplaySettings
     >;

@@ -149,7 +149,6 @@ export const FilePanel = memo(function FilePanel({
             );
             if (!file) return;
             if (!visible.some((item) => item.id === file.id)) {
-              onClearMatch?.();
               onChange({ query: "", filter: "all" });
             }
             onOpen(file);

@@ -73,3 +73,10 @@ it("bounds status icons to four known states and cropped 128px PNG data", () => 
   for (const fileStatusIcons of [{ other: png }, { pending: "https://example.com/icon.png" }, { pending: "data:image/svg+xml;base64,PHN2Zz4=" }, { pending: png + "A".repeat(100000) }])
     expect(validate({ ...defaults, fileStatusIcons })).toBe(false);
 });
+
+it("accepts the ruler-selection preference and legacy omission, rejecting non-booleans", () => {
+  expect(defaults.editor.rulerSelection).toBe(true);
+  expect(validate({ ...defaults, editor: {} })).toBe(true);
+  for (const rulerSelection of [true, false]) expect(validate({ ...defaults, editor: { rulerSelection } })).toBe(true);
+  for (const rulerSelection of ["false", 0, null]) expect(validate({ ...defaults, editor: { rulerSelection } })).toBe(false);
+});

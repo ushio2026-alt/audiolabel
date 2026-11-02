@@ -492,6 +492,9 @@
         "markers": {
           "type": "boolean"
         },
+        "rulerSelection": {
+          "type": "boolean"
+        },
         "display": {
           "type": "object",
           "additionalProperties": false,

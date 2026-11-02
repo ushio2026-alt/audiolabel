@@ -1,4 +1,5 @@
 export const english: Record<string, string> = {
+  "时间刻度轴显示选区": "Show selection on time ruler",
   "最近标注位置读取失败；文件仍可正常打开，请稍后刷新工作区重试。": "Could not load the most recently annotated file. Files can still be opened; refresh the workspace to retry.",
   "自定义": "Custom",
   "文件名已复制": "Filename copied",

@@ -469,6 +469,13 @@ export function Settings({
         onChange={(v) => changeEditor({ markers: v })}
       />
     ),
+    rulerSelection: (
+      <Checkbox
+        label={t("启用")}
+        checked={editor.rulerSelection}
+        onChange={(v) => changeEditor({ rulerSelection: v })}
+      />
+    ),
     statisticsMaxGroupFields: number("分组字段上限", draft.statistics?.maxGroupFields ?? 4, 1, 12, (maxGroupFields) => setDraft({ ...draft, statistics: { maxFiles: 50000, ...draft.statistics, maxGroupFields } })),
     checksMaxIssues: number("结果保留上限", draft.annotationChecks?.maxIssues ?? defaultCheckOptions.maxIssues, 1, maxCheckIssues, (maxIssues) => setDraft({ ...draft, annotationChecks: { maxIssues } })),
     statisticsMaxFiles: number(

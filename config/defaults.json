@@ -42,5 +42,8 @@
     "format": "txt",
     "directory": null
   },
-  "quickAnnotations": []
+  "quickAnnotations": [],
+  "editor": {
+    "rulerSelection": true
+  }
 }

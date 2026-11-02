@@ -221,21 +221,34 @@ export default function App() {
       void finishClosingRightPages(ids);
     }
   };
-  const [statisticsMatch, setStatisticsMatch] = useState<StatisticsMatch>();
+  const [statisticsMatches, setStatisticsMatches] = useState<Record<string, StatisticsMatch>>({});
+  const statisticsMatch = tab ? statisticsMatches[tab.id] : undefined;
   const clearStatisticsMatch = useCallback(
-    () => setStatisticsMatch(undefined),
-    [],
+    () => {
+      if (!tab) return;
+      setStatisticsMatches(current => {
+        const next = { ...current };
+        delete next[tab.id];
+        return next;
+      });
+    },
+    [tab?.id],
   );
   const applyStatisticsMatch = useCallback((value: StatisticsMatch) => {
-    setStatisticsMatch(value);
+    setStatisticsMatches(current => ({ ...current, [value.workspaceId]: value }));
     setSection("files");
     setLeft(true);
     setBottom(true);
   }, []);
-  useEffect(
-    () => setStatisticsMatch(undefined),
-    [work.activeId, state.documentVersion, statisticsPages.activeId, right],
-  );
+  useEffect(() => {
+    // A match is an explicit per-workspace selection, independent of panel and
+    // statistics-job lifecycles. Only release snapshots for closed workspaces.
+    const openIds = new Set(work.tabs.map(tab => tab.id));
+    setStatisticsMatches(current => {
+      const entries = Object.entries(current).filter(([id]) => openIds.has(id));
+      return entries.length === Object.keys(current).length ? current : Object.fromEntries(entries);
+    });
+  }, [work.tabs]);
   const matchedFiles = useMemo(
     () =>
       statisticsMatch?.workspaceId === tab?.id
@@ -1458,6 +1471,7 @@ export default function App() {
                             snap={snap}
                             snapReferences={snapReferences}
                             markers={markers}
+                            rulerSelection={boot.config.editor?.rulerSelection ?? true}
                             initialView={
                               tab?.activeId === active.id ? tab.view : undefined
                             }
@@ -1650,7 +1664,6 @@ export default function App() {
                             version={state.documentVersion}
                             dirty={!!draft?.changed} paused={state.phase === "saving" || !!boot.migrationRecovery}
                             onMatch={applyStatisticsMatch}
-                            onClearMatch={clearStatisticsMatch}
                           />}
                         </Suspense>
                       </TabsContent>

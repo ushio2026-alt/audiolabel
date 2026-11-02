@@ -35,3 +35,9 @@ it("uses the Audacity display defaults without overwriting explicitly saved pref
   expect(editorDefaults(config as AppConfig).display).toMatchObject({ frequencyScale: "mel", palette: "roseus", spectrumGain: 20, dynamicRange: 80, zeroPadding: 2 });
   expect(editorDefaults({ ...config, editor: { display: { frequencyScale: "log", palette: "gray" } } } as AppConfig).display).toMatchObject({ frequencyScale: "log", palette: "gray", spectrumGain: 20 });
 });
+
+it("defaults the ruler selection on for legacy settings and respects a saved opt-out", () => {
+  expect(editorDefaults({ ...config, editor: undefined } as AppConfig).rulerSelection).toBe(true);
+  expect(editorDefaults({ ...config, editor: { rulerSelection: false } } as AppConfig).rulerSelection).toBe(false);
+  expect(searchSettings("时间刻度轴显示选区").map(item => item[0])).toEqual(["rulerSelection"]);
+});

@@ -59,7 +59,6 @@ export function StatisticsPane({
   maxGroupFields,
   dirty,
   onMatch,
-  onClearMatch,
 }: {
   enabled: boolean;
   paused?: boolean;
@@ -72,7 +71,6 @@ export function StatisticsPane({
   maxGroupFields: number;
   dirty: boolean;
   onMatch: (value: StatisticsMatch) => void;
-  onClearMatch: () => void;
 }) {
   useLocale();
   const templateFields = orderedFields(template);
@@ -148,7 +146,7 @@ export function StatisticsPane({
     const keys=new Map(template.fields.map(f=>[f.identity??f.key,f.key]));
     const resolve=(key:string)=>keys.get(previous.fields.find(f=>f.key===key)?.identity??key)??templateFields[0]?.key??key;
     setDraftCondition(current=>({...current,field:resolve(current.field)}));
-    setSelectedGroup(undefined);setDiscovered([]);setFieldValues({});onClearMatch();
+    setSelectedGroup(undefined);setDiscovered([]);setFieldValues({});
   }, [template]);
   useEffect(() => () => session.dispose(), [session]);
   useEffect(() => {
@@ -179,7 +177,6 @@ export function StatisticsPane({
       refresh,
     );
     setSelectedGroup(undefined);
-    if (enabled) onClearMatch();
     return () => session.stop();
     // IDs, committed-document version and query are the only computation inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -283,7 +280,6 @@ export function StatisticsPane({
     }
   }
   const refresh = () => {
-    onClearMatch();
     setSelectedGroup(undefined);
     if (!queryUnavailable) session.refresh();
   };

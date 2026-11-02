@@ -56,6 +56,12 @@ it.each(["missing-up", "late-up", "playing-next", "blur-cancel", "stale-capture"
     const input = (label: string) => host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!.value;
     const oldStillVisible = ["blur-cancel", "down-space-move-up", "not-yet-drawn"].includes(mode);
     expect([input("选区起点"), input("选区终点")]).toEqual(oldStillVisible ? ["0.500", "7.000"] : ["2.000", "4.000"]);
+    const rulerSelection = host.querySelector<HTMLElement>(".time-ruler .ruler-selection")!;
+    expect(rulerSelection.style.left).toBe(oldStillVisible ? "6.25%" : "25%");
+    expect(rulerSelection.style.width).toBe(oldStillVisible ? "81.25%" : "25%");
+    const plotSelection = host.querySelector<HTMLElement>(".track-selection-layer .time-selection")!;
+    expect(rulerSelection.style.left).toBe(plotSelection.style.left);
+    expect(rulerSelection.style.width).toBe(plotSelection.style.width);
     await act(async () => { key(); });
     expect.soft(captures.size).toBe(["blur-cancel", "released"].includes(mode) ? 0 : 1);
     if (mode === "down-space-move-up") {

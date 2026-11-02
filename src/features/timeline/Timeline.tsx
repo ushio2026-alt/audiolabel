@@ -121,6 +121,7 @@ export const Timeline = memo(function Timeline({
   snap,
   snapReferences = true,
   markers,
+  rulerSelection = true,
   onViewChange,
   initialView,
   onDelete,
@@ -146,6 +147,7 @@ export const Timeline = memo(function Timeline({
   snap: boolean;
   snapReferences?: boolean;
   markers: boolean;
+  rulerSelection?: boolean;
   onViewChange: (range: Range) => void;
   onSelection: (range: Range) => void;
   onSelect: (index: number) => void;
@@ -586,6 +588,13 @@ export const Timeline = memo(function Timeline({
             }
           }}
         >
+          {rulerSelection && endX > startX && (
+            <i
+              className="time-selection ruler-selection"
+              aria-hidden="true"
+              style={{ left: `${startX * 100}%`, width: `${(endX - startX) * 100}%` }}
+            />
+          )}
           {cursorX >= 0 && cursorX <= 1 && (
             <i
               className="ruler-playhead"

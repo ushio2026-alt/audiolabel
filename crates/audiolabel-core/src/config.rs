@@ -697,6 +697,24 @@ mod tests {
     }
 
     #[test]
+    fn ruler_selection_round_trips_and_legacy_configs_remain_valid() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let mut value: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+        assert_eq!(value["editor"]["rulerSelection"], true);
+        value["editor"].as_object_mut().unwrap().remove("rulerSelection");
+        validate_config(&value).unwrap();
+        for enabled in [false, true] {
+            value["editor"]["rulerSelection"] = serde_json::json!(enabled);
+            validate_config(&value).unwrap();
+            atomic_json(&path, &value).unwrap();
+            assert_eq!(load_or_create(&path, DEFAULT_CONFIG).unwrap(), value);
+        }
+        value["editor"]["rulerSelection"] = serde_json::json!("false");
+        assert!(validate_config(&value).is_err());
+    }
+
+    #[test]
     fn spectral_settings_validate_bounds_and_keep_legacy_configs() {
         let mut value: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
         validate_config(&value).unwrap();

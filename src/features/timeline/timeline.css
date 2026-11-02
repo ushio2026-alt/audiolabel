@@ -1,6 +1,6 @@
 .timeline {
-  --gutter: 56px;
-  --axis: max(42px, calc(var(--font-size-axis) * 6.5));
+  --axis: max(56px, calc(var(--font-size-axis) * 6.5));
+  --gutter: var(--axis);
   min-height: 140px;
   flex: 1;
   display: flex;
@@ -203,6 +203,9 @@
   background: var(--selection);
   border-inline: 1px solid var(--selection-boundary, var(--accent));
   pointer-events: none;
+}
+.ruler-selection {
+  z-index: 0;
 }
 .playhead {
   position: absolute;

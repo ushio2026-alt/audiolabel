@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { Button } from "../../components/ui/button";
 import { Tooltip } from "../../components/ui/controls";
 import { t, getLocale } from "../../lib/i18n";
@@ -35,6 +35,15 @@ export function StatisticsChart({
     [groups, metric, mode],
   );
   const [hovered, setHovered] = useState<string | null>(null);
+  const [tooltip, setTooltip] = useState<string | null>(null);
+  useEffect(() => { setHovered(null); setTooltip(null); }, [data]);
+  // Adjacent SVG sectors can fall inside the previous tooltip's hover corridor.
+  // Give the newly entered mark ownership while retaining Radix focus/Escape and
+  // hoverable-content behavior. Marks and legend buttons are distinct triggers.
+  const tooltipProps = (key: string) => ({
+    open: tooltip === key,
+    onOpenChange: (open: boolean) => setTooltip(current => open ? key : current === key ? null : current),
+  });
   const selectedKey = selected ? JSON.stringify(selected.values) : null;
   const label = (entry: ChartEntry) =>
     entry.group ? name(entry.group) : t("其他（{0} 组）", [entry.otherGroups]);
@@ -68,7 +77,7 @@ export function StatisticsChart({
     "aria-pressed": selectedKey === entry.key,
     "data-active": hovered === entry.key || selectedKey === entry.key,
     "data-dimmed": !!hovered && hovered !== entry.key,
-    onPointerEnter: () => setHovered(entry.key),
+    onPointerEnter: () => { setHovered(entry.key); setTooltip(`mark:${entry.key}`); },
     onPointerLeave: () => setHovered(null),
     onFocus: () => setHovered(entry.key),
     onBlur: () => setHovered(null),
@@ -135,7 +144,7 @@ export function StatisticsChart({
                 height = (entry.value / scale) * 192;
               return (
                 <g key={entry.key}>
-                  <Tooltip content={details(entry)}>
+                  <Tooltip content={details(entry)} {...tooltipProps(`mark:${entry.key}`)}>
                     <rect
                       {...events(entry)}
                       className="statistics-chart-mark"
@@ -175,7 +184,7 @@ export function StatisticsChart({
                 radius = mode === "donut" ? 79 : 65;
               return (
                 <g key={entry.key}>
-                  <Tooltip content={details(entry)}>
+                  <Tooltip content={details(entry)} {...tooltipProps(`mark:${entry.key}`)}>
                     <path
                       {...events(entry)}
                       className="statistics-chart-mark"
@@ -213,13 +222,13 @@ export function StatisticsChart({
       </div>
       <div className="statistics-chart-legend" aria-label={t("图例")}>
         {data.entries.map((entry, i) => (
-          <Tooltip content={details(entry)} key={entry.key}>
+          <Tooltip content={details(entry)} key={entry.key} {...tooltipProps(`legend:${entry.key}`)}>
             <Button
               variant="ghost"
               className="statistics-legend-item"
               disabled={disabled}
               aria-pressed={selectedKey === entry.key}
-              onPointerEnter={() => setHovered(entry.key)}
+              onPointerEnter={() => { setHovered(entry.key); setTooltip(`legend:${entry.key}`); }}
               onPointerLeave={() => setHovered(null)}
               onFocus={() => setHovered(entry.key)}
               onBlur={() => setHovered(null)}
