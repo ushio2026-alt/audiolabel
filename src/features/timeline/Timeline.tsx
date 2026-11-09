@@ -1,3 +1,4 @@
+import { AnnotationBounds } from "./AnnotationBounds";
 import { ChannelLayout } from "./channel-layout";
 import { Dropdown } from "../../components/ui/Dropdown";
 import { ChevronDown, AudioWaveform, ChartNoAxesColumn, Rows2 } from "lucide-react";
@@ -117,6 +118,10 @@ export const Timeline = memo(function Timeline({
   onSelection,
   onSelect,
   onEdit,
+  onTimingChange,
+  onCancelTiming,
+  timingEditing = false,
+  annotationEditor,
   disabled,
   suspendPlayback = disabled,
   playbackPreferences = defaultPlaybackPreferences,
@@ -157,6 +162,10 @@ export const Timeline = memo(function Timeline({
   onSelection: (range: Range) => void;
   onSelect: (index: number) => void;
   onEdit: (index: number) => void;
+  onTimingChange?: (index: number, range: Range) => void;
+  onCancelTiming?: () => void;
+  timingEditing?: boolean;
+  annotationEditor?: import("react").ReactNode;
   disabled: boolean;
   suspendPlayback?: boolean;
   playbackPreferences?: PlaybackPreferences;
@@ -274,7 +283,8 @@ export const Timeline = memo(function Timeline({
   selectionCommit.current = onSelection;
   const [selectionPreview, setSelectionPreview] = useState<Range | null>(null);
   // The rendered range is also the playback snapshot; unfinished input stays in the gesture.
-  const currentSelection = selectionPreview ?? selection;
+  const [boundaryPreview, setBoundaryPreview] = useState<Range | null>(null);
+  const currentSelection = boundaryPreview ?? selectionPreview ?? selection;
   const gesture = useMemo(
     () =>
       new SelectionGesture(
@@ -469,6 +479,7 @@ export const Timeline = memo(function Timeline({
       "--selection": "color-mix(in srgb, var(--selection-boundary) 16%, transparent)",
       "--reference-line": display.referenceLineColor ?? "var(--default-reference-line)",
     } as CSSProperties}>
+      {annotationEditor}
       {audio.channels > 1 && (
         <div className="channel-actions">
           <Button
@@ -667,7 +678,7 @@ export const Timeline = memo(function Timeline({
           }}
           onPointerDown={(e) => {
             if (
-              disabled ||
+              disabled || (timingEditing && tool !== "pan") ||
               e.button !== 0 ||
               (e.target instanceof Element &&
                 e.target.closest(".amplitude-axis,[role=separator]"))
@@ -851,17 +862,25 @@ export const Timeline = memo(function Timeline({
               <MarkerOverlay
                 markers={visibleMarkers.map((m) => ({
                   ...m,
+                  ...(m.index === selected && (timingEditing || boundaryPreview) ? { row: { ...m.row, start_sec: String(currentSelection[0]), end_sec: String(currentSelection[1]) } } : {}),
                   label: labelFor(template, m.row),
                 }))}
                 view={view}
                 width={size.width}
                 selected={selected}
-                disabled={disabled}
+                disabled={disabled || timingEditing}
                 timeDisplay={timeDisplay}
                 onSelect={onSelect}
                 onEdit={onEdit}
                 onDelete={onDelete}
               />
+            )}
+            {selected !== null && audio.channels === 1 && onTimingChange && !referenceState.armed && (
+              <AnnotationBounds key={selected} range={currentSelection} view={view} duration={audio.duration}
+                sampleRate={audio.sampleRate} minimumMs={template.minimumDurationMs} disabled={disabled}
+                onStart={() => transport.beginSelection()}
+                onPreview={range => { setBoundaryPreview(range); updateSelectionPreview(range); }}
+                onChange={range => onTimingChange(selected, range)} onCancel={() => onCancelTiming?.()} />
             )}
             {nextCursorX !== null && nextCursorX >= 0 && nextCursorX <= 1 && (
               <div className="playhead next-playhead" aria-label={t("下次播放起点")} style={{ left: `${nextCursorX * 100}%` }} />

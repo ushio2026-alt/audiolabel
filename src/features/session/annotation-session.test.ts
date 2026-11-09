@@ -622,3 +622,41 @@ it("merges only the committed conversion history delta without losing earlier ac
   await f.session.repairFormat("a",reference,plan);
   expect(f.session.getSnapshot().activity.filter(item => item.id===entry.id)).toHaveLength(1);
 });
+
+it("edits time on the canvas as one draft, preserving fields, cancellation, failures and undo", async () => {
+  const f = await fixture();
+  f.session.setSelection([1, 2]); f.session.beginEdit();
+  f.session.updateDraft({ field: "legacy", value: "preserve" });
+  expect((await f.session.submit()).ok).toBe(true);
+  const original = structuredClone(f.saved().rows[0]);
+  f.session.select(0);
+  f.session.editTiming(0, [.5, 2.5]);
+  f.session.editTiming(0, [.4, 2.6]);
+  expect(f.session.getSnapshot()).toMatchObject({draft:{mode:"timing",start:.4,end:2.6},selection:[.4,2.6],selected:0});
+  expect(f.saved().rows[0]).toEqual(original);
+  f.session.cancelDraft();
+  expect(f.session.getSnapshot()).toMatchObject({selection:[1,2],selected:0,draft:undefined});
+  f.session.editTiming(0, [.5, 2.5]); f.session.editTiming(0, [1,2]);
+  expect(f.session.getSnapshot().draft).toBeUndefined();
+  f.session.editTiming(0, [.5, 2.5]); f.setFail(true);
+  expect((await f.session.submit()).ok).toBe(false);
+  expect(f.session.getSnapshot()).toMatchObject({draft:{mode:"timing",start:.5,end:2.5},selection:[.5,2.5]});
+  expect(f.saved().rows[0]).toEqual(original);
+  f.setFail(false); expect((await f.session.submit()).ok).toBe(true);
+  expect(f.session.getSnapshot()).toMatchObject({selected:0,selection:[.5,2.5],draft:undefined});
+  expect(f.saved().rows[0]).toMatchObject({legacy:"preserve",start_sec:"0.500",end_sec:"2.500"});
+  expect((await f.session.undo()).ok).toBe(true); expect(f.saved().rows[0]).toEqual(original);
+  expect((await f.session.redo()).ok).toBe(true); expect(f.saved().rows[0].start_sec).toBe("0.500");
+});
+it("rejects invalid canvas ranges and protects active drafts and file boundaries", async () => {
+  const f = await fixture(); f.session.setSelection([1,2]); f.session.beginEdit(); await f.session.submit(); f.session.select(0);
+  for (const range of [[-1,2],[2,1],[1,1],[1,11],[NaN,2]] as [number,number][]) f.session.editTiming(0, range);
+  expect(f.session.getSnapshot().draft).toBeUndefined();
+  f.session.editTiming(0,[.5,2]);
+  expect((await f.session.open({id:"other",name:"other.wav",path:"/other.wav",sourceId:"test"})).ok).toBe(false);
+  expect(f.session.getSnapshot().active?.id).toBe("a");
+  f.session.cancelDraft(); f.session.beginEdit(0);
+  f.session.editTiming(0,[.7,2]); expect(f.session.getSnapshot().draft?.mode).toBeUndefined();
+  expect(f.session.getSnapshot().draft?.start).toBe(1);
+  const multi = await fixture(2); multi.session.editTiming(0,[0,1]); expect(multi.session.getSnapshot().draft).toBeUndefined();
+});

@@ -24,6 +24,7 @@ import validateConfig from "../../lib/generated/config-validator.js";
 export type Failure = { code: string; message: string };
 export type Outcome = { ok: true } | { ok: false; error: Failure };
 export type Draft = {
+  mode?: "timing";
   index: number | null;
   row: Row;
   start: number;
@@ -498,6 +499,20 @@ export class AnnotationSession {
     const draft = this.createDraft(index, preset);
     if (draft) this.patch({ draft, selected: index, error: undefined });
   }
+  /** A time-only draft shares persistence, conflicts and undo with form editing. */
+  editTiming(index: number, range: [number, number]) {
+    if (this.state.phase !== "idle" || !range.every(Number.isFinite)) return;
+    const current = this.state.draft;
+    if (current && (current.mode !== "timing" || current.index !== index)) return;
+    const draft = current ?? this.createDraft(index);
+    const audio = this.state.opened?.audio, template = this.state.boot?.template;
+    if (!draft || !audio || !template || range[0] < 0 || range[1] > audio.duration ||
+        Math.round(range[1] * audio.sampleRate) - Math.round(range[0] * audio.sampleRate) < Math.max(1, Math.ceil(template.minimumDurationMs * audio.sampleRate / 1000))) return;
+    const changed = range[0] !== Number(draft.row.start_sec) || range[1] !== Number(draft.row.end_sec);
+    if (!changed) { if (current) this.cancelDraft(); return; }
+    this.patch({ draft: { ...draft, mode: "timing", start: range[0], end: range[1], changed },
+      selected: index, selection: range, error: undefined });
+  }
   private createDraft(index: number | null, preset?: Row): Draft | undefined {
     if (index === null && !(this.state.selection[1] > this.state.selection[0]))
       return;
@@ -542,7 +557,7 @@ export class AnnotationSession {
   }
   cancelDraft() {
     if (this.state.phase === "idle")
-      this.patch({ draft: undefined, error: undefined });
+      this.patch({ draft: undefined, error: undefined, ...(this.state.draft?.mode === "timing" ? { selection: [Number(this.state.draft.row.start_sec), Number(this.state.draft.row.end_sec)] as [number, number] } : {}) });
   }
   async submit(): Promise<Outcome> {
     if (!this.available(true)) return { ok: false, error: this.state.error! };
@@ -571,6 +586,10 @@ export class AnnotationSession {
         rows,
         draft.index === null ? "新增标注" : `修改标注 ${draft.index + 1}`,
       );
+      if (result.ok && draft.mode === "timing" && draft.index !== null) {
+        const saved = this.state.opened!.document!.rows[draft.index];
+        this.patch({ selected: draft.index, selection: [Number(saved.start_sec), Number(saved.end_sec)] });
+      }
       if (!result.ok && revealOnFailure) this.patch({ draft });
       if (
         result.ok &&

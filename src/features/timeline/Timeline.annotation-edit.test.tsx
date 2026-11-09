@@ -1,0 +1,86 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vitest";
+import App from "../../App";
+import { client } from "../../lib/desktop";
+import { defaults, makeRow } from "../../lib/annotation";
+
+it("drags annotation boundaries, auditions the draft and saves without opening a modal", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 300));
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  const captures = new Set<number>();
+  let frameId = 0;
+  const frames = new Map<number, FrameRequestCallback>();
+  vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => { frames.set(++frameId, fn); return frameId; });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
+  const draw = () => { const ready = [...frames.values()]; frames.clear(); ready.forEach(fn => fn(0)); };
+  const proto = HTMLElement.prototype;
+  const originals = new Map<string, PropertyDescriptor | undefined>();
+  for (const [name, value] of Object.entries({ scrollIntoView() {}, scrollTo() {},
+    setPointerCapture(id: number) { captures.add(id); },
+    hasPointerCapture(id: number) { return captures.has(id); },
+    releasePointerCapture(id: number) { captures.delete(id); },
+  })) { originals.set(name, Object.getOwnPropertyDescriptor(proto, name)); Object.defineProperty(proto, name, { configurable: true, value }); }
+  const styleProto = Object.getPrototypeOf(document.createElement("div").style);
+  const left = Object.getOwnPropertyDescriptor(styleProto, "left")!;
+  Object.defineProperty(styleProto, "left", { configurable: true, get: left.get, set(value) { try { left.set!.call(this, value); } catch { /* jsdom CSS calc limitation */ } } });
+  let status = { playing: false, position: 0, error: null };
+  const play = vi.spyOn(client, "play").mockImplementation(async (_id, start) => { status = { ...status, playing: true, position: start }; });
+  vi.spyOn(client, "stop").mockImplementation(async () => { status = { ...status, playing: false }; });
+  vi.spyOn(client, "playback").mockImplementation(async () => ({ ...status }));
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 80)); });
+  const pointer = (target: Element, type: string, x: number) => {
+    const e = new MouseEvent(type, { bubbles:true, clientX:x, clientY:100, button:0 });
+    Object.defineProperty(e, "pointerId", { value:1 }); target.dispatchEvent(e);
+  };
+  const boot = await client.bootstrap();
+  const baseOpen = client.openAudio;
+  let savedRows = [makeRow(boot.template, defaults(boot.template), 1, 2, 8, 16000)];
+  vi.spyOn(client, "openAudio").mockImplementation(async id => {
+    const opened = await baseOpen(id);
+    return {...opened, document:{...opened.document!,rows:structuredClone(savedRows)}};
+  });
+  const save = vi.spyOn(client, "saveLabels").mockImplementation(async (_id, _revision, rows) => {
+    savedRows = structuredClone(rows);
+    return {document:{fields:Object.keys(rows[0]),rows:structuredClone(rows),revision:"saved"},warnings:[]};
+  });
+  try {
+    await act(async () => root.render(<App />)); await settle();
+    await act(async () => Array.from(host.querySelectorAll("button")).find(b => b.textContent === "加载演示工作区")!.click()); await settle();
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="定位标注 1"]')!.click());
+    const edge = host.querySelector('[aria-label="拖动标注终点"]')!; expect(edge).toBeTruthy();
+    await act(async () => { pointer(edge,"pointerdown",200); pointer(edge,"pointermove",350); draw(); pointer(edge,"pointercancel",350); });
+    expect(host.querySelector('[aria-label="调整标注时间"]')).toBeNull();
+    expect(edge.getAttribute("aria-valuenow")).toBe("2");
+
+    await act(async () => { pointer(edge,"pointerdown",200); pointer(edge,"pointermove",300); draw(); });
+    expect(save).not.toHaveBeenCalled();
+    await act(async () => pointer(edge,"pointerup",300));
+    expect(host.querySelector('[aria-label="调整标注时间"]')).toBeTruthy();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => edge.dispatchEvent(new KeyboardEvent("keydown", {key:" ",code:"Space",bubbles:true,cancelable:true})));
+    expect(play.mock.calls.at(-1)?.slice(1,3)).toEqual([1,3]);
+    const bar = host.querySelector('[aria-label="调整标注时间"]')!;
+    await act(async () => Array.from(bar.querySelectorAll("button")).find(b => b.textContent === "保存时间")!.click());
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(savedRows[0].end_sec).toBe("3.000");
+    expect(host.querySelector('[aria-label="调整标注时间"]')).toBeNull();
+    expect(host.querySelector('[aria-label="拖动标注终点"]')?.getAttribute("aria-valuenow")).toBe("3");
+    const savedEdge = host.querySelector('[aria-label="拖动标注终点"]')!;
+    await act(async () => savedEdge.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",shiftKey:true,bubbles:true,cancelable:true})));
+    expect(savedEdge.getAttribute("aria-valuenow")).toBe("3.01");
+    await act(async () => savedEdge.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true})));
+    expect(savedEdge.getAttribute("aria-valuenow")).toBe("3");
+    expect(save).toHaveBeenCalledTimes(1);
+
+  } finally {
+    await act(async () => root.unmount()); host.remove(); Object.defineProperty(styleProto, "left", left);
+    for (const [name, descriptor] of originals) { if (descriptor) Object.defineProperty(proto, name, descriptor); else Reflect.deleteProperty(proto, name); }
+    vi.restoreAllMocks(); vi.unstubAllGlobals();
+  }
+});

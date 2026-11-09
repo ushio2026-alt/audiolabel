@@ -1,3 +1,4 @@
+import { AnnotationTimingBar } from "./features/workbench/AnnotationTimingBar";
 import { WorkspaceImportProgress } from "./features/workbench/WorkspaceImportProgress";
 import { AnnotationHistory } from "./features/workbench/AnnotationHistory";
 import { BetweenVerticalStart } from "lucide-react";
@@ -293,6 +294,7 @@ export default function App() {
   useEffect(() => { setMode(boot?.config.editor?.mode ?? "waveform"); }, [boot?.config.editor?.mode]);
   useEffect(() => { setSnap(boot?.config.editor?.snap ?? true); }, [boot?.config.editor?.snap]);
   useEffect(() => { setMarkers(boot?.config.editor?.markers ?? true); }, [boot?.config.editor?.markers]);
+  const timelineLocked = state.phase !== "idle" || work.busy || !!work.reloadingId || picking || state.configuring || (!!draft && draft.mode !== "timing");
   const locked =
       state.phase !== "idle" ||
       work.busy ||
@@ -317,6 +319,7 @@ export default function App() {
   );
   const select = useCallback((i: number) => session.select(i), [session]);
   const edit = useCallback((i: number) => session.beginEdit(i), [session]);
+  const editTiming = useCallback((index: number, range: Range) => session.editTiming(index, range), [session]);
   const add = useCallback(() => session.beginEdit(), [session]);
   const selectTime = useCallback(
     (v: Range) => session.setSelection(v),
@@ -772,7 +775,7 @@ export default function App() {
           id: "play",
           label: t("播放 / 停止"),
           action: () => timeline.current?.play(),
-          disabled: !ready,
+          disabled: !opened || timelineLocked,
         },
         {
           id: "stop",
@@ -910,51 +913,51 @@ export default function App() {
   menus
     .find((m) => m.label === t("播放"))!
     .items.push(
-      { id: "auditionStart", label: t("试听选区起点"), action: () => timeline.current?.audition("start"), disabled: !ready || selection[1] <= selection[0] },
-      { id: "auditionEnd", label: t("试听选区终点"), action: () => timeline.current?.audition("end"), disabled: !ready || selection[1] <= selection[0] },
+      { id: "auditionStart", label: t("试听选区起点"), action: () => timeline.current?.audition("start"), disabled: !opened || timelineLocked || selection[1] <= selection[0] },
+      { id: "auditionEnd", label: t("试听选区终点"), action: () => timeline.current?.audition("end"), disabled: !opened || timelineLocked || selection[1] <= selection[0] },
       {
         id: "pause",
         separatorBefore: true,
         label: t("暂停试听"),
         action: () => timeline.current?.pause(),
-        disabled: !ready,
+        disabled: !opened || timelineLocked,
       },
       {
         id: "start",
         label: t("回到文件起点"),
         action: () => timeline.current?.seek(0),
-        disabled: !ready,
+        disabled: !opened || timelineLocked,
       },
       {
         id: "end",
         label: t("跳到文件末尾"),
         action: () => timeline.current?.seek(opened?.audio.duration ?? 0),
-        disabled: !ready,
+        disabled: !opened || timelineLocked,
       },
       {
         id: "rewind",
         label: t("快退（视窗十分之一）"),
         action: () => timeline.current?.seekRelative(-1),
-        disabled: !ready,
+        disabled: !opened || timelineLocked,
       },
       {
         id: "forward",
         label: t("快进（视窗十分之一）"),
         action: () => timeline.current?.seekRelative(1),
-        disabled: !ready,
+        disabled: !opened || timelineLocked,
       },
       {
         id: "selectionStart",
         separatorBefore: true,
         label: t("跳到选区起点"),
         action: () => timeline.current?.seek(selection[0]),
-        disabled: !ready,
+        disabled: !opened || timelineLocked,
       },
       {
         id: "selectionEnd",
         label: t("跳到选区终点"),
         action: () => timeline.current?.seek(selection[1]),
-        disabled: !ready,
+        disabled: !opened || timelineLocked,
       },
     );
   menus
@@ -966,21 +969,21 @@ export default function App() {
         label: t("选择工具"),
         checked: tool === "select",
         action: () => { timeline.current?.cancelDivider(); setTool("select"); },
-        disabled: !ready,
+        disabled: !opened || timelineLocked,
       },
       {
         id: "panTool",
         label: t("平移工具"),
         checked: tool === "pan",
         action: () => { timeline.current?.cancelDivider(); setTool("pan"); },
-        disabled: !ready,
+        disabled: !opened || timelineLocked,
       },
-      { id: "resetCanvas", label: t("重置画布布局"), action: () => timeline.current?.resetCanvas(), disabled: !ready },
+      { id: "resetCanvas", label: t("重置画布布局"), action: () => timeline.current?.resetCanvas(), disabled: !opened || timelineLocked },
       {
         id: "drawingSettings",
         label: t("绘制设置"),
         action: () => setDrawingSettingsOpen(true),
-        disabled: !ready,
+        disabled: !opened || timelineLocked,
       },
     );
   const adjustMix = (
@@ -1073,7 +1076,7 @@ export default function App() {
     <ShortcutProvider bindings={bindings}>
       <KeyboardActions
         items={menus.flatMap((m) => menuLeaves(m.items))}
-        blocked={locked || search || settings || templatesOpen || previewOpen || deleteConfirm || closePomodoroIds.length > 0 || closingRightPages}
+        blocked={timelineLocked || search || settings || templatesOpen || previewOpen || deleteConfirm || closePomodoroIds.length > 0 || closingRightPages}
       />
       <TooltipProvider delayDuration={300}>
         <div className="app-shell">
@@ -1472,7 +1475,7 @@ export default function App() {
                             suspendPlayback={
                               state.phase === "loading" || work.busy || !!work.reloadingId || picking ||
                               settings || search || deleteConfirm ||
-                              (!!draft && (draft.index !== null || playbackPreferences.pauseOnAnnotationDialog))
+                              (!!draft && draft.mode !== "timing" && (draft.index !== null || playbackPreferences.pauseOnAnnotationDialog))
                             }
                             theme={theme}
                             tool={tool}
@@ -1484,6 +1487,10 @@ export default function App() {
                               tab?.activeId === active.id ? tab.view : undefined
                             }
                             onViewChange={onView}
+                            annotationEditor={draft?.mode === "timing" ? <AnnotationTimingBar session={session} draft={draft} busy={state.phase !== "idle"} error={error} /> : undefined}
+                            timingEditing={draft?.mode === "timing"}
+                            onTimingChange={editTiming}
+                            onCancelTiming={() => session.cancelDraft()}
                             onSelection={selectTime}
                             onSelect={select}
                             onEdit={edit}
@@ -1492,7 +1499,7 @@ export default function App() {
                               setDeleteConfirm(true);
                             }}
                             disabled={
-                              locked || settings || search || deleteConfirm
+                              timelineLocked || settings || search || deleteConfirm
                             }
                           />
                         </ResizablePanel>
@@ -1720,7 +1727,7 @@ export default function App() {
               />
             </Suspense>
           )}
-          {draft && (
+          {draft && draft.mode !== "timing" && (
             <AnnotationDialog
               session={session}
               draft={draft}

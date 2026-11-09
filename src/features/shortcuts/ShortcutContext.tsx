@@ -57,8 +57,8 @@ export function KeyboardActions({
         e.target instanceof Element &&
         e.target.closest(
           scope
-            ? 'input,textarea,select,[role="combobox"],[role="slider"],[role="menu"],[contenteditable="true"]'
-            : 'input,textarea,select,[role="combobox"],[role="slider"],[role="dialog"],[role="menu"],[contenteditable="true"]',
+            ? 'input,textarea,select,[role="combobox"],[role="slider"]:not([data-annotation-boundary]),[role="menu"],[contenteditable="true"]'
+            : 'input,textarea,select,[role="combobox"],[role="slider"]:not([data-annotation-boundary]),[role="dialog"],[role="menu"],[contenteditable="true"]',
         )
         && !(scope && (e.ctrlKey || e.metaKey))
       )
