@@ -1,3 +1,9 @@
+export type ImportProgress = {
+  phase: "scanning" | "indexing" | "reading";
+  completed: number;
+  total: number | null;
+  discovered: number;
+};
 export type Row = Record<string, string>;
 export type Choice = { value: string; label: string };
 export type Field = {
@@ -125,6 +131,7 @@ export type AppConfig = {
 };
 export type AnnotationFormat = "txt" | "tsv" | "csv" | "json";
 export type AnnotationActivity = { id: number; fileId: string; fileName: string; path: string; action: string; time: string; rows: number };
+export type AnnotationDeletePlan = { path: string; name: string; exists: boolean; bytes: number; revision: string };
 export type RepairPlan = { path: string; format: AnnotationFormat; revision: string; rows: number; currentFields: string[]; targetFields: string[]; removedFields: string[]; addedFields: string[] };
 export type SavedLabels = { document: LabelDocument; warnings: string[]; activity?: AnnotationActivity[] | null };
 export type Boot = {
@@ -228,6 +235,8 @@ export interface DesktopClient {
   planAnnotationRepair?(fileId: string, template: TemplateRef): Promise<RepairPlan>;
   repairAnnotationFormat?(fileId: string, template: TemplateRef, expectedRevision: string): Promise<SavedLabels & { backup: string }>;
   revealFile(fileId: string): Promise<void>;
+  planAnnotationDeletion?(fileId: string): Promise<AnnotationDeletePlan>;
+  deleteAnnotationFile?(fileId: string, plan: AnnotationDeletePlan): Promise<SavedLabels>;
   previewLabels(fileId: string): Promise<LabelFilePreview>;
   listTemplates?(): Promise<Template[]>;
   deleteTemplate?(reference: TemplateRef): Promise<Template[]>;
@@ -240,7 +249,7 @@ export interface DesktopClient {
   audioDevices(rescan: boolean): Promise<AudioDevices>;
   selectAudioDevice(id: string | null): Promise<void>;
   bootstrap(): Promise<Boot>;
-  importLocal(paths: string[]): Promise<FileItem[]>;
+  importLocal(paths: string[], onProgress?: (progress: ImportProgress) => void): Promise<FileItem[]>;
   removeLocal(fileId: string): Promise<FileItem[]>;
   openAudio(fileId: string): Promise<Opened>;
   saveLabels(

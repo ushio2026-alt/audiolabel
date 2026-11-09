@@ -41,3 +41,17 @@ it('fails preset target collisions before publishing staged documents or templat
  expect(context.templates).toHaveLength(1);
  expect(context.bindings.has('current')).toBe(false);
 });
+it('keeps already-renamed files while migrating remaining files, but rejects true collisions',async()=>{
+ const {renamed,context,api}=fixture();
+ const existing={fields:['start_sec','end_sec','word'],rows:[{start_sec:'0',end_sec:'1',word:'keep'}],revision:'synced'};
+ context.documents.set('synced',existing);
+ context.documents.set('legacy',{fields:['start_sec','end_sec','wake_word'],rows:[{start_sec:'0',end_sec:'1',wake_word:'old'}],revision:'legacy'});
+ const plan=await api.planTemplateMigration!('current',['synced','legacy'],{candidate:renamed,expectedRevision:1});
+ expect(plan.files).toBe(1);
+ await api.applyTemplateMigration!(plan.id);
+ expect(context.documents.get('synced')).toBe(existing);
+ expect(context.documents.get('legacy')?.rows[0].word).toBe('old');
+ const conflict=fixture();
+ conflict.context.documents.set('both',{fields:['wake_word','word'],rows:[{wake_word:'old',word:'keep'}],revision:'both'});
+ await expect(conflict.api.planTemplateMigration!('current',['both'],{candidate:conflict.renamed,expectedRevision:1})).rejects.toThrow('目标列');
+});

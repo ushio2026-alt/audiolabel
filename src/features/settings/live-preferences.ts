@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/errors";
 import type { AppConfig } from "../../lib/contracts";
 import type { Outcome } from "../session/annotation-session";
 
@@ -49,7 +50,7 @@ export class LivePreferences {
         const result = await this.save(next);
         error = result.ok ? "" : result.error.message;
       } catch (e) {
-        error = e instanceof Error ? e.message : String(e);
+        error = errorText(e);
       }
       if (error) {
         this.pending = undefined;

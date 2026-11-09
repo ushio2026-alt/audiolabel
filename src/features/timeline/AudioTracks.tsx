@@ -143,7 +143,9 @@ const AudioPane = memo(function AudioPane({
 export const AudioTracks = memo(function AudioTracks({
   analysis,
   channels,
-  mode,
+  mode: defaultMode,
+  channelOrder,
+  channelModes,
   selectedChannels,
   selection,
   controls,
@@ -155,6 +157,8 @@ export const AudioTracks = memo(function AudioTracks({
   analysis: Analysis;
   channels: number;
   mode: ViewMode;
+  channelOrder?: number[];
+  channelModes?: ViewMode[];
   selectedChannels: number[];
   selection: Range;
   controls: (index: number) => ReactNode;
@@ -170,24 +174,24 @@ export const AudioTracks = memo(function AudioTracks({
   const tracks = analysis.channelAnalyses?.length
     ? analysis.channelAnalyses
     : [analysis];
-  const minHeight = mode === "both" ? 144 : 72;
-  // Untouched views fill the viewport. A manual resize freezes every lane in pixels,
-  // so changing one lane never redistributes its neighbours' heights.
-  const defaultHeight = Math.min(
-    2048,
-    Math.max(mode === "both" ? 192 : 112, viewportHeight / tracks.length),
-  );
-  const heights = tracks.map((_, i) => layouts[mode]?.[i] ?? defaultHeight);
-  const manualHeight = layouts[mode]
-    ? heights.reduce((sum, value) => sum + value, 0)
-    : undefined;
+  const modes = tracks.map((_, index) => channelModes?.[index] ?? defaultMode);
+  const defaults = modes.map(mode => Math.min(2048, Math.max(mode === "both" ? 192 : 112, viewportHeight / tracks.length)));
+  // Heights and splits belong to source channels, even when their visual order changes.
+  const heights = modes.map((mode, index) => layouts[mode]?.[index] ?? defaults[index]);
+  const manualHeight = modes.some((mode, index) => layouts[mode]?.[index] !== undefined)
+    ? heights.reduce((sum, value) => sum + value, 0) : undefined;
+  const order = (channelOrder ?? tracks.map((_, index) => index)).filter(index => index < tracks.length);
   useLayoutEffect(
     () => onHeightChange(manualHeight),
     [manualHeight, onHeightChange],
   );
   return (
     <div className="audio-tracks">
-      {tracks.map((track, index) => {
+      {order.map(index => {
+        const track = tracks[index];
+        const mode = modes[index];
+        const minHeight = mode === "both" ? 144 : 72;
+        const defaultHeight = defaults[index];
         const height = heights[index];
         const waveHeight = Math.max(
           64,
@@ -286,10 +290,14 @@ export const AudioTracks = memo(function AudioTracks({
                 max={2048}
                 resetValue={defaultHeight}
                 onChange={(next) =>
-                  setLayouts((previous) => ({
-                    ...previous,
-                    [mode]: heights.map((old, i) => (i === index ? next : old)),
-                  }))
+                  setLayouts(previous => {
+                    const updated = { ...previous };
+                    modes.forEach((view, i) => {
+                      updated[view] = [...(updated[view] ?? [])];
+                      updated[view]![i] = i === index ? next : heights[i];
+                    });
+                    return updated;
+                  })
                 }
               />
             </div>

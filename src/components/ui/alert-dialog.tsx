@@ -1,5 +1,5 @@
 import * as Primitive from "@radix-ui/react-alert-dialog";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
 export function AlertDialog({
   open,
   onClose,
@@ -21,6 +21,7 @@ export function AlertDialog({
   busy?: boolean;
   className?: string;
 }) {
+  const content = useRef<HTMLDivElement>(null);
   return (
     <Primitive.Root
       open={open}
@@ -30,7 +31,10 @@ export function AlertDialog({
     >
       <Primitive.Portal>
         <Primitive.Overlay className="dialog-overlay" />
-        <Primitive.Content className={`dialog ${wide ? "dialog-wide" : ""} ${className}`} onEscapeKeyDown={e => { if (busy) e.preventDefault(); }}>
+        <Primitive.Content ref={content} className={`dialog ${wide ? "dialog-wide" : ""} ${className}`} onOpenAutoFocus={e => {
+          // A loading dialog has a disabled Cancel; keep initial focus inside it.
+          if (busy) { e.preventDefault(); content.current?.focus(); }
+        }} onEscapeKeyDown={e => { if (busy) e.preventDefault(); }}>
           <div className="dialog-heading">
             <div>
               <Primitive.Title>{title}</Primitive.Title>

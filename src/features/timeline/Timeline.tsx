@@ -1,3 +1,6 @@
+import { ChannelLayout } from "./channel-layout";
+import { Dropdown } from "../../components/ui/Dropdown";
+import { ChevronDown, AudioWaveform, ChartNoAxesColumn, Rows2 } from "lucide-react";
 import { ReferenceLines, defaultReferences, type ReferenceSettings } from "./reference-lines";
 import { ReferenceOverlay } from "./ReferenceOverlay";
 import { observeSettledSize } from "../../components/ui/panel-motion";
@@ -123,6 +126,7 @@ export const Timeline = memo(function Timeline({
   markers,
   rulerSelection = true,
   onViewChange,
+  onWaveformVisibilityChange,
   initialView,
   onDelete,
   ref,
@@ -149,6 +153,7 @@ export const Timeline = memo(function Timeline({
   markers: boolean;
   rulerSelection?: boolean;
   onViewChange: (range: Range) => void;
+  onWaveformVisibilityChange?: (visible: boolean) => void;
   onSelection: (range: Range) => void;
   onSelect: (index: number) => void;
   onEdit: (index: number) => void;
@@ -209,24 +214,25 @@ export const Timeline = memo(function Timeline({
     listening.subscribe,
     listening.getSnapshot,
   );
+  // A file owns its presentation; changing the global view applies to all source channels.
+  const channelLayout = useMemo(() => new ChannelLayout(audio.channels, mode), [fileId, audio.channels]);
+  const channelViews = useSyncExternalStore(channelLayout.subscribe, channelLayout.getSnapshot);
+  useLayoutEffect(() => channelLayout.configureMode(mode), [channelLayout, mode]);
+  const needsSpectrum = channelViews.modes.some(view => view !== "waveform");
+  const hasWaveform = channelViews.modes.some(view => view !== "spectrum");
+  useLayoutEffect(() => { onWaveformVisibilityChange?.(hasWaveform); }, [hasWaveform, onWaveformVisibilityChange]);
   const [channelSelection, setChannelSelection] = useState<number[]>([]);
   const channelAnchor = useRef<number | undefined>(undefined);
   const previousChannels = useRef<number[]>([]);
   const channelSelectionRef = useRef(channelSelection);
   channelSelectionRef.current = channelSelection;
-  const pointerChannel = (y: number) =>
-    channelAtPosition(
-      y,
-      Array.from(
-        plot.current!.querySelectorAll<HTMLElement>("[data-audio-channel]"),
-        (lane) => lane.getBoundingClientRect(),
-      ),
-    );
+  const pointerChannel = (y: number) => {
+    const lanes = Array.from(plot.current!.querySelectorAll<HTMLElement>("[data-audio-channel]"));
+    const position = channelAtPosition(y, lanes.map(lane => lane.getBoundingClientRect()));
+    return Number(lanes[position]?.dataset.audioChannel ?? 0);
+  };
   const selectChannels = (first: number, last: number) => {
-    const channels = Array.from(
-      { length: Math.abs(last - first) + 1 },
-      (_, i) => Math.min(first, last) + i,
-    );
+    const channels = channelLayout.range(first, last);
     if (
       channels.length === channelSelectionRef.current.length &&
       channels.every((v, i) => v === channelSelectionRef.current[i])
@@ -326,19 +332,24 @@ export const Timeline = memo(function Timeline({
     const surface = element.querySelector<HTMLElement>(".plot-overlays")!;
     const measure = () => {
       const width = Math.max(1, surface.getBoundingClientRect().width);
-      const viewportHeight = element.parentElement?.clientHeight ?? 300;
+      const viewport = element.parentElement;
+      const viewportHeight = viewport?.clientHeight ?? 300;
+      // Match the actual plot width when native scrollbars consume inline space.
+      element.closest<HTMLElement>(".timeline")?.style.setProperty(
+        "--plot-scrollbar", `${viewport ? viewport.offsetWidth - viewport.clientWidth : 0}px`,
+      );
       setSize(previous => previous.width === width && previous.viewportHeight === viewportHeight ? previous : { width, viewportHeight });
     };
     return observeSettledSize([element, surface, ...(element.parentElement ? [element.parentElement] : [])], measure);
   }, []);
-  const analysisPixels = size.width <= 0 ? 0 : mode === "waveform" ? 1024 : Math.max(128, Math.min(1024, Math.ceil(size.width / 128) * 128));
+  const analysisPixels = size.width <= 0 ? 0 : !needsSpectrum ? 1024 : Math.max(128, Math.min(1024, Math.ceil(size.width / 128) * 128));
   useEffect(() => {
     if (analysisPixels === 0) return;
     setAnalysisError("");
     setAnalysisPending(false);
     const pendingTimer = setTimeout(() => setAnalysisPending(true), 240);
     analysisSession.request(
-      { view, spectral: mode !== "waveform", fftSize: display.fftSize, zeroPadding: display.zeroPadding, pixels: analysisPixels },
+      { view, spectral: needsSpectrum, fftSize: display.fftSize, zeroPadding: display.zeroPadding, pixels: analysisPixels },
       (result) => {
         clearTimeout(pendingTimer);
         setAnalysisPending(false);
@@ -347,7 +358,7 @@ export const Timeline = memo(function Timeline({
       },
     );
     return () => { clearTimeout(pendingTimer); analysisSession.cancel(); };
-  }, [view, mode, display.fftSize, display.zeroPadding, analysisPixels, analysisSession, retry]);
+  }, [view, needsSpectrum, display.fftSize, display.zeroPadding, analysisPixels, analysisSession, retry]);
   useLayoutEffect(() => {
     transport.activate();
     return () => transport.dispose();
@@ -376,13 +387,14 @@ export const Timeline = memo(function Timeline({
     cancelInteraction();
     setView([...openingView.current]);
     setAmplitudeZoom(1);
+    channelLayout.resetOrder();
     setTracksHeight(undefined);
     setLayoutVersion((version) => version + 1);
     plot.current?.parentElement?.scrollTo({
       top: 0,
       behavior: "instant",
     });
-  }, [cancelInteraction]);
+  }, [cancelInteraction, channelLayout]);
   useImperativeHandle(
     ref,
     () => ({
@@ -408,11 +420,11 @@ export const Timeline = memo(function Timeline({
         seek(position + (direction * (view[1] - view[0])) / 10),
       zoom: (factor) => setView((v) => zoomView(v, factor, audio.duration)),
       zoomAmplitude: (factor) => {
-        if (mode !== "spectrum")
+        if (hasWaveform)
           setAmplitudeZoom((v) => Math.max(0.25, Math.min(8, v * factor)));
       },
     }),
-    [play, transport, selection, audio.duration, seek, position, view, mode, resetCanvas, references, disabled, boundaryPadding],
+    [play, transport, selection, audio.duration, seek, position, view, hasWaveform, resetCanvas, references, disabled, boundaryPadding],
   );
   const pointerTime = (x: number, selection = false) => {
     const bounds = plot.current!.getBoundingClientRect();
@@ -488,15 +500,6 @@ export const Timeline = memo(function Timeline({
       />
       <div className="ruler-row">
         <div className="ruler-settings">
-          <IconButton
-            label={t("重置画布布局")}
-            shortcutId="resetCanvas"
-            size="small"
-            disabled={disabled}
-            onClick={resetCanvas}
-          >
-            <RotateCcw size={14} />
-          </IconButton>
           <Popover
             label={t("时间格式与刻度设置")}
             open={timeSettingsOpen}
@@ -731,6 +734,8 @@ export const Timeline = memo(function Timeline({
               viewportHeight={size.viewportHeight}
               onHeightChange={setTracksHeight}
               mode={mode}
+              channelOrder={channelViews.order}
+              channelModes={channelViews.modes}
               theme={theme}
               ticks={ticks}
               amplitudeZoom={amplitudeZoom}
@@ -759,7 +764,7 @@ export const Timeline = memo(function Timeline({
                         void transport.stop(false);
                         selectChannels(
                           e.shiftKey && channelSelection.length
-                            ? channelSelection[0]
+                            ? channelViews.order.find(channel => channelSelection.includes(channel))!
                             : index,
                           index,
                         );
@@ -791,6 +796,16 @@ export const Timeline = memo(function Timeline({
                     >
                       M
                     </Button>
+                    <Dropdown showShortcuts={false} label={t("通道 {0} 操作", [index + 1])} icon={<ChevronDown size={14} />} disabled={disabled}
+                      items={[
+                        { label: t("音轨上移"), disabled: channelViews.order[0] === index, action: () => channelLayout.move(index, "up") },
+                        { label: t("音轨下移"), disabled: channelViews.order.at(-1) === index, action: () => channelLayout.move(index, "down") },
+                        { label: t("移动轨道到顶部"), disabled: channelViews.order[0] === index, action: () => channelLayout.move(index, "top") },
+                        { label: t("移动轨道到底部"), disabled: channelViews.order.at(-1) === index, action: () => channelLayout.move(index, "bottom") },
+                        { label: t("多视图"), separatorBefore: true, icon: <Rows2 size={16} />, checked: channelViews.modes[index] === "both", action: () => channelLayout.setMode(index, "both") },
+                        { label: t("波形"), icon: <AudioWaveform size={16} />, checked: channelViews.modes[index] === "waveform", action: () => channelLayout.setMode(index, "waveform") },
+                        { label: t("频谱"), icon: <ChartNoAxesColumn size={16} />, checked: channelViews.modes[index] === "spectrum", action: () => channelLayout.setMode(index, "spectrum") },
+                      ]} />
                   </div>
                 ) : null
               }
@@ -811,7 +826,7 @@ export const Timeline = memo(function Timeline({
               )}
             </div>
           )}
-          {analysis && analysisPending && (mode === "waveform" || analysis.spectrum) && (
+          {analysis && analysisPending && (!needsSpectrum || spectrum) && (
             <div className="analysis-updating" role="status">
               <Spinner />
               {t("正在分析当前视窗…")}
@@ -890,7 +905,7 @@ export const Timeline = memo(function Timeline({
         }
       >
         <output className="time-code">{clockText(position)}</output>
-        <div className="transport-group playback-buttons">
+        <div className="transport-group playback-buttons" role="group" aria-label={t("播放控制")}>
           <IconButton
             shortcutId="stop"
             label={t("停止试听")}
@@ -920,8 +935,15 @@ export const Timeline = memo(function Timeline({
           >
             <Pause size={15} className="transport-pause" />
           </IconButton>
+          <IconButton
+            label={t("循环试听")}
+            aria-pressed={loop}
+            onClick={() => setLoop((v) => !v)}
+          >
+            <Repeat2 size={15} />
+          </IconButton>
         </div>
-        <div className="transport-group" aria-label={t("边界精听")}>
+        <div className="transport-group" role="group" aria-label={t("边界精听")}>
           <IconButton label={t("试听选区起点")} shortcutId="auditionStart" disabled={disabled || selection[1] <= selection[0]} onClick={() => void transport.audition(selection, "start", Number(boundaryPadding), channelSelectionRef.current)}><ArrowLeftFromLine size={15} /></IconButton>
           <IconButton label={t("试听选区终点")} shortcutId="auditionEnd" disabled={disabled || selection[1] <= selection[0]} onClick={() => void transport.audition(selection, "end", Number(boundaryPadding), channelSelectionRef.current)}><ArrowRightFromLine size={15} /></IconButton>
           <Popover label={t("边界精听设置")} trigger={<Headphones size={15} />} className="boundary-audition">
@@ -932,7 +954,7 @@ export const Timeline = memo(function Timeline({
             ]} /></label>
           </Popover>
         </div>
-        <div className="transport-group">
+        <div className="transport-group" role="group" aria-label={t("播放定位")}>
           <IconButton
             label={t("回到文件起点")}
             disabled={disabled}
@@ -962,24 +984,29 @@ export const Timeline = memo(function Timeline({
             <SkipForward size={15} />
           </IconButton>
           <IconButton
-            label={t("循环试听")}
-            aria-pressed={loop}
-            onClick={() => setLoop((v) => !v)}
+            label={t("跳到选区起点")}
+            onClick={() => seek(selection[0])}
           >
-            <Repeat2 size={15} />
+            <ArrowLeftToLine size={15} />
+          </IconButton>
+          <IconButton
+            label={t("跳到选区终点")}
+            onClick={() => seek(selection[1])}
+          >
+            <ArrowRightToLine size={15} />
           </IconButton>
         </div>
-        <div className="transport-group">
+        <div className="transport-group" role="group" aria-label={t("画布缩放")}>
           <IconButton
             label={t("放大波形幅度")}
-            disabled={amplitudeZoom >= 8 || mode === "spectrum"}
+            disabled={amplitudeZoom >= 8 || !hasWaveform}
             onClick={() => setAmplitudeZoom((v) => Math.min(8, v * 2))}
           >
             <ArrowUpFromLine size={15} />
           </IconButton>
           <IconButton
             label={t("缩小波形幅度")}
-            disabled={amplitudeZoom <= 0.25 || mode === "spectrum"}
+            disabled={amplitudeZoom <= 0.25 || !hasWaveform}
             onClick={() => setAmplitudeZoom((v) => Math.max(0.25, v / 2))}
           >
             <ArrowDownToLine size={15} />
@@ -1010,16 +1037,12 @@ export const Timeline = memo(function Timeline({
             <ScanSearch size={15} />
           </IconButton>
           <IconButton
-            label={t("跳到选区起点")}
-            onClick={() => seek(selection[0])}
+            label={t("重置画布布局")}
+            shortcutId="resetCanvas"
+            disabled={disabled}
+            onClick={resetCanvas}
           >
-            <ArrowLeftToLine size={15} />
-          </IconButton>
-          <IconButton
-            label={t("跳到选区终点")}
-            onClick={() => seek(selection[1])}
-          >
-            <ArrowRightToLine size={15} />
+            <RotateCcw size={15} />
           </IconButton>
         </div>
       </div>

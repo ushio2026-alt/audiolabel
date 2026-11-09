@@ -152,3 +152,15 @@ it("coalesces icon size with icon replacements and retains the saved size after 
   fail = false; writer.change({ fileStatusIconSize: 16 }); await vi.runAllTimersAsync();
   expect(stored.fileStatusIconSize).toBe(16); writer.dispose();
 });
+
+it("reports native structured save failures through the status callback", async () => {
+  vi.useFakeTimers();
+  const status = vi.fn();
+  const writer = new LivePreferences(() => structuredClone(config as AppConfig), async () => {
+    throw { code: "Io", message: "无法保存设置：磁盘已满" };
+  }, status);
+  writer.change({ theme: "light" });
+  await vi.runAllTimersAsync();
+  expect(status).toHaveBeenLastCalledWith(false, "无法保存设置：磁盘已满");
+  writer.dispose();
+});

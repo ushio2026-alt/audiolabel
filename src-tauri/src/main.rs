@@ -99,7 +99,7 @@ async fn job<T: Send + 'static>(
         let start=std::time::Instant::now();
         let mut guard = runtime.lock().map_err(|_|AppError::new("Runtime","运行状态不可用，请重启应用"))?;
         let _migration_guard = if matches!(operation,"bootstrap"|"apply_template_migration"|"recover_template_migration") { None }
-        else if matches!(operation,"save_labels"|"plan_annotation_repair"|"repair_annotation_format"|"save_configuration") {
+        else if matches!(operation,"save_labels"|"plan_annotation_repair"|"repair_annotation_format"|"delete_annotation_file"|"save_configuration") {
             let r = &mut *guard;
             Some(r.write_validator.write_guard(&r.config_dir, r.active_template_workspace.as_deref(), &r.template, &r.config)?)
         } else { Some(audiolabel_core::template_migration::read_guard(&guard.config_dir)?) };
@@ -255,7 +255,7 @@ async fn activate_template(
     .await
 }
 #[tauri::command]
-async fn import_local(state: tauri::State<'_, State>, paths: Vec<String>) -> Result<Vec<FileItem>> {
+async fn import_local(state: tauri::State<'_, State>, paths: Vec<String>, on_progress: tauri::ipc::Channel<audiolabel_core::project::ImportProgress>) -> Result<Vec<FileItem>> {
     state.player.stop()?;
     job(&state, "import_local", move |r| {
         let enabled = r.config["sources"]
@@ -266,7 +266,17 @@ async fn import_local(state: tauri::State<'_, State>, paths: Vec<String>) -> Res
         if !enabled {
             return Err(AppError::new("SourceDisabled", "本地输入源已在配置中关闭"));
         }
-        let catalog = r.project.import_catalog(paths, &r.database, &r.template)?;
+        let mut last = std::time::Instant::now();
+        let mut phase = None;
+        let catalog = r.project.import_catalog_with_progress(paths, &r.database, &r.template, |progress| {
+            let boundary = phase != Some(progress.phase) || progress.total == Some(progress.completed);
+            if boundary || last.elapsed() >= std::time::Duration::from_millis(100) {
+                phase = Some(progress.phase);
+                last = std::time::Instant::now();
+                // Losing a UI observer must not abort or partially publish an import.
+                let _ = on_progress.send(progress);
+            }
+        })?;
 
         tracing::info!(
             event = "project.imported",
@@ -504,6 +514,25 @@ async fn export_logs(state: tauri::State<'_, State>, path: String) -> Result<log
         log_export::export(&r.log_dir, std::path::Path::new(&path))
     })
     .await
+}
+#[tauri::command]
+async fn plan_annotation_deletion(state: tauri::State<'_, State>, file_id: String) -> Result<document::DeletePlan> {
+    job(&state, "plan_annotation_deletion", move |r| {
+        document::plan_delete_at(&AnnotationFiles::from_config(&r.config)?.path(&r.project.path(&file_id)?))
+    }).await
+}
+#[tauri::command]
+async fn delete_annotation_file(state: tauri::State<'_, State>, file_id: String, expected_path: String, expected_revision: String) -> Result<Saved> {
+    job(&state, "delete_annotation_file", move |r| {
+        let path = AnnotationFiles::from_config(&r.config)?.path(&r.project.path(&file_id)?);
+        let document = document::delete_at(&path, &r.template, &expected_path, &expected_revision)?;
+        let mut warnings = vec![];
+        let activity = match r.database.record_annotation_deletion(&file_id, &document.revision).and_then(|_| r.database.annotation_activity()) {
+            Ok(value) => Some(value),
+            Err(_) => { warnings.push("标注文件已删除，数据库缓存或操作历史更新失败".into()); None }
+        };
+        Ok(Saved { document, warnings, activity })
+    }).await
 }
 #[tauri::command]
 async fn preview_labels(
@@ -1018,6 +1047,8 @@ fn main() {
             repair_annotation_format,
 
             preview_labels,
+            plan_annotation_deletion,
+            delete_annotation_file,
             check_annotations,
             export_logs,
             play_audio,

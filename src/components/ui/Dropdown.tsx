@@ -17,6 +17,7 @@ export function Dropdown({
   side = "bottom",
   disabled = false,
   onCloseAutoFocus,
+  showShortcuts = true,
 }: {
   label: string;
   icon: ReactNode;
@@ -32,6 +33,7 @@ export function Dropdown({
   side?: "bottom" | "right";
   disabled?: boolean;
   onCloseAutoFocus?: (event: Event) => void;
+  showShortcuts?: boolean;
 }) {
   return (
     <DropdownMenu.Root>
@@ -66,7 +68,7 @@ export function Dropdown({
                     <span className="menu-icon">{item.icon}</span>
                   )}
                   {item.label}
-                  <ItemShortcut id={item.id} label={item.label} />
+                  {showShortcuts && <ItemShortcut id={item.id} label={item.label} />}
                   <span className="menu-check-trailing">
                     <DropdownMenu.ItemIndicator><Check size={12} /></DropdownMenu.ItemIndicator>
                   </span>
@@ -81,7 +83,7 @@ export function Dropdown({
                   <span className="menu-icon">{item.icon}</span>
                 )}
                 {item.label}
-                <ItemShortcut id={item.id} label={item.label} />
+                {showShortcuts && <ItemShortcut id={item.id} label={item.label} />}
               </DropdownMenu.Item>}
             </Fragment>
           ))}

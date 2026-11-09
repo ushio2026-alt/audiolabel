@@ -61,3 +61,11 @@ it.each([0, 50001, 1.5, NaN])("rejects invalid result limit %s before file reads
   expect(check).not.toHaveBeenCalled();
   expect(session.getSnapshot()).toMatchObject({ phase: "error", error: "结果保留上限须为 1–50000 的整数" });
 });
+it("retains all format conversion targets even when displayed issues are capped", async () => {
+ const check = vi.fn(async (): Promise<CheckReport> => ({revision:"r1",rows:1,issues:[{kind:"template-format",row:null,severity:"warning",message:"format"}],issueCount:1,errors:0,warnings:1}));
+ const session = new ChecksSession(check);
+ await session.run(files,template,{...defaultCheckOptions,templateFormat:true,maxIssues:1});
+ expect(session.getSnapshot().issues).toHaveLength(1);
+ expect(session.getSnapshot().repairTargets.map(issue=>issue.fileId)).toEqual(["a","b"]);
+ expect(check.mock.calls).toHaveLength(2);
+});

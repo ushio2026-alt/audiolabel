@@ -1,12 +1,13 @@
 import { useInterfaceFont } from "../../components/ui/use-theme-color";
 import { t, useLocale } from "../../lib/i18n";
-import { memo, useMemo, type CSSProperties } from "react";
-import { FileAudio2, Search, ListFilter, ArrowUpDown, FolderOpen, ListMinus } from "lucide-react";
+import { memo, useMemo, useState, useEffect, type CSSProperties } from "react";
+import { FileAudio2, Search, ListFilter, ArrowUpDown, FolderOpen, ListMinus, Trash2 } from "lucide-react";
 import { Input, Select } from "../../components/ui/controls";
 import { Button } from "../../components/ui/button";
-import { ContextMenu, ContextMenuTrigger, ContextMenuPortal, ContextMenuContent, ContextMenuItem } from "../../components/ui/context-menu";
+import { ContextMenu, ContextMenuTrigger, ContextMenuPortal, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from "../../components/ui/context-menu";
 import { VirtualList } from "../../components/ui/VirtualList";
-import type { FileItem } from "../../lib/contracts";
+import { DeleteAnnotationDialog } from "./DeleteAnnotationDialog";
+import type { AnnotationDeletePlan, FileItem } from "../../lib/contracts";
 import type { WorkspaceTab } from "../session/workspace-session";
 import { statusLabels, statusIconSize, type FileStatus } from "./file-status";
 import { FileStatusIcon, type FileStatusIcons } from "./FileStatusIcon";
@@ -25,6 +26,8 @@ export const FilePanel = memo(function FilePanel({
   onChange,
   onReveal,
   onRemove,
+  readAnnotationDeletion,
+  onDeleteAnnotation,
 }: {
   tab: WorkspaceTab;
   matchedFiles?: Set<string>;
@@ -38,10 +41,14 @@ export const FilePanel = memo(function FilePanel({
   onOpen: (file: FileItem) => void;
   onReveal?: (file: FileItem) => void;
   onRemove?: (file: FileItem, neighborId?: string) => Promise<unknown> | void;
+  readAnnotationDeletion?: (fileId: string) => Promise<AnnotationDeletePlan>;
+  onDeleteAnnotation?: (fileId: string, plan: AnnotationDeletePlan) => Promise<void>;
   onChange: (
     v: Partial<Pick<WorkspaceTab, "query" | "filter" | "ascending">>,
   ) => void;
 }) {
+  const [deletion, setDeletion] = useState<{ tabId: string; file: FileItem }>();
+  useEffect(() => setDeletion(undefined), [tab.id]);
   const locale = useLocale();
   const pixels = statusIconSize(iconSize);
   const indexDigits = Math.max(3, String(tab.files.length).length);
@@ -208,6 +215,7 @@ export const FilePanel = memo(function FilePanel({
                 // A removed virtual row no longer owns a focusable trigger.
                 event.preventDefault();
                 requestAnimationFrame(() => {
+                  if (document.querySelector('[role="alertdialog"]')) return;
                   const rows = document.querySelectorAll<HTMLButtonElement>(".file-row");
                   const target = Array.from(rows).find((row) => row.dataset.fileId === f.id)
                     ?? document.querySelector<HTMLButtonElement>('.file-row[aria-pressed="true"]')
@@ -232,12 +240,25 @@ export const FilePanel = memo(function FilePanel({
                 }}>
                 <ListMinus size={16} /><span>{t("在列表中移除")}</span>
               </ContextMenuItem>
+              <ContextMenuSeparator className="separator" />
+              <ContextMenuItem className="menu-item" data-danger="true" disabled={disabled || !readAnnotationDeletion || !onDeleteAnnotation} onSelect={() => setDeletion({ tabId: tab.id, file: f })}>
+                <Trash2 size={16} /><span>{t("删除匹配的标注文件")}</span>
+              </ContextMenuItem>
             </ContextMenuContent>
           </ContextMenuPortal>
           </ContextMenu>
         )}
       />
 
+      {deletion?.tabId === tab.id && readAnnotationDeletion && onDeleteAnnotation && <DeleteAnnotationDialog key={`${deletion.tabId}:${deletion.file.id}`} file={deletion.file} read={readAnnotationDeletion} remove={onDeleteAnnotation} onClose={() => {
+        const id = deletion.file.id; setDeletion(undefined);
+        requestAnimationFrame(() => {
+          if (document.querySelector('[role="alertdialog"]')) return;
+          const target = Array.from(document.querySelectorAll<HTMLButtonElement>(".file-row")).find(row => row.dataset.fileId === id)
+            ?? document.querySelector<HTMLButtonElement>('.file-row[aria-pressed="true"], .file-columns button');
+          target?.focus({ preventScroll: true });
+        });
+      }} />}
       <div className="file-summary">
         <span>
           {visible.length} / {tab.files.length} {t("文件数")}

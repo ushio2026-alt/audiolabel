@@ -1,5 +1,6 @@
+import { errorText } from "../../lib/errors";
 import type { RecentSource } from "./recent-sources";
-import type { AppConfig, DesktopClient, FileItem, TemplateRef, TemplateMigrationRequest, TemplateMigrationPlan, TemplateMigrationApplied } from "../../lib/contracts";
+import type { AnnotationDeletePlan, AppConfig, ImportProgress, DesktopClient, FileItem, TemplateRef, TemplateMigrationRequest, TemplateMigrationPlan, TemplateMigrationApplied } from "../../lib/contracts";
 import { AnnotationSession } from "./annotation-session";
 import type { Range } from "../timeline/model";
 import {
@@ -23,6 +24,9 @@ export type WorkspaceTab = {
   visits: string[];
   cursor: number;
 };
+export type WorkspaceProgress = Omit<ImportProgress, "phase"> & {
+  phase: ImportProgress["phase"] | "preparing" | "opening";
+};
 type Snapshot = {
   tabs: WorkspaceTab[];
   activeId?: string;
@@ -31,6 +35,8 @@ type Snapshot = {
   reloadingId?: string;
   error: string;
   warning?: string;
+  sourceProgress?: WorkspaceProgress;
+  sourceName?: string;
 };
 /** Owns catalog isolation and navigation transactions; only the active audio is decoded. */
 export class WorkspaceSession {
@@ -38,6 +44,7 @@ export class WorkspaceSession {
   private listeners = new Set<() => void>();
   private serial = 0;
   private operating = false;
+  private importAttempt = 0;
   private migrationPlan?: {id:string;tabId:string};
   private views = new Map<string, Range>();
   constructor(
@@ -82,20 +89,25 @@ export class WorkspaceSession {
       reloadingId,
       error: "",
       warning: undefined,
+      sourceProgress: undefined,
+      sourceName: undefined,
     });
     try {
       await work();
       return true;
     } catch (e) {
-      this.patch({ error: e instanceof Error ? e.message : String(e) });
+      this.patch({ error: errorText(e) });
       return false;
     } finally {
       this.operating = false;
+      ++this.importAttempt;
       if (foreground || reloadingId)
         this.patch({
           busy: false,
           operation: undefined,
           reloadingId: undefined,
+          sourceProgress: undefined,
+          sourceName: undefined,
         });
     }
   }
@@ -265,11 +277,28 @@ export class WorkspaceSession {
       return fallback;
     }
   }
+  private async importCatalog(paths: string[], name: string) {
+    const attempt = ++this.importAttempt;
+    this.patch({ sourceName: name, sourceProgress: { phase: "scanning", completed: 0, total: null, discovered: 0 } });
+    try {
+      const files = await this.client.importLocal(paths, progress => {
+        if (attempt === this.importAttempt) this.patch({ sourceProgress: progress });
+      });
+      this.patch({ sourceProgress: { phase: "preparing", completed: files.length, total: files.length, discovered: files.length } });
+      return files;
+    } finally {
+      // A channel message already in flight must not overwrite the next stage or attempt.
+      if (attempt === this.importAttempt) ++this.importAttempt;
+    }
+  }
+  private openingSource() {
+    if (this.state.sourceProgress) this.patch({ sourceProgress: { ...this.state.sourceProgress, phase: "opening" } });
+  }
   openSource(paths: string[], name: string) {
     return this.transaction(
       async () => {
         this.capture();
-        const files = await this.client.importLocal(paths);
+        const files = await this.importCatalog(paths, name);
         const tab: WorkspaceTab = {
           id: `workspace-${++this.serial}`,
           name,
@@ -286,6 +315,7 @@ export class WorkspaceSession {
           cursor: files[0] ? 0 : -1,
         };
         try {
+          this.openingSource();
           await this.activate(tab);
         } catch (e) {
           await this.retain();
@@ -314,7 +344,7 @@ export class WorkspaceSession {
         if (foreground) this.capture();
         const target = this.state.tabs.find((tab) => tab.id === id);
         if (!target) return;
-        const files = await this.client.importLocal(target.sourcePaths);
+        const files = await this.importCatalog(target.sourcePaths, target.name);
         const available = new Set(files.map((file) => file.id));
         const activeId =
           !target.activeId || available.has(target.activeId)
@@ -343,6 +373,7 @@ export class WorkspaceSession {
         };
         if (foreground) {
           try {
+            this.openingSource();
             await this.activate(next);
           } catch (error) {
             await this.retain();
@@ -430,6 +461,18 @@ export class WorkspaceSession {
         tabs: this.state.tabs.map((t) => (t.id === tab.id ? next : t)),
       });
     });
+  }
+  async deleteAnnotationFile(tabId: string, fileId: string, plan: AnnotationDeletePlan) {
+    const ok = await this.transaction(async () => {
+      if (this.state.activeId !== tabId || !this.state.tabs.find(tab => tab.id === tabId)?.files.some(file => file.id === fileId)) throw new Error("工作区已切换，请重新选择文件");
+      await this.annotations.deleteAnnotationFile(fileId, plan);
+      this.patch({ tabs: this.state.tabs.map(tab => tab.files.some(file => file.id === fileId) ? {
+        ...tab, revision: tab.revision + 1,
+        lastAnnotatedId: tab.lastAnnotatedId === fileId ? undefined : tab.lastAnnotatedId,
+        files: tab.files.map(file => file.id === fileId ? { ...file, summary: { rows: 0, duration: file.summary?.duration ?? null, error: null } } : file),
+      } : tab) });
+    });
+    if (!ok) throw new Error(this.state.error || "请先完成当前操作，保存或放弃标注编辑。");
   }
   recordAnnotation(fileId: string) {
     const tab = this.state.tabs.find((tab) => tab.id === this.state.activeId);

@@ -21,7 +21,7 @@
   height: 30px;
   border-radius: 4px;
   background: var(--canvas);
-  margin: 0 6px;
+  margin: 0;
 }
 .overview-track svg {
   width: 100%;
@@ -89,11 +89,12 @@
   align-items: center;
 }
 .overview-actions .button {
-  height: 22px;
-  min-height: 22px;
-  width: 26px;
-  padding: 2px;
+  height: 24px;
+  min-height: 24px;
+  width: 24px;
+  padding: 3px;
 }
+.overview, .ruler-row { padding-right: var(--plot-scrollbar, 0px); }
 .ruler-row {
   height: 27px;
   min-height: 27px;
@@ -230,6 +231,8 @@
   transform: translateY(-50%);
 }
 .level-gutter {
+  --meter-width: 9px;
+  --meter-gap: 3px;
   position: relative;
   padding-right: 8px;
   display: flex;
@@ -246,10 +249,12 @@
   position: relative;
   flex: 1;
   min-height: 0;
-  margin-bottom: 12px;
+  margin-bottom: max(12px, var(--line-axis));
 }
 .level-scale > span {
   position: absolute;
+  right: calc(2 * var(--meter-width) + var(--meter-gap) + 6px);
+  text-align: right;
   transform: translateY(-50%);
 }
 .level-scale > span[data-endpoint="top"] {
@@ -264,19 +269,19 @@
   top: 0;
   bottom: 0;
   display: flex;
-  gap: 3px;
+  gap: var(--meter-gap);
 }
 .channel-meter {
   position: relative;
   display: flex;
   flex-direction: column;
-  width: 9px;
+  width: var(--meter-width);
 }
 .channel-meter small {
   position: absolute;
   top: 100%;
   width: 100%;
-  height: 12px;
+  height: var(--line-axis);
   text-align: center;
 }
 .meter-track {
@@ -464,7 +469,7 @@
 .timeline-pan {
   height: 10px;
   min-height: 10px;
-  margin: 0 var(--axis) 0 var(--gutter);
+  margin: 0 calc(var(--axis) + var(--plot-scrollbar, 0px)) 0 var(--gutter);
 }
 .timeline-pan .slider {
   height: 10px;
@@ -501,6 +506,9 @@
   display: flex;
   align-items: center;
   gap: 1px;
+  flex-shrink: 0;
+}
+.transport-group + .transport-group {
   border-left: 1px solid var(--border);
   padding-left: 5px;
 }
@@ -630,13 +638,17 @@
   flex-shrink: 0;
 }
 .monitor-pending {
-  width: 24px;
-  height: 24px;
-  flex: 0 0 24px;
+  position: absolute;
+  top: -3px;
+  right: 0;
+  width: 10px;
+  height: 10px;
+  pointer-events: none;
   display: flex;
   align-items: center;
   justify-content: center;
 }
+.monitor-pending .spinner { width: 10px; height: 10px; }
 .monitoring-controls > .button:not(.button-icon) {
   width: 60px;
 }
@@ -718,7 +730,7 @@
 .plot-row .level-gutter {
   position: sticky;
   top: 0;
-  padding-top: 18px;
+  padding-top: max(18px, calc(var(--line-axis) + 4px));
   background: var(--panel);
   z-index: 6;
 }
@@ -847,10 +859,10 @@
   top: 4px;
   inset-inline: 0;
   height: 1px;
-  background: var(--separator);
+  background: var(--audio-view-divider);
 }
 .audio-channel-divider::before {
-  background: var(--border);
+  background: var(--audio-channel-divider);
 }
 .audio-divider::after {
   content: "";

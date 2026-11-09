@@ -310,13 +310,8 @@
   min-width: 0;
 }
 .template-field-value > * + * { margin-top: 4px; }
-.template-field-help,
 .template-field-value small {
   overflow-wrap: anywhere;
-}
-.template-field-help {
-  display: block;
-  min-width: 0;
 }
 .template-field-control {
   display: block;
@@ -629,9 +624,18 @@
   transform: translateX(calc(-1 * var(--template-label-slack, 0px)));
 }
 
-.template-migration-dialog { width: min(560px, calc(100vw - 32px)); }
+.template-migration-dialog { width: min(720px, calc(100vw - 32px)); }
 .template-migration-dialog code { overflow-wrap: anywhere; }
 .template-migration-dialog ul { margin: 0; padding-inline-start: 20px; }
 .template-migration-dialog p { overflow-wrap: anywhere; }
 .template-migration-mapping { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(140px, 1fr); gap: 12px; align-items: center; margin-block: 8px; }
 .template-migration-mapping > span { overflow-wrap: anywhere; }
+
+.template-label-tooltip { display: grid; gap: 6px; max-width: 300px; }
+.template-label-description { display: flex; align-items: flex-start; gap: 6px; }
+.template-label-description > svg { flex: 0 0 14px; margin-top: 1px; fill: none; }
+.template-label-description > span { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tooltip:has(> .template-label-tooltip) {
+  max-height: min(320px, var(--radix-tooltip-content-available-height, calc(100vh - 32px)));
+  overflow-y: auto;
+}

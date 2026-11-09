@@ -1,3 +1,4 @@
+import { errorText } from "../lib/errors";
 import { open as chooseDirectory } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -435,7 +436,7 @@ export function Settings({
             try {
               const directory = await chooseDirectory({ directory: true, multiple: false, title: t("标注保存位置"), defaultPath: draft.annotation?.directory ?? undefined });
               if (typeof directory === "string") setDraft((current) => ({ ...current, annotation: { timePrecision: "milliseconds", ...current.annotation, directory } }));
-            } catch (e) { setError(String(e)); }
+            } catch (e) { setError(errorText(e)); }
           }}><FolderOpen size={14} />{t("选择目录")}</Button>
           <Button variant="ghost" size="small" onClick={() => setDraft({ ...draft, annotation: { timePrecision: "milliseconds", ...draft.annotation, directory: null } })}>{t("恢复默认")}</Button>
         </div>

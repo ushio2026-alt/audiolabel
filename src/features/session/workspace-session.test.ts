@@ -75,7 +75,7 @@ it("reloads the original source in place, preserving filters and releasing remov
   const onlyB = f.workspace.getSnapshot().tabs[0].files[1];
   vi.mocked(f.adapter.importLocal).mockResolvedValueOnce([onlyB]);
   expect(await f.workspace.reloadTab(id)).toBe(true);
-  expect(f.adapter.importLocal).toHaveBeenLastCalledWith(["a", "b"]);
+  expect(f.adapter.importLocal).toHaveBeenLastCalledWith(["a", "b"], expect.any(Function));
   expect(f.workspace.getSnapshot().tabs).toHaveLength(1);
   expect(f.workspace.getSnapshot().tabs[0]).toMatchObject({
     id,
@@ -343,7 +343,7 @@ it("reopens a recent directory as a fresh catalog while recent files reuse their
       name: "folder",
     }),
   ).toBe(true);
-  expect(f.adapter.importLocal).toHaveBeenLastCalledWith(["folder"]);
+  expect(f.adapter.importLocal).toHaveBeenLastCalledWith(["folder"], expect.any(Function));
   expect(
     await f.workspace.openRecentSource({
       kind: "file",
@@ -617,4 +617,116 @@ it('refuses a confirmed migration plan after switching to another workspace',asy
  const template=f.session.getSnapshot().boot!.template;f.adapter.planTemplateMigration=vi.fn().mockResolvedValue({id:'scope-plan',renames:[],files:0,backupBytes:0,stagedBytes:0,unmappedOld:[],unmappedNew:[],template});f.adapter.applyTemplateMigration=vi.fn();
  await f.workspace.planTemplateMigration({template:{id:template.id,revision:template.revision??1},expectedRevision:1});await f.workspace.switchTab(second);
  await expect(f.workspace.applyTemplateMigration('scope-plan')).rejects.toMatchObject({code:'MigrationScope'});expect(f.adapter.applyTemplateMigration).not.toHaveBeenCalled();
+});
+
+it("reports import stages and ignores late progress after success, failure and a later attempt", async () => {
+  const f = await fixture();
+  await f.workspace.openSource(["a"], "existing");
+  const files = f.workspace.getSnapshot().tabs[0].files;
+  const callbacks: Array<NonNullable<Parameters<DesktopClient["importLocal"]>[1]>> = [];
+  let finish!: (files: FileItem[]) => void;
+  vi.mocked(f.adapter.importLocal).mockImplementation((_paths, notify) => {
+    callbacks.push(notify!);
+    return new Promise(resolve => { finish = resolve; });
+  });
+  const opening = f.workspace.openSource(["b"], "new folder");
+  expect(f.workspace.getSnapshot()).toMatchObject({ busy: true, sourceName: "new folder", sourceProgress: { phase: "scanning", total: null } });
+  callbacks[0]({ phase: "reading", completed: 12, total: 40, discovered: 40 });
+  expect(f.workspace.getSnapshot().sourceProgress).toMatchObject({ completed: 12, total: 40 });
+  const openAudio = f.adapter.openAudio;
+  let finishAudio!: (value: Awaited<ReturnType<DesktopClient["openAudio"]>>) => void;
+  f.adapter.openAudio = vi.fn(() => new Promise<Awaited<ReturnType<DesktopClient["openAudio"]>>>(resolve => { finishAudio = resolve; }));
+  finish([{ ...files[0], id: "b", name: "b.wav" }]);
+  await vi.waitFor(() => expect(f.workspace.getSnapshot().sourceProgress?.phase).toBe("opening"));
+  callbacks[0]({ phase: "reading", completed: 39, total: 40, discovered: 40 });
+  expect(f.workspace.getSnapshot().sourceProgress?.phase).toBe("opening");
+  finishAudio(await openAudio("b"));
+  expect(await opening).toBe(true);
+  expect(f.workspace.getSnapshot().sourceProgress).toBeUndefined();
+  f.adapter.openAudio = openAudio;
+  const previous = f.workspace.getSnapshot().tabs;
+  const failed = f.workspace.openSource(["bad"], "failure");
+  callbacks[0]({ phase: "indexing", completed: 40, total: 40, discovered: 40 });
+  expect(f.workspace.getSnapshot().sourceProgress?.phase).toBe("scanning");
+  f.fail("bad");
+  finish([{ ...files[0], id: "bad" }]);
+  expect(await failed).toBe(false);
+  callbacks[1]({ phase: "reading", completed: 1, total: 1, discovered: 1 });
+  expect(f.workspace.getSnapshot()).toMatchObject({ busy: false, sourceProgress: undefined, sourceName: undefined, tabs: previous });
+});
+
+it("shows background reload progress without changing the active workspace or its draft", async () => {
+  const f = await fixture();
+  await f.workspace.openSource(["a"], "background");
+  const target = f.workspace.getSnapshot().tabs[0];
+  await f.workspace.openSource(["b"], "active");
+  f.session.setSelection([1, 2]);
+  f.session.beginEdit();
+  const draft = f.session.getSnapshot().draft;
+  expect(draft).toBeDefined();
+  let finish!: (files: FileItem[]) => void;
+  vi.mocked(f.adapter.importLocal).mockImplementation((_paths, progress) => {
+    progress?.({ phase: "reading", completed: 2, total: 8, discovered: 8 });
+    return new Promise(resolve => { finish = resolve; });
+  });
+  const reload = f.workspace.reloadTab(target.id);
+  expect(f.workspace.getSnapshot()).toMatchObject({ busy: false, reloadingId: target.id, sourceName: "background", sourceProgress: { completed: 2, total: 8 } });
+  finish(target.files);
+  expect(await reload).toBe(true);
+  expect(f.session.getSnapshot()).toMatchObject({ draft, active: { id: "b" } });
+  expect(f.workspace.getSnapshot().sourceProgress).toBeUndefined();
+});
+
+it("preserves native error messages for workspace toasts instead of object coercion", async () => {
+  const f = await fixture();
+  await f.workspace.openSource(["a"], "existing");
+  const previous = f.workspace.getSnapshot().tabs;
+  vi.mocked(f.adapter.importLocal).mockRejectedValueOnce({ code: "Io", message: "无法读取目录：权限不足" });
+  expect(await f.workspace.openSource(["denied"], "denied")).toBe(false);
+  expect(f.workspace.getSnapshot().error).toBe("无法读取目录：权限不足");
+  expect(f.workspace.getSnapshot().tabs).toEqual(previous);
+});
+
+const deletionPlan = { path: "/fixture/a.txt", name: "a.txt", exists: true, bytes: 10, revision: "saved" };
+it.each(["a", "b"])("deletes %s annotations without removing audio and updates shared workspace summaries", async fileId => {
+  const f = await fixture();
+  const baseOpen = f.adapter.openAudio;
+  f.adapter.openAudio = async id => ({ ...await baseOpen(id), document: { fields: ["start_sec"], rows: [{start_sec:"0"}], revision: "saved" } });
+  await f.workspace.openSource(["a", "b"], "first");
+  await f.workspace.openSource(["a", "b"], "second");
+  const active = f.workspace.getSnapshot().activeId!;
+  f.workspace.recordAnnotation(fileId);
+  const opened = f.session.getSnapshot().opened;
+  const version = f.session.getSnapshot().documentVersion;
+  f.adapter.deleteAnnotationFile = vi.fn(async () => ({ document: { fields: ["start_sec"], rows: [], revision: "empty" }, warnings: [] }));
+  await f.workspace.deleteAnnotationFile(active, fileId, deletionPlan);
+  expect(f.adapter.deleteAnnotationFile).toHaveBeenCalledExactlyOnceWith(fileId, deletionPlan);
+  expect(f.session.getSnapshot().counts[fileId]).toBe(0);
+  expect(f.session.getSnapshot().documentVersion).toBe(version + 1);
+  expect(f.session.getSnapshot().active?.id).toBe("a");
+  if (fileId === "a") { expect(f.session.getSnapshot().opened?.document?.rows).toEqual([]); expect(f.session.getSnapshot().canUndo).toBe(false); }
+  else expect(f.session.getSnapshot().opened).toBe(opened);
+  for (const tab of f.workspace.getSnapshot().tabs) {
+    expect(tab.files).toHaveLength(2);
+    expect(tab.files.find(file => file.id === fileId)?.summary?.rows).toBe(0);
+    expect(tab.lastAnnotatedId).not.toBe(fileId);
+  }
+});
+it("keeps the prior state on deletion conflict and refuses stale workspaces or drafts", async () => {
+  const f = await fixture(); await f.workspace.openSource(["a"], "first");
+  const tabId = f.workspace.getSnapshot().activeId!;
+  const opened = f.session.getSnapshot().opened;
+  const tabs = f.workspace.getSnapshot().tabs;
+  f.adapter.deleteAnnotationFile = vi.fn().mockRejectedValue({ code: "Conflict", message: "文件已变化" });
+  await expect(f.workspace.deleteAnnotationFile(tabId, "a", deletionPlan)).rejects.toThrow("文件已变化");
+  expect(f.session.getSnapshot().opened).toBe(opened);
+  expect(f.workspace.getSnapshot().tabs).toBe(tabs);
+  f.session.setSelection([0, 1]); f.session.beginEdit();
+  await expect(f.workspace.deleteAnnotationFile(tabId, "a", deletionPlan)).rejects.toThrow();
+  expect(f.session.getSnapshot().draft).toBeDefined();
+  expect(f.adapter.deleteAnnotationFile).toHaveBeenCalledTimes(1);
+  f.session.cancelDraft();
+  await f.workspace.openSource(["b"], "second");
+  await expect(f.workspace.deleteAnnotationFile(tabId, "a", deletionPlan)).rejects.toThrow("工作区已切换");
+  expect(f.adapter.deleteAnnotationFile).toHaveBeenCalledTimes(1);
 });

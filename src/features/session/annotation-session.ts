@@ -1,8 +1,10 @@
+import { errorText } from "../../lib/errors";
 import { quickAnnotationError, resolveQuickAnnotation } from "../quick-annotations/quick-annotations";
 import { parseTemplate, templateRef } from "../templates/template-model";
 import { shortcutError } from "../shortcuts/shortcuts";
 import { defaults, makeRow } from "../../lib/annotation";
 import type {
+  AnnotationDeletePlan,
   AppConfig,
   AnnotationActivity,
   RepairPlan,
@@ -60,9 +62,9 @@ function failure(error: unknown): Failure {
   if (error && typeof error === "object" && "message" in error)
     return {
       code: "code" in error ? String(error.code) : "OperationFailed",
-      message: String(error.message),
+      message: errorText(error),
     };
-  return { code: "OperationFailed", message: String(error) };
+  return { code: "OperationFailed", message: errorText(error) };
 }
 
 /** A single document session owns all mutating workflow and revision bookkeeping. */
@@ -722,6 +724,28 @@ export class AnnotationSession {
       this.patch({ phase: "idle" });
       return this.fail(e);
     }
+  }
+  async deleteAnnotationFile(fileId: string, plan: AnnotationDeletePlan): Promise<void> {
+    if (!this.available()) throw new Error(this.state.error?.message ?? "请先完成当前操作");
+    if (!this.state.files.some(file => file.id === fileId)) throw new Error("文件已离开当前工作区");
+    if (!this.client.deleteAnnotationFile || !plan.exists) throw new Error("没有可删除的标注文件");
+    this.patch({ phase: "saving", error: undefined });
+    try {
+      const result = await this.client.deleteAnnotationFile(fileId, plan);
+      const active = this.state.active?.id === fileId;
+      if (active) { this.edits = []; this.cursor = 0; }
+      this.patch({
+        activity: result.activity ?? this.state.activity,
+        opened: active && this.state.opened ? { ...this.state.opened, document: result.document, documentError: null } : this.state.opened,
+        files: this.state.files.map(file => file.id === fileId ? { ...file, summary: { rows: 0, duration: file.summary?.duration ?? null, error: null } } : file),
+        counts: { ...this.state.counts, [fileId]: 0 },
+        fileErrors: { ...this.state.fileErrors, [fileId]: undefined },
+        ...(active ? { selected: null, ...this.historyState() } : {}),
+        documentVersion: this.state.documentVersion + 1,
+        notice: result.warnings.join("；") || "标注文件已删除",
+      });
+    } catch (error) { this.fail(error); throw error; }
+    finally { this.patch({ phase: "idle" }); }
   }
   async repairFormat(fileId: string, reference: TemplateRef, plan: RepairPlan): Promise<{ backup: string }> {
     if (!this.available()) throw new Error(this.state.error?.message ?? "请先完成当前操作");

@@ -279,3 +279,7 @@ pre,
 .template-editor-preview h3 { font-size: var(--font-size-heading); font-weight: var(--font-weight-semibold); line-height: var(--line-heading); }
 
 .history-file-name { font-weight: var(--font-weight-semibold); }
+
+.operation-target { font-size: var(--font-size-heading); font-weight: var(--font-weight-semibold); }
+.operation-metrics strong { font-size: var(--font-size-title); font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
+.operation-status strong { font-size: var(--font-size-heading); font-variant-numeric: tabular-nums; }

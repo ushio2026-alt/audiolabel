@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/errors";
 import type { FileItem, Row } from "../../lib/contracts";
 export type Condition = {
   field: string;
@@ -181,10 +182,7 @@ export class StatisticsSession {
   }
   private fail(generation: number, e: unknown) {
     if (!generation || generation !== this.generation) return;
-    const error =
-      e && typeof e === "object" && "message" in e
-        ? String(e.message)
-        : String(e);
+    const error = errorText(e);
     this.patch({ phase: "error", error, stale: true });
   }
   private async poll(generation: number) {

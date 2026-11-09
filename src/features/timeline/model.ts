@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/errors";
 import { axisDivisions, axisTickGap } from "./axis-ticks";
 export type Range = [number, number];
 export function constrainView(
@@ -57,11 +58,7 @@ export class LatestRequest<I, O> {
       try {
         result = await this.run(request.value);
       } catch (e) {
-        result = new Error(
-          e && typeof e === "object" && "message" in e
-            ? String(e.message)
-            : String(e),
-        );
+        result = new Error(errorText(e));
       }
       if (request.version === this.version) request.receive(result);
     }

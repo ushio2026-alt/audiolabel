@@ -1,3 +1,4 @@
+import { WorkspaceImportProgress } from "./features/workbench/WorkspaceImportProgress";
 import { AnnotationHistory } from "./features/workbench/AnnotationHistory";
 import { BetweenVerticalStart } from "lucide-react";
 import configDefaults from "../config/defaults.json";
@@ -272,6 +273,7 @@ export default function App() {
   };
   const [pickerError, setPickerError] = useState(""),
     [picking, setPicking] = useState(false);
+  const [hasWaveform, setHasWaveform] = useState(true);
   const [mode, setMode] = useState<ViewMode>("waveform"),
     [tool, setTool] = useState<"select" | "pan">("select");
   const [snap, setSnap] = useState(true),
@@ -895,13 +897,13 @@ export default function App() {
         id: "amplitudeUp",
         label: t("放大波形幅度"),
         action: () => timeline.current?.zoomAmplitude(2),
-        disabled: !ready || mode === "spectrum",
+        disabled: !ready || !hasWaveform,
       },
       {
         id: "amplitudeDown",
         label: t("缩小波形幅度"),
         action: () => timeline.current?.zoomAmplitude(0.5),
-        disabled: !ready || mode === "spectrum",
+        disabled: !ready || !hasWaveform,
       },
     );
   menus
@@ -1091,13 +1093,14 @@ export default function App() {
             onError={setPickerError}
           />
           <Toaster />
-          {(work.operation === "source" ||
+          {(work.sourceProgress || work.operation === "source" ||
             picking ||
             state.configuring ||
             state.phase === "saving" ||
             state.phase === "booting" ||
             (state.phase === "loading" && !state.opening)) && (
             <div className="workspace-busy" role="status">
+              {work.sourceProgress ? <WorkspaceImportProgress progress={work.sourceProgress} name={work.sourceName} /> : <>
               <Spinner />
               <span>
                 {state.configuring
@@ -1108,6 +1111,7 @@ export default function App() {
                       ? t("正在选择或导出文件…")
                       : t("正在读取工作区…")}
               </span>
+              </>}
             </div>
           )}
           <div className="workspace-layout" data-left={left} data-right={right}>
@@ -1254,6 +1258,8 @@ export default function App() {
                                 setPickerError("");
                                 void client.revealFile(file.id).catch((error) => setPickerError(errorText(error)));
                               } : undefined}
+                              readAnnotationDeletion={client.planAnnotationDeletion}
+                              onDeleteAnnotation={(fileId, plan) => workspace.deleteAnnotationFile(tab.id, fileId, plan)}
                               onRemove={(file, neighborId) => workspace.removeFile(tab.id, file.id, neighborId)}
                               onChange={(v) => workspace.updateTab(v)}
                             />
@@ -1402,13 +1408,13 @@ export default function App() {
                               <i.icon size={17} />
                             </IconButton>
                           ))}
-                          <span className="toolbar-separator" />
                           <Dropdown label={t("分隔线工具")} icon={<BetweenVerticalStart size={17} />} disabled={!ready}
                             items={[
                               { id: "addDivider", label: t("新增分隔线"), action: () => timeline.current?.addDivider() },
                               { id: "clearDividers", label: t("删除所有分隔线"), action: () => timeline.current?.clearDividers() },
                               { label: t("选区吸附到分隔线"), separatorBefore: true, checked: snapReferences, action: () => setSnapReferences(value => !value) },
                             ]} />
+                          <span className="toolbar-separator" />
                           <IconButton
                             shortcutId="undo"
                             label={t("撤销")}
@@ -1448,6 +1454,7 @@ export default function App() {
                           <Timeline
                             key={`${tab?.id}/${active.id}`}
                             ref={timeline}
+                            onWaveformVisibilityChange={setHasWaveform}
                             fileId={active.id}
                             listening={listening}
                             referenceSettings={editorDefaults(boot.config).references}

@@ -94,6 +94,48 @@ pub fn preview_at(path: &Path) -> Result<FilePreview> {
     result.exists = true;
     Ok(result)
 }
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeletePlan {
+    pub path: String,
+    pub name: String,
+    pub exists: bool,
+    pub bytes: u64,
+    pub revision: String,
+}
+/// Plan deletion from raw bytes so malformed annotation contents can still be removed.
+/// Reject links/directories; the caller resolves the configured annotation path from an audio ID.
+pub fn plan_delete_at(path: &Path) -> Result<DeletePlan> {
+    Format::from_path(path)?;
+    let mut plan = DeletePlan { path: path.to_string_lossy().into_owned(), name: path.file_name().unwrap_or_default().to_string_lossy().into_owned(), exists: false, bytes: 0, revision: String::new() };
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_file() => {},
+        Ok(_) => return Err(AppError::new("InvalidDocument", "删除目标不是普通标注文件")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(plan),
+        Err(e) => return Err(e.into()),
+    }
+    let payload = bytes(path)?;
+    plan.exists = true;
+    plan.bytes = payload.len() as u64;
+    plan.revision = revision(path, &payload);
+    Ok(plan)
+}
+/// Serialize with writers and recheck the confirmed target before unlinking it.
+/// The lock sidecar must remain: unlinking it would allow two independent OS locks.
+pub fn delete_at(path: &Path, template: &Template, expected_path: &str, expected_revision: &str) -> Result<Document> {
+    if path.to_string_lossy() != expected_path {
+        return Err(AppError::new("Conflict", "标注保存位置已变化，请重新确认删除目标"));
+    }
+    let _lock = FileLock::acquire(&sidecar_path(path, ".audiolabel.lock"), true, "FileLocked", "其他 AudioLabel 进程正在修改标注")?;
+    let plan = plan_delete_at(path)?;
+    if !plan.exists || plan.revision != expected_revision {
+        return Err(AppError::new("Conflict", "标注文件已变化或已删除，请重新读取后确认"));
+    }
+    // Prepare the empty session document before the destructive operation.
+    let empty = parse_payload(&[], template, path)?;
+    std::fs::remove_file(path)?;
+    Ok(empty)
+}
+
 pub fn headers(template: &Template) -> Vec<String> {
     let mut fields: Vec<String> = ["start_sec", "end_sec", "duration_sec"].into_iter().map(str::to_owned).collect();
     if let Some(ui) = &template.ui {
@@ -138,7 +180,9 @@ pub fn rename_payload(path: &Path, template: &Template, payload: &[u8], renames:
     if payload.iter().all(u8::is_ascii_whitespace) { return Ok(payload.to_vec()); }
     let current = parse_payload_with_ranges(payload, template, path, false)?;
     for (from, to) in renames {
-        if from != to && current.fields.contains(to) {
+        // A prior schema sync may have already renamed this physical column.
+        // Only simultaneous source and target columns require conflict resolution.
+        if from != to && current.fields.contains(from) && current.fields.contains(to) {
             return Err(AppError::new("MigrationConflict", format!("{}：目标列 {to} 已存在，未覆盖或合并", path.display())));
         }
     }
@@ -859,5 +903,68 @@ mod tests {
         invalid[0].insert("tags".into(), "[]".into());
         assert!(save(&audio, &t, &saved.revision, invalid, 2.0).is_err());
         assert_eq!(read(&audio, &t).unwrap().revision, saved.revision);
+    }
+}
+
+#[cfg(test)]
+mod deletion_tests {
+    use super::*;
+    fn template() -> Template { serde_json::from_str(crate::config::DEFAULT_TEMPLATE).unwrap() }
+    #[test]
+    fn deletes_only_confirmed_annotation_in_each_configured_format_and_keeps_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let audio = dir.path().join("sample.wav");
+        std::fs::write(&audio, b"original audio").unwrap();
+        for extension in ["txt", "tsv", "csv", "json"] {
+            let path = audio.with_extension(extension);
+            // Damaged/invalid UTF-8 documents remain deletable without parsing their fields.
+            std::fs::write(&path, [0xff, 0x00]).unwrap();
+            let backup = path.with_extension(format!("{extension}.backup"));
+            std::fs::write(&backup, b"backup").unwrap();
+            let plan = plan_delete_at(&path).unwrap();
+            assert_eq!(plan.bytes, 2); assert!(plan.exists);
+            assert!(path.exists());
+            let empty = delete_at(&path, &template(), &plan.path, &plan.revision).unwrap();
+            assert!(empty.rows.is_empty());
+            assert_eq!(empty.revision, read_at(&path, &template()).unwrap().revision);
+            assert!(!path.exists()); assert!(!plan_delete_at(&path).unwrap().exists);
+            assert_eq!(std::fs::read(&audio).unwrap(), b"original audio");
+            assert_eq!(std::fs::read(backup).unwrap(), b"backup");
+            assert!(sidecar_path(&path, ".audiolabel.lock").exists());
+        }
+    }
+    #[test]
+    fn rejects_changed_target_missing_file_path_change_and_writer_lock() {
+        let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("sample.txt");
+        std::fs::write(&path, b"before").unwrap();
+        let plan = plan_delete_at(&path).unwrap();
+        let held = FileLock::acquire(&sidecar_path(&path, ".audiolabel.lock"), true, "Busy", "busy").unwrap();
+        assert_eq!(delete_at(&path, &template(), &plan.path, &plan.revision).unwrap_err().code, "FileLocked");
+        drop(held);
+        std::fs::write(&path, b"after").unwrap();
+        assert_eq!(delete_at(&path, &template(), &plan.path, &plan.revision).unwrap_err().code, "Conflict");
+        assert_eq!(std::fs::read(&path).unwrap(), b"after");
+        let other = dir.path().join("other.txt"); std::fs::write(&other, b"before").unwrap();
+        assert_eq!(delete_at(&other, &template(), &plan.path, &plan.revision).unwrap_err().code, "Conflict");
+        assert!(other.exists());
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(delete_at(&path, &template(), &plan.path, &plan.revision).unwrap_err().code, "Conflict");
+        assert!(!path.exists());
+    }
+    #[test]
+    fn permits_empty_files_but_refuses_directories_and_audio() {
+        let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("empty.txt");
+        std::fs::write(&path, b"").unwrap(); let plan = plan_delete_at(&path).unwrap();
+        delete_at(&path, &template(), &plan.path, &plan.revision).unwrap();
+        std::fs::create_dir(&path).unwrap(); assert!(plan_delete_at(&path).is_err());
+        assert!(plan_delete_at(&dir.path().join("sample.wav")).is_err());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn refuses_symlinks_without_deleting_target() {
+        let dir = tempfile::tempdir().unwrap(); let target = dir.path().join("target.txt");
+        std::fs::write(&target, b"keep").unwrap(); let link = dir.path().join("link.txt");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(plan_delete_at(&link).is_err()); assert_eq!(std::fs::read(target).unwrap(), b"keep");
     }
 }

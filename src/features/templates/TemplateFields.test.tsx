@@ -103,39 +103,20 @@ it("keeps accessible control names when field labels are hidden", () => {
   expect(html).toContain("包含其他人声");
 });
 
-it("keeps help on a separate full-width row and associates it with the control", () => {
+it("keeps descriptions accessible without adding a visible help row in any label layout", () => {
   const template = parseTemplate(raw);
   const f = { ...template.fields[0], description: "请填写听到的内容" };
   template.fields = [f];
-  template.ui = {
-    groups: [
-      {
-        id: "form",
-        label: "表单",
-        items: [{ field: f.key, widget: "input", labelPlacement: "top" }],
-      },
-    ],
-  };
-  const html = render(template);
-  expect(html.indexOf(f.description)).toBeLessThan(html.indexOf("<input"));
-  const helpId = html.match(
-    /<small id="([^"]+)" class="template-field-help muted"/,
-  )?.[1];
-  expect(helpId).toBeTruthy();
-  expect(html).toContain(`aria-describedby="${helpId}"`);
-  expect(html).toContain('aria-required="true"');
-  for (const placement of ["left", "hidden"] as const) {
+  template.ui = { groups: [{ id: "form", label: "表单", items: [{ field: f.key, widget: "input", labelPlacement: "top" }] }] };
+  for (const placement of ["top", "left", "hidden"] as const) {
     template.ui.groups[0].items[0].labelPlacement = placement;
-    const rendered = render(template);
-    expect(rendered.indexOf(f.description)).toBeGreaterThan(
-      rendered.indexOf("<input"),
-    );
-    expect(rendered).toContain(`aria-label="${f.label}"`);
-    expect(rendered).toContain('aria-required="true"');
-    if (placement === "hidden") {
-      expect(rendered).not.toContain('class="template-field-label"');
-      expect(rendered).toContain(">必填</small>");
-    }
+    const html = render(template);
+    const helpId = html.match(/<span id="([^"]+)" class="sr-only">请填写听到的内容<\/span>/)?.[1];
+    expect(helpId).toBeTruthy();
+    expect(html).toContain(`aria-describedby="${helpId}"`);
+    expect(html).toContain('aria-required="true"');
+    expect(html).not.toContain("field-help-trigger");
+    expect(html).not.toContain('template-field-help muted');
   }
 });
 it("preserves field label positions and row values across group layout changes", () => {

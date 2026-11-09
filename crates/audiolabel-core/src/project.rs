@@ -25,6 +25,18 @@ pub struct FileSummary {
     pub duration: Option<f64>,
     pub error: Option<String>,
 }
+/// Counts describe the current stage, never an estimated overall percentage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ImportPhase { Scanning, Indexing, Reading }
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportProgress {
+    pub phase: ImportPhase,
+    pub completed: usize,
+    pub total: Option<usize>,
+    pub discovered: usize,
+}
 #[derive(Default)]
 pub struct Project {
     files: HashMap<String, PathBuf>,
@@ -33,6 +45,9 @@ pub struct Project {
 pub struct LocalSource;
 impl LocalSource {
     pub fn paths(locator: &InputLocator) -> Result<Vec<PathBuf>> {
+        Self::paths_with_progress(locator, |_, _| {})
+    }
+    fn paths_with_progress(locator: &InputLocator, mut notify: impl FnMut(usize, usize)) -> Result<Vec<PathBuf>> {
         let InputLocator::Local { paths } = locator else {
             return Err(AppError::new(
                 "UnsupportedSource",
@@ -40,6 +55,8 @@ impl LocalSource {
             ));
         };
         let mut found = BTreeSet::new();
+        let mut visited = 0;
+        notify(0, 0);
         for raw in paths {
             let path = PathBuf::from(raw).canonicalize()?;
             if path.is_dir() {
@@ -49,9 +66,13 @@ impl LocalSource {
                     if entry.file_type().is_file() && is_wav(entry.path()) {
                         found.insert(entry.path().canonicalize()?);
                     }
+                    visited += 1;
+                    notify(visited, found.len());
                 }
             } else if is_wav(&path) {
                 found.insert(path);
+                visited += 1;
+                notify(visited, found.len());
             } else {
                 return Err(AppError::new("UnsupportedAudio", "当前版本仅支持 WAV 文件"));
             }
@@ -100,12 +121,19 @@ impl Project {
         self.catalog_with(template, settings)
     }
     pub fn import(&mut self, paths: Vec<String>, db: &Database) -> Result<Vec<FileItem>> {
-        let assets = LocalSource.resolve(&InputLocator::Local { paths })?;
-        let assets: Vec<_> = assets
-            .into_iter()
-            .map(|asset| (asset.local_path, asset.display_name))
-            .collect();
-        let ids = db.register_batch(&assets)?;
+        self.import_with_progress(paths, db, &mut |_| {})
+    }
+    fn import_with_progress(&mut self, paths: Vec<String>, db: &Database, notify: &mut impl FnMut(ImportProgress)) -> Result<Vec<FileItem>> {
+        let assets: Vec<_> = LocalSource::paths_with_progress(&InputLocator::Local { paths }, |completed, discovered| {
+            notify(ImportProgress { phase: ImportPhase::Scanning, completed, total: None, discovered });
+        })?.into_iter().map(|path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            (path, name)
+        }).collect();
+        let total = assets.len();
+        let ids = db.register_batch_with_progress(&assets, |completed| {
+            notify(ImportProgress { phase: ImportPhase::Indexing, completed, total: Some(total), discovered: total });
+        })?;
         let mut next = self.files.clone();
         for (id, (path, _)) in ids.into_iter().zip(assets) {
             next.insert(id, path);
@@ -120,9 +148,18 @@ impl Project {
         db: &Database,
         template: &crate::config::Template,
     ) -> Result<Vec<FileItem>> {
+        self.import_catalog_with_progress(paths, db, template, |_| {})
+    }
+    pub fn import_catalog_with_progress(
+        &mut self,
+        paths: Vec<String>,
+        db: &Database,
+        template: &crate::config::Template,
+        mut notify: impl FnMut(ImportProgress),
+    ) -> Result<Vec<FileItem>> {
         let mut batch = Self::with_annotation_files(self.annotation_files.clone());
-        batch.import(paths, db)?;
-        let catalog = batch.catalog(template);
+        batch.import_with_progress(paths, db, &mut notify)?;
+        let catalog = batch.catalog_with_progress(template, &batch.annotation_files, &mut notify);
         self.files.extend(batch.files);
         Ok(catalog)
     }
@@ -160,9 +197,19 @@ impl Project {
         template: &crate::config::Template,
         settings: &crate::annotation_files::AnnotationFiles,
     ) -> Vec<FileItem> {
-        self.items()
-            .into_iter()
-            .map(|mut item| {
+        self.catalog_with_progress(template, settings, &mut |_| {})
+    }
+    fn catalog_with_progress(
+        &self,
+        template: &crate::config::Template,
+        settings: &crate::annotation_files::AnnotationFiles,
+        notify: &mut impl FnMut(ImportProgress),
+    ) -> Vec<FileItem> {
+        let items = self.items();
+        let total = items.len();
+        notify(ImportProgress { phase: ImportPhase::Reading, completed: 0, total: Some(total), discovered: total });
+        items.into_iter().enumerate()
+            .map(|(index, mut item)| {
                 let path = std::path::Path::new(&item.path);
                 let header = crate::audio::probe_duration(path).map_err(|error| error.message);
                 let doc = crate::document::read_limited_at(
@@ -175,6 +222,7 @@ impl Project {
                     duration: header.as_ref().ok().copied(),
                     error: header.err().or_else(|| doc.err().map(|e| e.message)),
                 });
+                notify(ImportProgress { phase: ImportPhase::Reading, completed: index + 1, total: Some(total), discovered: total });
                 item
             })
             .collect()
@@ -195,6 +243,61 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn import_progress_tracks_discovery_deduplication_and_read_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("index.sqlite3")).unwrap();
+        let template = serde_json::from_str(crate::config::DEFAULT_TEMPLATE).unwrap();
+        let nested = dir.path().join("nested");
+        std::fs::create_dir(&nested).unwrap();
+        let a = dir.path().join("a.wav");
+        let b = nested.join("b.WAV");
+        std::fs::write(&a, b"bad audio").unwrap();
+        std::fs::write(&b, b"bad audio").unwrap();
+        std::fs::write(nested.join("ignored.txt"), b"not audio").unwrap();
+        let mut project = Project::default();
+        let mut updates = Vec::new();
+        let files = project.import_catalog_with_progress(
+            vec![dir.path().display().to_string(), a.display().to_string()], &db, &template,
+            |progress| updates.push(progress),
+        ).unwrap();
+        assert_eq!(files.len(), 2, "overlapping source paths must not inflate totals");
+        assert!(files.iter().all(|f| f.summary.as_ref().unwrap().error.is_some()));
+        let scans: Vec<_> = updates.iter().filter(|p| p.phase == ImportPhase::Scanning).collect();
+        assert!(scans.iter().all(|p| p.total.is_none()));
+        assert!(scans.last().unwrap().completed > 2);
+        assert_eq!(scans.last().unwrap().discovered, 2);
+        for phase in [ImportPhase::Indexing, ImportPhase::Reading] {
+            let steps: Vec<_> = updates.iter().filter(|p| p.phase == phase).collect();
+            assert_eq!(steps.first().unwrap().completed, 0);
+            assert_eq!(steps.last().unwrap().completed, 2);
+            assert!(steps.iter().all(|p| p.total == Some(2)));
+            assert!(steps.windows(2).all(|pair| pair[0].completed <= pair[1].completed));
+        }
+        assert_eq!(updates.last().unwrap().phase, ImportPhase::Reading);
+        let before = project.items().len();
+        updates.clear();
+        assert!(project.import_catalog_with_progress(vec![nested.join("missing").display().to_string()], &db, &template, |p| updates.push(p)).is_err());
+        assert_eq!(project.items().len(), before);
+        assert!(updates.iter().all(|p| p.phase == ImportPhase::Scanning));
+    }
+    #[test]
+    fn index_failure_never_reports_completion_or_publishes_partial_import() {
+        let dir = tempfile::tempdir().unwrap();
+        let index = dir.path().join("index.sqlite3");
+        let db = Database::open(&index).unwrap();
+        let inspect = rusqlite::Connection::open(&index).unwrap();
+        inspect.execute_batch("CREATE TRIGGER reject_b BEFORE INSERT ON assets WHEN NEW.display_name='b.wav' BEGIN SELECT RAISE(ABORT, 'test failure'); END;").unwrap();
+        for name in ["a.wav", "b.wav"] { std::fs::write(dir.path().join(name), b"audio").unwrap(); }
+        let template = serde_json::from_str(crate::config::DEFAULT_TEMPLATE).unwrap();
+        let mut project = Project::default();
+        let mut updates = Vec::new();
+        assert!(project.import_catalog_with_progress(vec![dir.path().display().to_string()], &db, &template, |p| updates.push(p)).is_err());
+        assert!(project.items().is_empty());
+        assert!(!updates.iter().any(|p| p.phase == ImportPhase::Reading || p.total == Some(p.completed)));
+        let count: usize = inspect.query_row("SELECT COUNT(*) FROM assets", [], |r| r.get(0)).unwrap();
+        assert_eq!(count, 0);
+    }
     #[test]
     fn failed_batch_does_not_leave_partial_database_identities() {
         let dir = tempfile::tempdir().unwrap();

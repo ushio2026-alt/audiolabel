@@ -14,7 +14,7 @@ export function previewTemplateMigration(context: { templates: Template[]; bindi
    const renames=current.fields.flatMap(f=>{const next=target.fields.find(v=>(v.identity??v.key)===(f.identity??f.key));return next&&next.key!==f.key?[{from:f.key,to:next.key}]:[];});
    const staged=new Map<string,LabelDocument>(),observed=new Map<string,string>();let backupBytes=0;
    for (const id of new Set(fileIds)) { const doc=context.documents.get(id);if (!doc) continue;observed.set(id,JSON.stringify(doc));
-    for (const r of renames) if (doc.fields.includes(r.to)) throw new Error(`目标列 ${r.to} 已存在，未覆盖`);
+    for (const r of renames) if (doc.fields.includes(r.from) && doc.fields.includes(r.to)) throw new Error(`目标列 ${r.to} 已存在，未覆盖`);
     if (!renames.some(r=>doc.fields.includes(r.from))) continue;
     const map=new Map(renames.map(r=>[r.from,r.to]));staged.set(id,{...doc,fields:doc.fields.map(k=>map.get(k)??k),rows:doc.rows.map(row=>Object.fromEntries(Object.entries(row).map(([k,v])=>[map.get(k)??k,v]))),revision:`migration-${crypto.randomUUID()}`});backupBytes+=new TextEncoder().encode(JSON.stringify(doc)).length;
    }

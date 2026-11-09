@@ -1,46 +1,65 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ChevronDown } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { AlertDialog, AlertDialogCancel } from "../../components/ui/alert-dialog";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../../components/ui/collapsible";
 import { Progress } from "../../components/ui/progress";
 import { Spinner } from "../../components/ui/spinner";
-import type { DesktopClient, RepairPlan, TemplateRef } from "../../lib/contracts";
-import { errorText } from "../../lib/desktop";
+import type { DesktopClient, TemplateRef } from "../../lib/contracts";
 import { t } from "../../lib/i18n";
 import type { CheckResult } from "./checks-session";
-export type Repair = (fileId: string, template: TemplateRef, plan: RepairPlan) => Promise<{ backup: string }>;
-export function AnnotationRepairDialog({ issue, reference, client, repair, onClose }: { issue: CheckResult; reference: TemplateRef; client: DesktopClient; repair: Repair; onClose: () => void }) {
-  const [plan, setPlan] = useState<RepairPlan>();
-  const [error, setError] = useState("");
-  const [phase, setPhase] = useState<"loading" | "confirm" | "running" | "done" | "error">("loading");
-  const [backup, setBackup] = useState("");
-  useEffect(() => {
-    let stale = false;
-    void Promise.resolve().then(() => {
-      if (!client.planAnnotationRepair) throw new Error("当前环境不支持格式转换");
-      return client.planAnnotationRepair(issue.fileId, reference);
-    }).then(value => {
-      if (stale) return;
-      if (value.revision !== issue.revision) throw new Error("文件已变化，请重新检查后转换");
-      setPlan(value); setPhase("confirm");
-    }).catch(e => { if (!stale) { setError(errorText(e)); setPhase("error"); } });
-    return () => { stale = true; };
-  }, [issue, reference, client]);
-  const confirm = async () => {
-    if (!plan) return;
-    setPhase("running"); setError("");
-    try { const result = await repair(issue.fileId, reference, plan); setBackup(result.backup); setPhase("done"); }
-    catch (e) { setError(errorText(e)); setPhase("error"); }
-  };
-  return <AlertDialog open wide busy={phase === "running"} onClose={onClose} title={t("修复为模板格式")} description={issue.fileName} className="annotation-repair-dialog" footer={<>
-    <AlertDialogCancel asChild><Button variant="outline" disabled={phase === "running"}>{t(phase === "done" ? "关闭" : "取消")}</Button></AlertDialogCancel>
-    {phase === "confirm" && <Button onClick={() => void confirm()}>{t("确认转换并备份")}</Button>}
-  </>}>
-    {phase === "loading" && <p role="status"><Spinner />{t("正在读取目标格式…")}</p>}
-    {plan && <><p className="annotation-preview-path">{plan.path}</p><p>{plan.format.toUpperCase()} · {t("{0} 条标注", [plan.rows])}</p><h3>{t("目标列顺序")}</h3><pre tabIndex={0} className="annotation-preview-source">{plan.targetFields.join(" → ")}</pre>
-      <p>{t("将移除的列")}: {plan.removedFields.join("、") || t("无")}</p><p>{t("新增空值列")}: {plan.addedFields.join("、") || t("无")}</p>
-      <p className="feedback-text" data-tone="warning">{t("模板外的列及其值将从标注文件移除。保留列的原值不变，缺失列补空值。转换前在同目录保存完整备份。此操作不可通过撤销恢复，可使用备份恢复。")}</p></>}
-    {(phase === "running" || phase === "done") && <div role="status"><p>{t(phase === "running" ? "正在备份并转换文件… 0/1" : "转换完成 1/1")}</p><Progress value={phase === "done" ? 100 : null} aria-label={t("转换进度")} />{phase === "running" && <Spinner />}</div>}
-    {backup && <p className="annotation-preview-path">{t("原文件备份")}: {backup}</p>}
-    {error && <p role="alert" className="checks-error">{error}</p>}
+import { RepairSession, type Repair } from "./repair-session";
+export type { Repair } from "./repair-session";
+export function AnnotationRepairDialog({ issue, issues, reference, templateName, client, repair, onClose }: {
+  issue?: CheckResult; issues?: CheckResult[]; reference: TemplateRef; templateName?: string; client: DesktopClient; repair: Repair; onClose: (changed?: boolean) => void;
+}) {
+  const targets = useMemo(() => issues ?? (issue ? [issue] : []), [issue, issues]);
+  const callback = useRef(repair); callback.current = repair;
+  const session = useMemo(() => new RepairSession(targets, reference,
+    (id, ref) => client.planAnnotationRepair ? client.planAnnotationRepair(id, ref) : Promise.reject(new Error("当前环境不支持格式转换")),
+    (id, ref, plan) => callback.current(id, ref, plan)), [targets, reference, client]);
+  const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
+  const [page, setPage] = useState(0);
+  const [filesPage, setFilesPage] = useState(0);
+  const [stopping, setStopping] = useState(false);
+  useEffect(() => { void session.prepare(); return () => session.dispose(); }, [session]);
+  const running = state.phase === "running";
+  const close = () => onClose(state.completed > 0);
+  const completed = state.phase === "done";
+  return <AlertDialog open wide busy={running} onClose={close} title={t(targets.length > 1 ? "批量转换为模板格式" : "修复为模板格式")}
+    description={t("转换已保存的标注文件；每个文件写入前保留完整备份。")}
+    className="annotation-repair-dialog operation-dialog" footer={<>
+      {running && targets.length > 1 && <Button variant="outline" disabled={stopping} onClick={() => { session.stop(); setStopping(true); }}>{t(stopping ? "正在停止后续转换…" : "停止后续转换")}</Button>}
+      <AlertDialogCancel asChild><Button variant="outline" disabled={running}>{t(completed || state.phase === "error" || state.phase === "stopped" ? "关闭" : "取消")}</Button></AlertDialogCancel>
+      {state.phase === "confirm" && <Button onClick={() => void session.confirm()}>{t("确认转换并备份")}</Button>}
+    </>}>
+    <div className="operation-summary" data-tone={completed ? "success" : undefined}>
+      <p className="operation-target">{templateName ?? reference.id} · r{reference.revision}</p>
+      <p className="operation-metrics"><strong>{state.total}</strong> {t("个文件")} · <strong>{state.rows}</strong> {t("条标注")} · {t("新增空值列")} <strong>{state.added.length}</strong> · {t("将移除的列")} <strong className={state.removed.length ? "operation-danger" : undefined}>{state.removed.length}</strong></p>
+    </div>
+    {state.prepared > 0 && <>
+      <p className="operation-fields"><b>{t("将移除的列")}: </b><span className={state.removed.length ? "operation-danger" : undefined}>{state.removed.join("、") || t("无")}</span>{" · "}<b>{t("新增空值列")}: </b>{state.added.join("、") || t("无")}</p>
+      <p className="operation-notice" data-tone="warning">{t("模板外的列及其值将被移除；缺失列补空值，保留列原值不变。每个文件先备份再转换。")}{targets.length > 1 && <> {t("遇错停止后续转换，已完成文件保留。")}</>}</p>
+      <Collapsible className="operation-details"><CollapsibleTrigger asChild><Button variant="ghost" size="small"><ChevronDown size={14} />{t("目标列顺序与转换说明")}</Button></CollapsibleTrigger><CollapsibleContent>
+        <p className="operation-fields">{state.targetFields.join(" → ")}</p>
+        <p className="muted">{t("已完成文件不会因后续失败回退；可使用各文件备份恢复。转换不进入撤销历史。")}</p>
+      </CollapsibleContent></Collapsible>
+    </>}
+    {state.prepared > 0 && <Collapsible className="operation-details"><CollapsibleTrigger asChild><Button variant="ghost" size="small"><ChevronDown size={14} />{t("待转换文件")} · {state.total}</Button></CollapsibleTrigger><CollapsibleContent>
+      <div className="operation-file-list">{session.filesPage(filesPage * 50).map(file => <p className="operation-path" key={file.id}>{file.path}</p>)}</div>
+      {state.prepared > 50 && <div className="checks-actions"><Button size="small" disabled={!filesPage} onClick={() => setFilesPage(filesPage - 1)}>{t("上一页")}</Button><span>{filesPage + 1}/{Math.ceil(state.prepared / 50)}</span><Button size="small" disabled={(filesPage + 1) * 50 >= state.prepared} onClick={() => setFilesPage(filesPage + 1)}>{t("下一页")}</Button></div>}
+    </CollapsibleContent></Collapsible>}
+    <div role="status" className="operation-status">
+      <p>{state.phase === "loading" ? <><Spinner /> {t("正在读取目标格式…")} {state.prepared}/{state.total}</> : running ? t("正在备份并转换文件…") : completed ? t("转换完成") : state.phase === "stopped" ? t("已停止后续转换") : state.phase === "error" ? t("转换未完成") : t("等待确认")}
+        {state.phase !== "loading" && state.phase !== "confirm" && <> · <strong>{state.completed}/{state.total}</strong></>}</p>
+      {(running || completed || state.phase === "loading") && <Progress value={state.total ? 100 * (state.phase === "loading" ? state.prepared : state.completed) / state.total : null} aria-label={t("转换进度")} />}
+      {state.current && <p className="operation-path muted">{state.current}</p>}
+      {(state.phase === "error" || state.phase === "stopped") && <p>{t("已完成 {0} 个，剩余 {1} 个；关闭后重新检查再继续。", [state.completed, state.total - state.completed])}</p>}
+    </div>
+    {state.error && <p role="alert" className="operation-notice" data-tone="error">{state.error}</p>}
+    {!!state.results.length && <Collapsible className="operation-details" defaultOpen={state.total === 1}><CollapsibleTrigger asChild><Button variant="ghost" size="small"><ChevronDown size={14} />{t("原文件备份")} · {state.results.length}</Button></CollapsibleTrigger><CollapsibleContent>
+      <div className="operation-file-list">{state.results.slice(page * 50, (page + 1) * 50).map(result => <p className="operation-path" key={result.fileId}>{result.backup}</p>)}</div>
+      {state.results.length > 50 && <div className="checks-actions"><Button size="small" disabled={!page} onClick={() => setPage(page - 1)}>{t("上一页")}</Button><span>{page + 1}/{Math.ceil(state.results.length / 50)}</span><Button size="small" disabled={(page + 1) * 50 >= state.results.length} onClick={() => setPage(page + 1)}>{t("下一页")}</Button></div>}
+    </CollapsibleContent></Collapsible>}
   </AlertDialog>;
 }

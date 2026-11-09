@@ -1,3 +1,4 @@
+import { CircleHelp } from "lucide-react";
 import { type CSSProperties, useId, useLayoutEffect, useRef } from "react";
 import {
   Checkbox,
@@ -269,11 +270,15 @@ function FieldControl({
     "radio",
     "checkboxGroup",
   ].includes(widget);
-  const help = f.description && (
-    <small id={helpId} className="template-field-help muted">
-      {f.description}
-    </small>
-  );
+  const labelTooltip = f.description ? (
+    <div className="template-label-tooltip" onClick={event => event.stopPropagation()}>
+      <div>{t(f.label)}</div>
+      <div className="template-label-description">
+        <CircleHelp size={14} aria-hidden="true" />
+        <span>{f.description}</span>
+      </div>
+    </div>
+  ) : t(f.label);
   return (
     <div
       className="template-field"
@@ -287,6 +292,7 @@ function FieldControl({
       data-choice={toggle ? "toggle" : undefined}
       data-inactive={disabled || undefined}
     >
+      {f.description && <span id={helpId} className="sr-only">{f.description}</span>}
       <div className="template-field-body" onClick={toggle ? event => {
         // Native labels/buttons handle their own click. Include only the remaining row gaps.
         if (!disabled && event.target instanceof Element && !event.target.closest("label,button,input")) {
@@ -294,7 +300,7 @@ function FieldControl({
         }
       } : undefined}>
         {labelPlacement !== "hidden" && (
-          <Tooltip content={t(f.label)}>
+          <Tooltip content={labelTooltip}>
             <label ref={labelRef} className="template-field-label" htmlFor={id} tabIndex={0}>
               <span className="template-label-text">{t(f.label)}</span>
               {f.required && (
@@ -303,12 +309,15 @@ function FieldControl({
             </label>
           </Tooltip>
         )}
-        {labelPlacement === "top" && help}
         <div className="template-field-value">
           {labelPlacement === "hidden" && f.required && (
             <small className="required">{t("必填")}</small>
           )}
-          <div className="template-field-control">{control}</div>
+          {labelPlacement === "hidden" && f.description ? (
+            <Tooltip content={labelTooltip}>
+              <div className="template-field-control" tabIndex={0} aria-label={t(f.label)}>{control}</div>
+            </Tooltip>
+          ) : <div className="template-field-control">{control}</div>}
           {hasWarning && (
             <div id={`${id}-warning`}>
               {historical && (
@@ -327,7 +336,6 @@ function FieldControl({
           )}
         </div>
       </div>
-      {labelPlacement !== "top" && help}
     </div>
   );
 }

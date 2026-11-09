@@ -1,3 +1,4 @@
+import { errorText } from "../../lib/errors";
 import type { FileItem, TemplateRef } from "../../lib/contracts";
 import defaults from "../../../config/defaults.json";
 
@@ -11,9 +12,10 @@ export type CheckFile = (fileId: string, template: TemplateRef, options: CheckOp
 type Snapshot = {
   phase: "idle" | "running" | "ready" | "cancelled" | "error";
   scanned: number; total: number; rows: number; emptyFiles: number;
+  repairTargets: CheckResult[];
   issues: CheckResult[]; issueCount: number; errors: number; warnings: number; error: string;
 };
-const initial = (): Snapshot => ({ phase: "idle", scanned: 0, total: 0, rows: 0, emptyFiles: 0, issues: [], issueCount: 0, errors: 0, warnings: 0, error: "" });
+const initial = (): Snapshot => ({ phase: "idle", scanned: 0, total: 0, rows: 0, emptyFiles: 0, repairTargets: [], issues: [], issueCount: 0, errors: 0, warnings: 0, error: "" });
 /** One request in flight per panel; stale replies never publish or start the next file. */
 export class ChecksSession {
   private version = 0;
@@ -38,16 +40,20 @@ export class ChecksSession {
     const input = [...files], settings = { ...options }, reference = { ...template };
     let next: Snapshot = { ...initial(), phase: "running", total: input.length };
     const retained: CheckResult[] = [];
-    const publish = () => this.publish({ ...next, issues: [...retained] });
+    const repairs = new Map<string, CheckResult>();
+    const publish = () => this.publish({ ...next, issues: [...retained], repairTargets: [...repairs.values()] });
     this.publish(next);
     let publishedAt = Date.now();
     for (const file of input) {
       let report: CheckReport;
       try { report = await this.check(file.id, reference, { ...settings, maxIssues: Math.max(1, settings.maxIssues - retained.length) }); }
       catch (error) {
-        report = { revision: "", rows: 0, issues: [{ row: null, severity: "error", message: error instanceof Error ? error.message : String((error as { message?: string })?.message ?? error) }], issueCount: 1, errors: 1, warnings: 0 };
+        report = { revision: "", rows: 0, issues: [{ row: null, severity: "error", message: errorText(error) }], issueCount: 1, errors: 1, warnings: 0 };
       }
       if (version !== this.version) return;
+      // The native checker puts the file-level format issue first, even with a one-item budget.
+      const formatIssue = report.issues.find(issue => issue.kind === "template-format");
+      if (settings.templateFormat && formatIssue) repairs.set(file.id, { ...formatIssue, fileId: file.id, fileName: file.name, revision: report.revision });
       retained.push(...report.issues.slice(0, settings.maxIssues - retained.length).map(issue => ({ ...issue, fileId: file.id, fileName: file.name, revision: report.revision })));
       next = {
         ...next, scanned: next.scanned + 1, rows: next.rows + report.rows,

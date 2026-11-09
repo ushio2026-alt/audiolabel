@@ -26,6 +26,8 @@
   --canvas: #f5f8f7;
   --wave-background: #f8fafc;
   --wave-grid: #d5dce3;
+  --audio-channel-divider: #66849b;
+  --audio-view-divider: #9581a6;
   /* Spectral intensity keeps the same dark reference in both UI themes. */
   --spectrum-background: #080a10;
   --spectrum-grid: #303640;
@@ -110,6 +112,8 @@
   --canvas: #151a20;
   --wave-background: #14181e;
   --wave-grid: #303842;
+  --audio-channel-divider: #718b9f;
+  --audio-view-divider: #9a86ac;
   --titlebar: #2e3238;
   --input-surface: #1c2127;
   --text: #d0d5da;

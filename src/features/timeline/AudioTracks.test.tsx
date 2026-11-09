@@ -96,3 +96,24 @@ it('keeps one colour bitmap through 400 analyses and releases canvas backing sto
   expect(bitmaps.every(bitmap=>bitmap.width===0&&bitmap.height===0)).toBe(true);
   root=createRoot(host);
 });
+
+it('keeps resized heights, selected sources and canvases attached to channels through mixed views and reordering', () => {
+  const data = { ...analysis, channelAnalyses: [analysis, analysis, analysis] };
+  const render = (order: number[]) => act(() => root.render(<AudioTracks {...shared} analysis={data} channels={3} mode="waveform"
+    channelOrder={order} channelModes={["waveform", "both", "spectrum"]} selectedChannels={[0, 2]} selection={[0.2, 0.4]}
+    controls={() => null} viewportHeight={600} onHeightChange={() => {}} />));
+  render([0, 1, 2]);
+  const first = host.querySelector('[data-audio-channel="0"]')!;
+  const heights = Array.from(host.querySelectorAll<HTMLElement>('.channel-lane'), lane => lane.style.height);
+  act(() => first.querySelector('[role="separator"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+  expect(Array.from(host.querySelectorAll<HTMLElement>('.channel-lane'), lane => lane.style.height)).toEqual(['210px', heights[1], heights[2]]);
+  render([2, 0, 1]);
+  expect(Array.from(host.querySelectorAll<HTMLElement>('.channel-lane'), lane => lane.dataset.audioChannel)).toEqual(['2', '0', '1']);
+  expect(host.querySelector('[data-audio-channel="0"]')).toBe(first);
+  expect((first as HTMLElement).style.height).toBe('210px');
+  for (const index of [0, 1, 2]) {
+    const lane = host.querySelector(`[data-audio-channel="${index}"]`)!;
+    expect(lane.querySelectorAll('.audio-pane')).toHaveLength(index === 1 ? 2 : 1);
+    expect(!!lane.querySelector('.time-selection')).toBe(index !== 1);
+  }
+});

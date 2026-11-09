@@ -28,3 +28,7 @@
 [data-severity="error"] > .check-issue-title svg { color: var(--error); }
 .checks-pagination { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; padding: 8px 12px; border-top: 1px solid var(--border); background: var(--panel); }
 .checks-page-size { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+
+.checks-batch-action { display: grid; gap: 6px; margin-bottom: 12px; }
+.checks-batch-action .button { white-space: normal; height: auto; min-height: 28px; }
+.checks-batch-action p { margin: 0; }

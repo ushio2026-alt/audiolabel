@@ -1218,3 +1218,26 @@ fn native_canonical_configuration_root_accepts_read_guards_and_planning() {
     f.plan();
     f.unchanged();
 }
+
+#[test]
+fn already_renamed_documents_keep_target_values_when_applying_a_new_template() {
+    let f = Fixture::new();
+    // A schema-sync tool has already converted one file, but not the workspace binding.
+    let path = &f.paths[0];
+    let mut doc = document::read_for_check(path, &f.old).unwrap();
+    doc.rows[0].insert("wake_word".into(), "keep target value".into());
+    let mut original = Vec::new();
+    document::write_document(&mut original, &audiolabel_core::annotation_files::Format::Tsv, &doc.fields, &doc.rows).unwrap();
+    let converted = document::rename_payload(path, &f.old, &original, &[("wake_word".into(), "word".into())]).unwrap();
+    fs::write(path, &converted).unwrap();
+    let plan = f.plan();
+    assert_eq!(fs::read(path).unwrap(), converted, "planning is read-only");
+    migration::execute(plan, |_| Ok(())).unwrap();
+    assert_eq!(fs::read(path).unwrap(), converted, "already-renamed data must be byte-identical");
+    for path in &f.paths {
+        let doc = document::read_for_check(path, &f.target).unwrap();
+        assert!(doc.fields.contains(&"word".into()));
+        assert!(!doc.fields.contains(&"wake_word".into()));
+        assert_eq!(doc.rows[0]["word"], if path == &f.paths[0] { "keep target value" } else { "" });
+    }
+}

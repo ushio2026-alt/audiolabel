@@ -75,6 +75,14 @@ impl Database {
         &self,
         assets: &[(std::path::PathBuf, String)],
     ) -> Result<Vec<String>> {
+        self.register_batch_with_progress(assets, |_| {})
+    }
+    pub(crate) fn register_batch_with_progress(
+        &self,
+        assets: &[(std::path::PathBuf, String)],
+        mut notify: impl FnMut(usize),
+    ) -> Result<Vec<String>> {
+        notify(0);
         let tx = self.connection.unchecked_transaction()?;
         let ids = {
             let mut write = tx.prepare("INSERT INTO assets(id,path,display_name,source_id) VALUES(?1,?2,?3,'local') ON CONFLICT(path) DO UPDATE SET display_name=excluded.display_name, seen_at=CURRENT_TIMESTAMP")?;
@@ -84,10 +92,13 @@ impl Database {
                 let candidate = uuid::Uuid::new_v4().to_string();
                 write.execute(params![candidate, path.to_string_lossy(), name])?;
                 ids.push(read.query_row([path.to_string_lossy()], |row| row.get(0))?);
+                // Do not report the stage complete until the transaction commits.
+                if ids.len() < assets.len() { notify(ids.len()); }
             }
             ids
         };
         tx.commit()?;
+        notify(ids.len());
         Ok(ids)
     }
     /// Called only after audio decode succeeds; registration alone never counts as a visit.
@@ -156,6 +167,16 @@ impl Database {
         tx.commit()?;
         Ok(())
     }
+    /// Disk deletion already committed; a cache failure is reported as a warning by the caller.
+    pub fn record_annotation_deletion(&self, id: &str, revision: &str) -> Result<()> {
+        let tx = self.connection.unchecked_transaction()?;
+        tx.execute("DELETE FROM document_index WHERE asset_id=?1", [id])?;
+        tx.execute("DELETE FROM annotation_recency WHERE asset_id=?1", [id])?;
+        tx.execute("INSERT INTO annotation_activity(asset_id,action,revision,row_count) VALUES(?1,'删除标注文件',?2,0)", params![id,revision])?;
+        tx.execute("DELETE FROM annotation_activity WHERE sequence NOT IN (SELECT sequence FROM annotation_activity ORDER BY sequence DESC LIMIT 1000)", [])?;
+        tx.commit()?;
+        Ok(())
+    }
     pub fn annotation_activity(&self) -> Result<Vec<AnnotationActivity>> {
         let mut query = self.connection.prepare("SELECT h.sequence,a.id,a.display_name,a.path,h.action,h.saved_at,h.row_count FROM annotation_activity h JOIN assets a ON a.id=h.asset_id ORDER BY h.sequence DESC LIMIT 1000")?;
         let rows = query.query_map([], |r| Ok(AnnotationActivity { id:r.get(0)?, file_id:r.get(1)?, file_name:r.get(2)?, path:r.get(3)?, action:r.get(4)?, time:r.get(5)?, rows:r.get(6)? }))?;
@@ -209,6 +230,22 @@ mod tests {
         assert_eq!(db.latest_annotated(&[a.clone(), b.clone()]).unwrap(), Some(b));
         assert_eq!(db.latest_annotated(std::slice::from_ref(&a)).unwrap(), Some(a));
         assert_eq!(db.latest_annotated(&[]).unwrap(), None);
+    }
+    #[test]
+    fn deletion_clears_index_and_recency_but_preserves_audit_and_other_files() {
+        let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("delete.sqlite3");
+        let db = Database::open(&path).unwrap();
+        let a = db.register(Path::new("/fixture/a.wav"), "a.wav").unwrap();
+        let b = db.register(Path::new("/fixture/b.wav"), "b.wav").unwrap();
+        for id in [&a, &b] { db.record_annotation(id, "saved", 1, "新增标注").unwrap(); db.index_document(id, "saved", 1).unwrap(); }
+        db.record_annotation_deletion(&b, "empty").unwrap();
+        assert_eq!(db.latest_annotated(&[a.clone(), b.clone()]).unwrap(), Some(a));
+        let activity = db.annotation_activity().unwrap();
+        assert_eq!(activity[0].action, "删除标注文件"); assert_eq!(activity[0].rows, 0); assert_eq!(activity.len(), 3);
+        let count: i64 = db.connection.query_row("SELECT count(*) FROM document_index WHERE asset_id=?1", [&b], |r| r.get(0)).unwrap();
+        assert_eq!(count, 0);
+        drop(db);
+        assert_eq!(Database::open(&path).unwrap().latest_annotated(&[b]).unwrap(), None);
     }
     #[test]
     fn recent_visits_are_persistent_deduplicated_and_bounded() {

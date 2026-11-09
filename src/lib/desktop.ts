@@ -10,12 +10,13 @@ import {
   nativeStatistics,
   previewStatistics,
 } from "../features/statistics/statistics-adapter";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { Channel, invoke, isTauri } from "@tauri-apps/api/core";
 import config from "../../config/defaults.json";
 import type { CheckFile, CheckReport } from "../features/checks/checks-session";
 import template from "../../config/templates/wake-word.json";
 import type {
   AppConfig,
+  ImportProgress,
   AnnotationActivity,
   DesktopClient,
   LabelDocument,
@@ -37,6 +38,8 @@ const nativeClient: DesktopClient = {
   planAnnotationRepair: (fileId, template) => invoke("plan_annotation_repair", { fileId, template }),
   repairAnnotationFormat: (fileId, template, expectedRevision) => invoke("repair_annotation_format", { fileId, template, expectedRevision }),
   revealFile: (fileId) => invoke("reveal_file", { fileId }),
+  planAnnotationDeletion: fileId => invoke("plan_annotation_deletion", { fileId }),
+  deleteAnnotationFile: (fileId, plan) => invoke("delete_annotation_file", { fileId, expectedPath: plan.path, expectedRevision: plan.revision }),
   previewLabels: (fileId) => invoke("preview_labels", { fileId }),
   listTemplates: () => invoke("list_templates"),
   deleteTemplate: (reference) => invoke("delete_template", { reference }),
@@ -51,7 +54,11 @@ const nativeClient: DesktopClient = {
   audioDevices: (rescan) => invoke("audio_devices", { rescan }),
   selectAudioDevice: (id) => invoke("select_audio_device", { id }),
   bootstrap: () => invoke("bootstrap"),
-  importLocal: (paths) => invoke("import_local", { paths }),
+  importLocal: async (paths, onProgress) => {
+    const channel = new Channel<ImportProgress>(onProgress);
+    try { return await invoke("import_local", { paths, onProgress: channel }); }
+    finally { channel.onmessage = () => {}; }
+  },
   removeLocal: (fileId) => invoke("remove_local", { fileId }),
   openAudio: (fileId) => invoke("open_audio", { fileId }),
   saveLabels: (fileId, expectedRevision, rows, template, action) =>
@@ -126,7 +133,7 @@ const demo: DesktopClient = {
     demoIcons.set(asset, bytes.slice()); return asset;
   },
   readStatusIcon: async asset => { const bytes = demoIcons.get(asset); if (!bytes) throw new Error("图标文件不存在"); return bytes; },
-  latestAnnotated: async ids => activity.find(item => ids.includes(item.fileId))?.fileId ?? null,
+  latestAnnotated: async ids => activity.find(item => ids.includes(item.fileId) && documents.has(item.fileId))?.fileId ?? null,
   planAnnotationRepair: async (fileId, reference) => {
     if (templateKey(activeTemplate) !== `${reference.id}:${reference.revision}`) throw new Error("模板已切换");
     const doc = documents.get(fileId);
@@ -144,6 +151,16 @@ const demo: DesktopClient = {
     return { document, activity: recordDemoActivity(fileId, "修复为模板格式", document.rows.length), warnings: ["演示模式：仅转换本页会话内容，未写入文件"], backup: "演示模式不创建磁盘备份" };
   },
   revealFile: async () => { throw new Error("请在桌面应用中打开文件所在位置"); },
+  planAnnotationDeletion: async fileId => {
+    const doc = documents.get(fileId), path = fileId + ".txt";
+    return { path, name: path, exists: !!doc, bytes: doc ? new TextEncoder().encode(JSON.stringify(doc.rows)).length : 0, revision: doc?.revision ?? "" };
+  },
+  deleteAnnotationFile: async (fileId, plan) => {
+    const current = documents.get(fileId);
+    if (plan.path !== fileId + ".txt" || !current || current.revision !== plan.revision) throw new Error("标注文件已变化或已删除，请重新读取后确认");
+    documents.delete(fileId);
+    return { document: { fields: templateHeaders(activeTemplate), rows: [], revision: "preview-0" }, activity: recordDemoActivity(fileId, "删除标注文件", 0), warnings: ["演示模式：仅删除本页会话标注，未删除磁盘文件"] };
+  },
   previewLabels: async () => {
     throw new Error("浏览器演示没有磁盘标注文件，请在桌面应用中预览");
   },
@@ -222,9 +239,10 @@ const demo: DesktopClient = {
     agentAvailable: false,
     taskSourceAvailable: false,
   }),
-  importLocal: async () => {
+  importLocal: async (_paths, onProgress) => {
     demoBatch++;
     demoFiles = makeDemoFiles();
+    onProgress?.({ phase: "reading", completed: demoFiles.length, total: demoFiles.length, discovered: demoFiles.length });
     return demoFiles;
   },
   removeLocal: async (id) => {
@@ -318,11 +336,7 @@ const demo: DesktopClient = {
   },
 };
 export const client = native ? nativeClient : demo;
-export function errorText(error: unknown): string {
-  if (error && typeof error === "object" && "message" in error)
-    return String(error.message);
-  return String(error);
-}
+export { errorText } from "./errors";
 
 export const statisticsAdapter = native
   ? nativeStatistics
