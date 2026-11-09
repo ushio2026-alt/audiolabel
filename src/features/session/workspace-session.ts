@@ -305,7 +305,7 @@ export class WorkspaceSession {
     const pending = captured.filter(file => file.summaryPending);
     if (!pending.length) return;
     const batches: string[][] = [];
-    for (let i = 0; i < pending.length; i += 64) batches.push(pending.slice(i, i + 64).map(file => file.id));
+    for (let i = 0; i < pending.length; i += 256) batches.push(pending.slice(i, i + 256).map(file => file.id));
     const workspace = this.templateWorkspace(tab);
     let completed = captured.length - pending.length, publishedAt = 0;
     const updates = new Map<string, FileItem>();

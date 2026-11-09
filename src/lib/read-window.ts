@@ -22,6 +22,9 @@ export async function* readWindow<T, R>(items: readonly T[], read: (item: T) => 
     if (!active()) return;
     pending.delete(index);
     if (!reply.ok) throw reply.error;
+    // Refill before the UI consumes the reply, so rendering does not leave the
+    // native I/O lane idle. Only read-only work may use this bounded window.
+    fill();
     yield { item: items[index], value: reply.value };
     fill();
   }

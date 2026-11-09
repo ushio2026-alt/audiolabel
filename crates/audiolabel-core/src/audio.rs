@@ -291,7 +291,9 @@ fn open_wav(path: &Path) -> Result<(BufReader<File>, WavSource, Option<String>)>
     let data_start = raw.stream_position()?;
     // Hound exposes decoded bit depth, which can differ from storage width
     // (24-bit PCM in 32-bit containers). Use the actual data chunk width for seeks.
-    raw.seek(SeekFrom::Start(data_start - 4))?;
+    // Reuse the buffered header. Absolute seek discards it and reads another
+    // full buffer for each duration probe in a large catalog.
+    raw.seek_relative(-4)?;
     let mut length = [0; 4];
     raw.read_exact(&mut length)?;
     let bytes = u32::from_le_bytes(length) as u64;
@@ -400,6 +402,36 @@ pub fn load_with_check(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn buffered_duration_probe_and_decode_handle_data_headers_across_buffer_boundaries() {
+        let dir = tempfile::tempdir().unwrap();
+        for padding in [0usize, 8146, 8148, 8150, 16384] {
+            let path = dir.path().join(format!("padding-{padding}.wav"));
+            let mut bytes = b"RIFF".to_vec();
+            bytes.extend_from_slice(&(48u32 + padding as u32).to_le_bytes());
+            bytes.extend_from_slice(b"WAVEfmt ");
+            bytes.extend_from_slice(&16u32.to_le_bytes());
+            bytes.extend_from_slice(&1u16.to_le_bytes());
+            bytes.extend_from_slice(&1u16.to_le_bytes());
+            bytes.extend_from_slice(&16000u32.to_le_bytes());
+            bytes.extend_from_slice(&32000u32.to_le_bytes());
+            bytes.extend_from_slice(&2u16.to_le_bytes());
+            bytes.extend_from_slice(&16u16.to_le_bytes());
+            bytes.extend_from_slice(b"JUNK");
+            bytes.extend_from_slice(&(padding as u32).to_le_bytes());
+            bytes.resize(bytes.len() + padding, 0);
+            bytes.extend_from_slice(b"data");
+            bytes.extend_from_slice(&4u32.to_le_bytes());
+            bytes.extend_from_slice(&8192i16.to_le_bytes());
+            bytes.extend_from_slice(&(-8192i16).to_le_bytes());
+            std::fs::write(&path, bytes).unwrap();
+            assert_eq!(probe_duration(&path).unwrap(), 2.0 / 16000.0);
+            for budget in [0, 128] {
+                let audio = load(&path, budget).unwrap();
+                assert_eq!(audio.reader().unwrap().read(0, 2).unwrap().samples.as_slice(), &[0.25, -0.25]);
+            }
+        }
+    }
     #[test]
     fn recorder_placeholder_lengths_use_complete_physical_frames_without_rewriting() {
         use std::io::Write;

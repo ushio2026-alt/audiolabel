@@ -565,7 +565,7 @@ async fn preview_labels(
 /// Small batches amortize IPC without retaining documents or blocking the runtime mutex.
 #[tauri::command]
 async fn read_file_summaries(state: tauri::State<'_, State>, workspace: String, file_ids: Vec<String>) -> Result<Vec<FileItem>> {
-    if file_ids.is_empty() || file_ids.len() > 64 { return Err(AppError::new("SummaryLimit", "每批摘要须为 1–64 个文件")); }
+    if file_ids.is_empty() || file_ids.len() > 256 { return Err(AppError::new("SummaryLimit", "每批摘要须为 1–256 个文件")); }
     let queued = std::time::Instant::now();
     let runtime = state.runtime.clone();
     state.catalog_tasks.spawn(file_ids.iter().map(String::len).sum::<usize>() + 256, Priority::Background, move |context| {

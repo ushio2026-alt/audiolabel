@@ -735,16 +735,16 @@ it("keeps the prior state on deletion conflict and refuses stale workspaces or d
 
 it("opens the complete catalog before summaries and hydrates without changing the draft or file scope", async () => {
   const f = await fixture();
-  const files: FileItem[] = Array.from({ length: 140 }, (_, i) => ({id: `lazy-${i}`, name: `${i}.wav`, path: `/${i}.wav`, sourceId: "test", summaryPending: true}));
+  const files: FileItem[] = Array.from({ length: 600 }, (_, i) => ({id: `lazy-${i}`, name: `${i}.wav`, path: `/${i}.wav`, sourceId: "test", summaryPending: true}));
   vi.mocked(f.adapter.importLocal).mockResolvedValue(files);
   const pending: { ids: string[]; finish: (files: FileItem[]) => void }[] = [];
   f.adapter.readFileSummaries = vi.fn((_workspace: string, ids: string[]) => new Promise<FileItem[]>(resolve => pending.push({ ids, finish: resolve })));
   expect(await f.workspace.openSource(["lazy"], "lazy")).toBe(true);
   expect(f.workspace.getSnapshot().busy).toBe(false);
-  expect(f.workspace.getSnapshot().tabs[0].files).toHaveLength(140);
+  expect(f.workspace.getSnapshot().tabs[0].files).toHaveLength(600);
   expect(f.session.getSnapshot().counts["lazy-1"]).toBeUndefined();
   expect(pending).toHaveLength(3);
-  expect(pending.every(batch => batch.ids.length <= 64)).toBe(true);
+  expect(pending.every(batch => batch.ids.length <= 256)).toBe(true);
   const scope = f.session.getSnapshot().files;
   f.session.setSelection([1, 2]); f.session.beginEdit();
   const draft = f.session.getSnapshot().draft;
@@ -753,11 +753,11 @@ it("opens the complete catalog before summaries and hydrates without changing th
   try {
     respond(pending[0]);
     await vi.waitFor(() => expect(f.session.getSnapshot().counts["lazy-1"]).toBe(3));
-    expect(f.workspace.getSnapshot().summaryProgress?.completed).toBeLessThan(140);
+    expect(f.workspace.getSnapshot().summaryProgress?.completed).toBeLessThan(600);
     await vi.waitFor(() => expect(pending).toHaveLength(3));
     respond(pending[2]); respond(pending[1]);
     await vi.waitFor(() => expect(f.workspace.getSnapshot().summaryProgress).toBeUndefined());
-    expect(f.session.getSnapshot().counts["lazy-139"]).toBe(3);
+    expect(f.session.getSnapshot().counts["lazy-599"]).toBe(3);
     expect(f.session.getSnapshot().files).toBe(scope);
     expect(f.session.getSnapshot().draft).toBe(draft);
     expect(f.session.getSnapshot().selection).toEqual([1, 2]);
@@ -798,7 +798,7 @@ it("leaves the usable workspace and exposes summary failures without marking unr
 it.each([1, 4, 16])("uses saved catalog concurrency %s for real summary requests", async concurrency => {
   const f = await fixture();
   await f.workspace.configure({ ...f.session.getSnapshot().boot!.config, performance: { catalogConcurrency: concurrency } });
-  const files: FileItem[] = Array.from({ length: 1100 }, (_, i) => ({id: `bulk-${i}`, name:`${i}.wav`,path:`/${i}.wav`,sourceId:"test",summaryPending:true}));
+  const files: FileItem[] = Array.from({ length: 5000 }, (_, i) => ({id: `bulk-${i}`, name:`${i}.wav`,path:`/${i}.wav`,sourceId:"test",summaryPending:true}));
   vi.mocked(f.adapter.importLocal).mockResolvedValue(files);
   const pending: (() => void)[] = [];
   f.adapter.readFileSummaries = vi.fn(() => new Promise<FileItem[]>(resolve => pending.push(() => resolve([]))));

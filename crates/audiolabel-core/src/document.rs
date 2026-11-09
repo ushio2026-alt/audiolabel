@@ -37,7 +37,9 @@ fn bytes(path: &Path) -> Result<Vec<u8>> {
     read_bytes(path, MAX_DOCUMENT_BYTES, false)
 }
 fn read_bytes(path: &Path, limit: u64, scan: bool) -> Result<Vec<u8>> {
-    let mut payload = Vec::new();
+    // A small bounded buffer avoids read_to_end's repeated tiny probe reads on
+    // the common one-row annotation. The Take limit still detects growing files.
+    let mut payload = Vec::with_capacity(limit.saturating_add(1).min(4096) as usize);
     match std::fs::File::open(path) {
         Ok(file) => {
             file.take(limit.saturating_add(1))
@@ -836,6 +838,22 @@ mod tests {
         let file = std::fs::File::create(label_path(&audio)).unwrap();
         file.set_len(16 * 1024 * 1024 + 1).unwrap();
         assert_eq!(read(&audio, &template()).unwrap_err().code, "DocumentLimit");
+    }
+    #[test]
+    fn bounded_reads_preserve_full_rows_across_the_initial_buffer_and_reject_one_extra_byte() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bounded.txt");
+        let t = template();
+        for size in [32usize, 4095, 4096, 4097, 8192] {
+            let prefix = "start_sec\tend_sec\tnotes\n0\t1\t";
+            let notes = "x".repeat(size - prefix.len() - 1);
+            let payload = format!("{prefix}{notes}\n");
+            std::fs::write(&path, &payload).unwrap();
+            let doc = read_limited_at(&path, &t, size as u64).unwrap();
+            assert_eq!(doc.rows[0]["notes"], notes);
+            assert_eq!(doc.revision, read_at(&path, &t).unwrap().revision);
+            assert_eq!(read_limited_at(&path, &t, size as u64 - 1).unwrap_err().code, "AnalysisLimit");
+        }
     }
     #[test]
     fn capacity_failures_preserve_last_valid_document() {
