@@ -41,3 +41,7 @@ it("defaults the ruler selection on for legacy settings and respects a saved opt
   expect(editorDefaults({ ...config, editor: { rulerSelection: false } } as AppConfig).rulerSelection).toBe(false);
   expect(searchSettings("时间刻度轴显示选区").map(item => item[0])).toEqual(["rulerSelection"]);
 });
+
+it("exposes all disk read limits together in advanced settings search", () => {
+  expect(searchSettings("并发").map(item => item[0])).toEqual(["catalogConcurrency", "checkConcurrency", "repairPreflightConcurrency"]);
+});

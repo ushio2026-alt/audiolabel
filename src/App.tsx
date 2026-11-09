@@ -1655,7 +1655,7 @@ export default function App() {
                             files={tab?.files ?? []} activeId={active?.id} template={boot.template}
                             documentVersion={state.documentVersion} enabled={right && page.id === statisticsPages.activeId}
                             reloadVersion={page.reloadVersion} dirty={!!draft} onLocate={locateCheck}
-                            maxIssues={boot.config.annotationChecks?.maxIssues}
+                            maxIssues={boot.config.annotationChecks?.maxIssues} performance={boot.config.performance}
                           /> : page.kind === "pomodoro" ? <PomodoroPane session={pomodoro.get(page.id)!} workspace={tab} ordinal={page.ordinal} closing={closingRightPages} /> : <StatisticsPane
                             key={`${tab?.id}/${templateKey(boot.template)}`}
                             enabled={

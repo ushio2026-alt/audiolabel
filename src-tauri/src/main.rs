@@ -50,6 +50,8 @@ struct State {
     audio_tasks: audiolabel_core::tasks::TaskGroup,
     device_tasks: audiolabel_core::tasks::TaskGroup,
     check_tasks: audiolabel_core::tasks::TaskGroup,
+    catalog_tasks: audiolabel_core::tasks::TaskGroup,
+    repair_preflight_tasks: audiolabel_core::tasks::TaskGroup,
     open_generation: Arc<std::sync::atomic::AtomicU64>,
     analysis_generation: Arc<std::sync::atomic::AtomicU64>,
     _log_guard: tracing_appender::non_blocking::WorkerGuard,
@@ -58,6 +60,7 @@ struct State {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Bootstrap {
+    task_worker_limit: usize,
     platform: &'static str,
     config: Value,
     template: Template,
@@ -133,10 +136,12 @@ async fn clear_native_menu(
 #[tauri::command]
 async fn bootstrap(state: tauri::State<'_, State>, migration: tauri::State<'_, template_migration::Manager>) -> Result<Bootstrap> {
     let migration_recovery=migration.recovery_error();
+    let task_worker_limit = state._background_tasks.diagnostics().max_workers;
     job(&state, "bootstrap", move |r| {
         let mut warnings = r.warnings.clone();
         let activity = r.database.annotation_activity().unwrap_or_else(|_| { warnings.push("操作历史读取失败，请重启后重试".into()); vec![] });
         Ok(Bootstrap {
+            task_worker_limit,
             platform: std::env::consts::OS,
             migration_recovery,
             config: r.config.clone(),
@@ -491,7 +496,7 @@ async fn preview_annotation_format(state: tauri::State<'_, State>, value: Value,
 #[tauri::command]
 async fn plan_annotation_repair(state: tauri::State<'_, State>, file_id: String, template: audiolabel_core::templates::TemplateRef) -> Result<document::RepairPlan> {
     let runtime = state.runtime.clone();
-    state.check_tasks.spawn(file_id.len() + 256, Priority::Background, move |context| {
+    state.repair_preflight_tasks.spawn(file_id.len() + 256, Priority::Background, move |context| {
         let (path, current, root) = {
             let r = runtime.lock().map_err(|_| AppError::new("Runtime", "运行状态不可用"))?;
             if audiolabel_core::templates::TemplateRef::from(&r.template) != template { return Err(AppError::new("TemplateConflict", "模板已切换，请重新检查")); }
@@ -561,8 +566,11 @@ async fn preview_labels(
 #[tauri::command]
 async fn read_file_summaries(state: tauri::State<'_, State>, workspace: String, file_ids: Vec<String>) -> Result<Vec<FileItem>> {
     if file_ids.is_empty() || file_ids.len() > 64 { return Err(AppError::new("SummaryLimit", "每批摘要须为 1–64 个文件")); }
+    let queued = std::time::Instant::now();
     let runtime = state.runtime.clone();
-    state.check_tasks.spawn(file_ids.iter().map(String::len).sum::<usize>() + 256, Priority::Background, move |context| {
+    state.catalog_tasks.spawn(file_ids.iter().map(String::len).sum::<usize>() + 256, Priority::Background, move |context| {
+        let started = std::time::Instant::now();
+        let queue_ms = queued.elapsed().as_millis() as u64;
         let (items, template, settings, root) = {
             let r = runtime.lock().map_err(|_| AppError::new("Runtime", "运行状态不可用"))?;
             let (template, _) = r.template_workspaces.get(&workspace).ok_or_else(|| AppError::new("StaleWorkspace", "工作区已关闭或尚未绑定模板"))?;
@@ -573,10 +581,13 @@ async fn read_file_summaries(state: tauri::State<'_, State>, workspace: String, 
             (items, template.clone(), AnnotationFiles::from_config(&r.config)?, r.config_dir.clone())
         };
         let _guard = audiolabel_core::template_migration::read_guard(&root)?;
-        items.into_iter().map(|item| {
+        let count = items.len();
+        let result = items.into_iter().map(|item| {
             context.checkpoint()?;
             Ok(Project::summarize(item, &template, &settings))
-        }).collect()
+        }).collect();
+        tracing::info!(event = "project.summaries.batch", files = count, queue_ms, elapsed_ms = started.elapsed().as_millis() as u64);
+        result
     })?.await
 }
 #[tauri::command]
@@ -715,8 +726,10 @@ async fn read_status_icon(asset: String, state: tauri::State<'_, State>) -> Resu
 }
 #[tauri::command]
 async fn save_configuration(state: tauri::State<'_, State>, value: Value) -> Result<Value> {
+    let groups = (state.catalog_tasks.clone(), state.check_tasks.clone(), state.repair_preflight_tasks.clone());
     job(&state, "save_configuration", move |r| {
         config::validate_config(&value)?;
+        let limits = config::IoConcurrency::from_config(&value)?;
         let files = AnnotationFiles::from_config(&value)?;
         let changed = files != AnnotationFiles::from_config(&r.config)?;
         // Read the candidate document before publishing settings: bad sources preserve the old state.
@@ -731,6 +744,10 @@ async fn save_configuration(state: tauri::State<'_, State>, value: Value) -> Res
             refreshed["files"] = serde_json::to_value(r.project.catalog_for(&r.template, &files))?;
         }
         config::atomic_json(&r.config_dir.join("settings.json"), &value)?;
+        // Persist first: a failed save must leave running task limits unchanged.
+        groups.0.set_concurrency(limits.catalog_concurrency)?;
+        groups.1.set_concurrency(limits.check_concurrency)?;
+        groups.2.set_concurrency(limits.repair_preflight_concurrency)?;
         r.project.set_annotation_files(files);
         if r.config.get("audio") != value.get("audio") {
             r.audio_cache = Arc::new(Mutex::new(AudioCache::default()));
@@ -1037,6 +1054,7 @@ fn main() {
                 warnings,
             };
             let background_tasks = Arc::new(audiolabel_core::tasks::TaskPool::new());
+            let limits = config::IoConcurrency::from_config(&runtime.config)?;
             app.manage(State {
                 runtime: Arc::new(Mutex::new(runtime)),
                 player: Arc::new(playback::Player::new(background_tasks.clone())),
@@ -1044,7 +1062,9 @@ fn main() {
                 audio_tasks: background_tasks.group(2)?,
                 device_tasks: background_tasks.group(1)?,
                 // Bound disk reads separately from CPU workers and foreground commands.
-                check_tasks: background_tasks.group(2)?,
+                check_tasks: background_tasks.group(limits.check_concurrency)?,
+                catalog_tasks: background_tasks.group(limits.catalog_concurrency)?,
+                repair_preflight_tasks: background_tasks.group(limits.repair_preflight_concurrency)?,
                 open_generation: Arc::new(AtomicU64::new(0)),
                 analysis_generation: Arc::new(AtomicU64::new(0)),
                 statistics: audiolabel_core::statistics::Statistics::new(background_tasks.clone())?,

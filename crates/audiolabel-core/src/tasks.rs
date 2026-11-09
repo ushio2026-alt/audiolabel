@@ -7,7 +7,7 @@ use std::{
     marker::PhantomData,
     panic::{catch_unwind, AssertUnwindSafe},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Condvar, Mutex,
     },
     thread,
@@ -75,10 +75,10 @@ struct Output {
     value: Arc<dyn Any + Send + Sync>,
     bytes: usize,
 }
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct GroupKey {
     id: u64,
-    concurrency: usize,
+    concurrency: Arc<AtomicUsize>,
 }
 #[derive(Default)]
 struct Usage {
@@ -252,7 +252,7 @@ impl TaskPool {
             state: self.state.clone(),
             key: GroupKey {
                 id: s.next_group,
-                concurrency,
+                concurrency: Arc::new(AtomicUsize::new(concurrency)),
             },
         })
     }
@@ -262,7 +262,7 @@ impl TaskPool {
             &self.state,
             GroupKey {
                 id: 0,
-                concurrency: self.state.budget.workers,
+                concurrency: Arc::new(AtomicUsize::new(self.state.budget.workers)),
             },
         )
     }
@@ -344,6 +344,26 @@ impl<T> Drop for Ticket<T> {
     }
 }
 impl TaskGroup {
+    /// Applies to already queued jobs and future lanes. Running jobs finish normally.
+    pub fn set_concurrency(&self, concurrency: usize) -> Result<()> {
+        if concurrency == 0 {
+            return Err(AppError::new("TaskPolicy", "后台任务组并发上限必须大于零"));
+        }
+        let mut s = self.state.inner.lock().unwrap();
+        self.key.concurrency.store(concurrency, Ordering::Relaxed);
+        let desired = desired_workers(&s, self.state.budget.workers);
+        while !s.stopped && s.workers < desired {
+            let state = self.state.clone();
+            s.workers += 1;
+            if (self.state.spawn)(Box::new(move || run(state))).is_err() {
+                s.workers -= 1;
+                break; // Accepted work is still drained by existing workers.
+            }
+        }
+        self.state.wake.notify_all();
+        Ok(())
+    }
+
     pub fn spawn<T: Send + 'static>(
         &self,
         input_bytes: usize,
@@ -366,7 +386,7 @@ impl TaskGroup {
     }
 
     pub fn open<T: TaskOutput>(&self) -> Result<Arc<Lane<T>>> {
-        open_lane(&self.state, self.key)
+        open_lane(&self.state, self.key.clone())
     }
 }
 fn open_lane<T: TaskOutput>(state: &Arc<State>, group: GroupKey) -> Result<Arc<Lane<T>>> {
@@ -418,7 +438,7 @@ impl<T: TaskOutput> Lane<T> {
         if s.stopped || generation <= slot.generation {
             return Err(expired());
         }
-        let group = slot.group;
+        let group = slot.group.clone();
         let usage = s.usage.get(&group.id);
         let group_queued = usage.map_or(0, |u| u.queued);
         let group_bytes = usage.map_or(0, |u| u.input_bytes);
@@ -608,14 +628,14 @@ fn release_queued(s: &mut Inner, job: &Job) {
     }
 }
 fn eligible(s: &Inner, job: &Job) -> bool {
-    s.usage.get(&job.group.id).map_or(0, |u| u.active) < job.group.concurrency
+    s.usage.get(&job.group.id).map_or(0, |u| u.active) < job.group.concurrency.load(Ordering::Relaxed)
 }
 fn desired_workers(s: &Inner, maximum: usize) -> usize {
     let mut pending = HashMap::<u64, (usize, usize)>::new();
     for job in &s.queue {
         let entry = pending
             .entry(job.group.id)
-            .or_insert((0, job.group.concurrency));
+            .or_insert((0, job.group.concurrency.load(Ordering::Relaxed)));
         entry.0 += 1;
     }
     (s.active
@@ -1216,6 +1236,39 @@ mod tests {
         healthy.submit(2, 1, 1, |_| Ok(Number(2))).unwrap();
         assert_eq!(ready(&healthy, 2).result.unwrap().0, 2);
         assert_eq!(pool.diagnostics().workers, 1);
+    }
+    #[test]
+    fn changing_group_limit_controls_existing_queued_and_new_work() {
+        let pool = pool(4);
+        let group = pool.group(1).unwrap();
+        let gate = Arc::new(Gate::default());
+        let mut tickets = Vec::new();
+        for _ in 0..6 {
+            let gate = gate.clone();
+            tickets.push(group.spawn(0, Priority::Background, move |_| {
+                gate.wait();
+                Ok(())
+            }).unwrap());
+        }
+        until(|| pool.diagnostics().active == 1);
+        group.set_concurrency(3).unwrap();
+        until(|| pool.diagnostics().active == 3);
+        assert_eq!(pool.diagnostics().queued, 3);
+        group.set_concurrency(1).unwrap();
+        assert_eq!(pool.diagnostics().active, 3); // Never abort an in-flight file read.
+        assert!(group.set_concurrency(0).is_err());
+        gate.release();
+        until(|| pool.diagnostics().active == 0 && pool.diagnostics().queued == 0);
+        let gate = Arc::new(Gate::default());
+        for _ in 0..3 {
+            let gate = gate.clone();
+            tickets.push(group.spawn(0, Priority::Background, move |_| {
+                gate.wait(); Ok(())
+            }).unwrap());
+        }
+        until(|| pool.diagnostics().active == 1);
+        assert_eq!(pool.diagnostics().queued, 2);
+        gate.release();
     }
     #[test]
     fn saturated_statistics_group_does_not_block_other_work_or_spawn_waiting_workers() {

@@ -78,7 +78,7 @@ it("keeps a bounded read window so one slow file does not serialize the scan", a
   finally { session.cancel(); pending.forEach(resolve => resolve(report())); await run; }
   expect(session.getSnapshot().scanned).toBe(0);
 });
-it("overlaps slow independent reads while preserving source order and result limits", async () => {
+it.each([1, 2, 4, 8, 16])("uses configured concurrency %s for checks while preserving source order and result limits", async concurrency => {
   vi.useFakeTimers();
   try {
     let active = 0, peak = 0;
@@ -86,12 +86,12 @@ it("overlaps slow independent reads while preserving source order and result lim
       active++; peak = Math.max(peak, active);
       await new Promise(resolve => setTimeout(resolve, 10)); active--; return report();
     };
-    const session = new ChecksSession(check), start = Date.now();
+    const session = new ChecksSession(check, () => concurrency), start = Date.now();
     const input = Array.from({length:100}, (_, i) => ({...files[0],id:String(i)}));
     const run = session.run(input, template, {...defaultCheckOptions,maxIssues:7});
     await vi.runAllTimersAsync(); await run;
-    expect(Date.now() - start).toBe(250);
-    expect(peak).toBe(4);
+    expect(Date.now() - start).toBe(Math.ceil(100 / concurrency) * 10);
+    expect(peak).toBe(concurrency);
     expect(session.getSnapshot().scanned).toBe(100);
     expect(session.getSnapshot().issues.map(issue => issue.fileId)).toEqual(input.slice(0,7).map(file => file.id));
   } finally { vi.useRealTimers(); }

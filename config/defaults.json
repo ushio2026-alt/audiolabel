@@ -45,5 +45,10 @@
   "quickAnnotations": [],
   "editor": {
     "rulerSelection": true
+  },
+  "performance": {
+    "catalogConcurrency": 8,
+    "checkConcurrency": 4,
+    "repairPreflightConcurrency": 4
   }
 }

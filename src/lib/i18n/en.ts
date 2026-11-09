@@ -1,4 +1,15 @@
 export const english: Record<string, string> = {
+  "并发与性能": "Concurrency and performance",
+  "目录摘要读取并发数": "Catalog summary concurrency",
+  "标注检查并发数": "Annotation check concurrency",
+  "转换预检并发数": "Conversion preflight concurrency",
+  "默认 8；控制文件列表出现后的时长与标注摘要读取。目录扫描与索引登记保持单路。": "Default: 8. Controls duration and annotation summary reads after the file list appears. Directory scanning and indexing remain sequential.",
+  "默认 4；并行读取并检查多个标注文件。": "Default: 4. Reads and checks multiple annotation files in parallel.",
+  "默认 4；并行读取转换预检，备份与实际转换仍逐个执行。": "Default: 4. Reads conversion previews in parallel. Backups and conversions still run one file at a time.",
+  "范围 1–16，保存后生效。各项共享线程池并为音频保留容量；磁盘繁忙时可降低并发，数值越大不一定越快。": "Range: 1\u201316, applied after saving. Workloads share a thread pool with capacity reserved for audio. Reduce concurrency on busy disks; higher values may not be faster.",
+  "本机共享线程池上限：{0}。": "Shared thread pool limit on this device: {0}.",
+  "读取并发上限须为 1–16 的整数": "Read concurrency must be an integer from 1 to 16.",
+
   "待读取": "Not yet read",
   "文件摘要读取未完成，请重新加载工作区重试：{0}": "File summaries could not be completed. Reload the workspace to retry: {0}",
   "标注文件已删除，数据库缓存或操作历史更新失败": "Annotation file deleted, but the database cache or history could not be updated.",

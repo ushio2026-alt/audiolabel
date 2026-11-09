@@ -1,3 +1,4 @@
+import { ioConcurrency } from "../lib/io-concurrency";
 import { errorText } from "../lib/errors";
 import { open as chooseDirectory } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -478,6 +479,9 @@ export function Settings({
       />
     ),
     statisticsMaxGroupFields: number("分组字段上限", draft.statistics?.maxGroupFields ?? 4, 1, 12, (maxGroupFields) => setDraft({ ...draft, statistics: { maxFiles: 50000, ...draft.statistics, maxGroupFields } })),
+    catalogConcurrency: number("目录摘要读取并发数", ioConcurrency(draft).catalogConcurrency, 1, 16, catalogConcurrency => setDraft({ ...draft, performance: { ...draft.performance, catalogConcurrency } })),
+    checkConcurrency: number("标注检查并发数", ioConcurrency(draft).checkConcurrency, 1, 16, checkConcurrency => setDraft({ ...draft, performance: { ...draft.performance, checkConcurrency } })),
+    repairPreflightConcurrency: number("转换预检并发数", ioConcurrency(draft).repairPreflightConcurrency, 1, 16, repairPreflightConcurrency => setDraft({ ...draft, performance: { ...draft.performance, repairPreflightConcurrency } })),
     checksMaxIssues: number("结果保留上限", draft.annotationChecks?.maxIssues ?? defaultCheckOptions.maxIssues, 1, maxCheckIssues, (maxIssues) => setDraft({ ...draft, annotationChecks: { maxIssues } })),
     statisticsMaxFiles: number(
       "统计文件上限",
@@ -819,6 +823,10 @@ export function Settings({
                             {id === "fileStatusIconSize" && <p className="setting-hint">{t("默认 16px，可设置 12–24px；上限保留文件行内留白。")}</p>}
                             {id === "pauseOnSelectionChange" && <p className="setting-hint">{t("关闭时，当前播放继续；新选区或位置将在暂停、停止或播放结束后用于下次播放。")}</p>}
                             {id === "pauseOnAnnotationDialog" && <p className="setting-hint">{t("关闭时，新增标注窗口保留当前播放；编辑已有标注仍暂停。")}</p>}
+                            {id === "catalogConcurrency" && <p className="setting-hint">{t("默认 8；控制文件列表出现后的时长与标注摘要读取。目录扫描与索引登记保持单路。")}</p>}
+                            {id === "checkConcurrency" && <p className="setting-hint">{t("默认 4；并行读取并检查多个标注文件。")}</p>}
+                            {id === "repairPreflightConcurrency" && <p className="setting-hint">{t("默认 4；并行读取转换预检，备份与实际转换仍逐个执行。")}</p>}
+                            {id === "repairPreflightConcurrency" && <p className="setting-hint">{t("范围 1–16，保存后生效。各项共享线程池并为音频保留容量；磁盘繁忙时可降低并发，数值越大不一定越快。")}{boot.taskWorkerLimit && <> {t("本机共享线程池上限：{0}。", [boot.taskWorkerLimit])}</>}</p>}
                             {id === "checksMaxIssues" && <p className="setting-hint">{t("默认 1000，最多 50000 项；保存后重新检查生效。数量越大，内存占用越高。")}</p>}
                             {id === "annotationDirectory" && <p className="setting-hint">{t("默认与音频同目录、同文件名。自定义目录按音频原目录分组，避免同名文件覆盖。更改后读取新位置和格式，原文件保留，不自动转换。")}</p>}
                             {id === "referenceMaxLines" && <p className="setting-hint">{t("默认保留最近 2 条，最多 20 条；达到上限时删除最旧的一条。切换文件或工作区后清空。")}</p>}

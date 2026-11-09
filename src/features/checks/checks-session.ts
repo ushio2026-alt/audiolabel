@@ -22,7 +22,7 @@ export class ChecksSession {
   private version = 0;
   private state = initial();
   private listeners = new Set<() => void>();
-  constructor(private check: CheckFile) {}
+  constructor(private check: CheckFile, private concurrency: () => number = () => 4) {}
   getSnapshot = () => this.state;
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private publish(state: Snapshot) { this.state = state; this.listeners.forEach(fn => fn()); }
@@ -51,7 +51,7 @@ export class ChecksSession {
         return { revision: "", rows: 0, issues: [{ row: null, severity: "error", message: errorText(error) }], issueCount: 1, errors: 1, warnings: 0 };
       }
     };
-    for await (const { item: file, value: report } of readWindow(input, read, () => version === this.version)) {
+    for await (const { item: file, value: report } of readWindow(input, read, () => version === this.version, this.concurrency)) {
       if (version !== this.version) return;
       // The native checker puts the file-level format issue first, even with a one-item budget.
       const formatIssue = report.issues.find(issue => issue.kind === "template-format");

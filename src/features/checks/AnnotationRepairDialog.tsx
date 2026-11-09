@@ -10,14 +10,15 @@ import { t } from "../../lib/i18n";
 import type { CheckResult } from "./checks-session";
 import { RepairSession, type Repair } from "./repair-session";
 export type { Repair } from "./repair-session";
-export function AnnotationRepairDialog({ issue, issues, reference, templateName, client, repair, onClose }: {
-  issue?: CheckResult; issues?: CheckResult[]; reference: TemplateRef; templateName?: string; client: DesktopClient; repair: Repair; onClose: (changed?: boolean) => void;
+export function AnnotationRepairDialog({ issue, issues, reference, templateName, client, repair, onClose, concurrency = 4 }: {
+  concurrency?: number; issue?: CheckResult; issues?: CheckResult[]; reference: TemplateRef; templateName?: string; client: DesktopClient; repair: Repair; onClose: (changed?: boolean) => void;
 }) {
   const targets = useMemo(() => issues ?? (issue ? [issue] : []), [issue, issues]);
+  const limit = useRef(concurrency); limit.current = concurrency;
   const callback = useRef(repair); callback.current = repair;
   const session = useMemo(() => new RepairSession(targets, reference,
     (id, ref) => client.planAnnotationRepair ? client.planAnnotationRepair(id, ref) : Promise.reject(new Error("当前环境不支持格式转换")),
-    (id, ref, plan) => callback.current(id, ref, plan)), [targets, reference, client]);
+    (id, ref, plan) => callback.current(id, ref, plan), () => limit.current), [targets, reference, client]);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [page, setPage] = useState(0);
   const [filesPage, setFilesPage] = useState(0);

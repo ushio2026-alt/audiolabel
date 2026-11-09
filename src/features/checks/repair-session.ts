@@ -19,7 +19,7 @@ export class RepairSession {
   private stopRequested = false;
   private state: Snapshot;
   private issues: CheckResult[];
-  constructor(issues: readonly CheckResult[], private reference: TemplateRef, private plan: NonNullable<DesktopClient["planAnnotationRepair"]>, private repair: Repair) {
+  constructor(issues: readonly CheckResult[], private reference: TemplateRef, private plan: NonNullable<DesktopClient["planAnnotationRepair"]>, private repair: Repair, private concurrency: () => number = () => 4) {
     this.issues = [...new Map(issues.map(issue => [issue.fileId, { ...issue }])).values()];
     this.reference = { ...reference };
     this.state = { phase: "loading", total: this.issues.length, prepared: 0, completed: 0, rows: 0, added: [], removed: [], targetFields: [], current: "", error: "", results: [] };
@@ -42,7 +42,7 @@ export class RepairSession {
     const intern = (list: string[]) => { const key = JSON.stringify(list); const found = lists.get(key); if (found) return found; lists.set(key, list); return list; };
     try {
       if (!this.issues.length || this.issues.length > 50000) throw new Error("转换范围须为 1–50000 个文件");
-      for await (const { item: issue, value: plan } of readWindow(this.issues, issue => this.plan(issue.fileId, this.reference), () => generation === this.generation)) {
+      for await (const { item: issue, value: plan } of readWindow(this.issues, issue => this.plan(issue.fileId, this.reference), () => generation === this.generation, this.concurrency)) {
         if (generation !== this.generation) return;
         if (plan.revision !== issue.revision) throw new Error(`${issue.fileName}：文件已变化，请重新检查后转换`);
         if (this.entries.length && JSON.stringify(plan.targetFields) !== JSON.stringify(targetFields)) throw new Error("目标模板已变化，请重新检查");

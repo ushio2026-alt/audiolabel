@@ -90,6 +90,7 @@ export type AppConfig = {
   };
   statistics?: { maxFiles: number; maxGroupFields?: number };
   annotationChecks?: { maxIssues: number };
+  performance?: Partial<import("./io-concurrency").IoConcurrency>;
   annotation?: { timePrecision: "milliseconds" | "samples"; format?: "txt" | "tsv" | "csv" | "json"; directory?: string | null; quickSaveMode?: "direct" | "confirm" };
   audio: { maxDecodedMiB: number; waveformBins: number };
   workspace: {
@@ -135,6 +136,7 @@ export type AnnotationDeletePlan = { path: string; name: string; exists: boolean
 export type RepairPlan = { path: string; format: AnnotationFormat; revision: string; rows: number; currentFields: string[]; targetFields: string[]; removedFields: string[]; addedFields: string[] };
 export type SavedLabels = { document: LabelDocument; warnings: string[]; activity?: AnnotationActivity[] | null };
 export type Boot = {
+  taskWorkerLimit?: number;
   migrationRecovery?: string | null;
   activity?: AnnotationActivity[];
   platform?: "macos" | "windows" | "linux" | "browser";

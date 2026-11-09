@@ -50,18 +50,22 @@ it("scope disposal during a write prevents the next file from being converted", 
  const session=new RepairSession(issues,reference,adapter,repair);await session.prepare();const run=session.confirm();session.dispose();finish({backup:"/a.backup"});await run;
  expect(repair).toHaveBeenCalledTimes(1);
 });
-it("bounds concurrent preflight and throttles updates without parallelizing writes", async () => {
+it.each([1, 2, 4, 8, 16])("uses configured preflight concurrency %s without parallelizing writes", async concurrency => {
  vi.useFakeTimers();
  try {
   const targets = Array.from({length:100}, (_, i) => ({...issues[0], fileId:String(i),revision:String(i)}));
   let active=0, peak=0;
   const planning = async (id:string) => { active++;peak=Math.max(peak,active);await new Promise(resolve=>setTimeout(resolve,10));active--;return plan(id); };
   const repair = vi.fn(async()=>({backup:"/backup"}));
-  const session = new RepairSession(targets,reference,planning,repair), notify=vi.fn();session.subscribe(notify);
+  const session = new RepairSession(targets,reference,planning,repair, () => concurrency), notify=vi.fn();session.subscribe(notify);
   const start=Date.now(), run=session.prepare(); await vi.runAllTimersAsync();await run;
-  expect(Date.now()-start).toBe(250);expect(peak).toBe(4);
-  expect(notify.mock.calls.length).toBeLessThan(10);
+  expect(Date.now()-start).toBe(Math.ceil(100 / concurrency) * 10);expect(peak).toBe(concurrency);
+  expect(notify.mock.calls.length).toBeLessThanOrEqual(Math.ceil((Date.now() - start) / 100) + 3);
+  let writing = 0, peakWrites = 0;
+  repair.mockImplementation(async () => { writing++; peakWrites = Math.max(peakWrites, writing); await new Promise(resolve => setTimeout(resolve, 1)); writing--; return {backup:"/backup"}; });
   expect(session.getSnapshot()).toMatchObject({phase:"confirm",prepared:100,rows:200});
   expect(repair).not.toHaveBeenCalled();
+  const confirmed = session.confirm(); await vi.runAllTimersAsync(); await confirmed;
+  expect(peakWrites).toBe(1); expect(repair).toHaveBeenCalledTimes(100);
  } finally { vi.useRealTimers(); }
 });

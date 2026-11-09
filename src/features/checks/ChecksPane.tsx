@@ -1,3 +1,4 @@
+import { ioConcurrency, type IoConcurrency } from "../../lib/io-concurrency";
 import { errorText } from "../../lib/errors";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AlertTriangle, CircleAlert, LocateFixed, SearchCheck, X } from "lucide-react";
@@ -12,15 +13,16 @@ import { ChecksSession, defaultCheckOptions, type CheckResult } from "./checks-s
 import { AnnotationRepairDialog, type Repair } from "./AnnotationRepairDialog";
 import "./checks.css";
 
-export function ChecksPane({ client, repair, files, activeId, template, documentVersion, enabled, reloadVersion, dirty, onLocate, maxIssues = defaultCheckOptions.maxIssues }: {
+export function ChecksPane({ client, repair, files, activeId, template, documentVersion, enabled, reloadVersion, dirty, onLocate, maxIssues = defaultCheckOptions.maxIssues, performance }: {
   client?: DesktopClient; repair?: Repair;
   files: FileItem[]; activeId?: string; template: Template; documentVersion: number;
   enabled: boolean; reloadVersion: number; dirty: boolean; onLocate: (issue: CheckResult) => Promise<void>;
-  maxIssues?: number;
+  maxIssues?: number; performance?: Partial<IoConcurrency>;
 }) {
   const [repairIssue, setRepairIssue] = useState<CheckResult[]>();
   const reference = useMemo(() => templateRef(template), [template]);
-  const session = useMemo(() => new ChecksSession(checkFile), []);
+  const limits = useRef(ioConcurrency({ performance })); limits.current = ioConcurrency({ performance });
+  const session = useMemo(() => new ChecksSession(checkFile, () => limits.current.checkConcurrency), []);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [scope, setScope] = useState("current");
   const [options, setOptions] = useState(defaultCheckOptions);
@@ -106,6 +108,6 @@ export function ChecksPane({ client, repair, files, activeId, template, document
       </div>
       <label className="checks-page-size">{t("每页")}<Select label={t("每页结果数")} value={String(pageSize)} onChange={value => { setPageSize(Number(value)); changePage(0); }} options={[20, 50, 100].map(value => ({ value: String(value), label: t("{0} 项", [value]) }))} /></label>
     </nav>}
-    {repairIssue && client && repair && <AnnotationRepairDialog issues={repairIssue} templateName={template.name} reference={reference} client={client} repair={repair} onClose={changed => { setRepairIssue(undefined); if (changed) run(); }} />}
+    {repairIssue && client && repair && <AnnotationRepairDialog concurrency={limits.current.repairPreflightConcurrency} issues={repairIssue} templateName={template.name} reference={reference} client={client} repair={repair} onClose={changed => { setRepairIssue(undefined); if (changed) run(); }} />}
   </section>;
 }

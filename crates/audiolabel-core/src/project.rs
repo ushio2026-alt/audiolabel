@@ -126,6 +126,7 @@ impl Project {
         self.import_with_progress(paths, db, &mut |_| {})
     }
     fn import_with_progress(&mut self, paths: Vec<String>, db: &Database, notify: &mut impl FnMut(ImportProgress)) -> Result<Vec<FileItem>> {
+        let started = std::time::Instant::now();
         let assets: Vec<_> = LocalSource::paths_with_progress(&InputLocator::Local { paths }, |completed, discovered| {
             notify(ImportProgress { phase: ImportPhase::Scanning, completed, total: None, discovered });
         })?.into_iter().map(|path| {
@@ -133,9 +134,12 @@ impl Project {
             (path, name)
         }).collect();
         let total = assets.len();
+        tracing::info!(event = "project.scan.completed", files = total, elapsed_ms = started.elapsed().as_millis() as u64);
+        let indexing = std::time::Instant::now();
         let ids = db.register_batch_with_progress(&assets, |completed| {
             notify(ImportProgress { phase: ImportPhase::Indexing, completed, total: Some(total), discovered: total });
         })?;
+        tracing::info!(event = "project.index.completed", files = total, elapsed_ms = indexing.elapsed().as_millis() as u64);
         let mut next = self.files.clone();
         for (id, (path, _)) in ids.into_iter().zip(assets) {
             next.insert(id, path);

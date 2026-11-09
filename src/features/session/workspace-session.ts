@@ -1,3 +1,4 @@
+import { ioConcurrency } from "../../lib/io-concurrency";
 import { t } from "../../lib/i18n";
 import { readWindow } from "../../lib/read-window";
 import { errorText } from "../../lib/errors";
@@ -323,7 +324,7 @@ export class WorkspaceSession {
     };
     publish();
     try {
-      for await (const { value: files } of readWindow(batches, ids => read(workspace, ids), active, 2)) {
+      for await (const { value: files } of readWindow(batches, ids => read(workspace, ids), active, () => ioConcurrency(this.annotations.getSnapshot().boot?.config).catalogConcurrency)) {
         for (const file of files) updates.set(file.id, file);
         completed += files.length;
         if (Date.now() - publishedAt >= 150 || completed === captured.length) publish();

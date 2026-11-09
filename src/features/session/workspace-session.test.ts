@@ -741,7 +741,7 @@ it("opens the complete catalog before summaries and hydrates without changing th
   expect(f.workspace.getSnapshot().busy).toBe(false);
   expect(f.workspace.getSnapshot().tabs[0].files).toHaveLength(140);
   expect(f.session.getSnapshot().counts["lazy-1"]).toBeUndefined();
-  expect(pending).toHaveLength(2);
+  expect(pending).toHaveLength(3);
   expect(pending.every(batch => batch.ids.length <= 64)).toBe(true);
   const scope = f.session.getSnapshot().files;
   f.session.setSelection([1, 2]); f.session.beginEdit();
@@ -791,4 +791,16 @@ it("leaves the usable workspace and exposes summary failures without marking unr
   expect(f.session.getSnapshot().counts.unknown).toBeUndefined();
   expect(f.session.getSnapshot().active?.id).toBe("first");
   f.workspace.dispose();
+});
+
+it.each([1, 4, 16])("uses saved catalog concurrency %s for real summary requests", async concurrency => {
+  const f = await fixture();
+  await f.workspace.configure({ ...f.session.getSnapshot().boot!.config, performance: { catalogConcurrency: concurrency } });
+  const files: FileItem[] = Array.from({ length: 1100 }, (_, i) => ({id: `bulk-${i}`, name:`${i}.wav`,path:`/${i}.wav`,sourceId:"test",summaryPending:true}));
+  vi.mocked(f.adapter.importLocal).mockResolvedValue(files);
+  const pending: (() => void)[] = [];
+  f.adapter.readFileSummaries = vi.fn(() => new Promise<FileItem[]>(resolve => pending.push(() => resolve([]))));
+  await f.workspace.openSource(["bulk"], "bulk");
+  expect(pending).toHaveLength(concurrency);
+  f.workspace.dispose(); pending.forEach(finish => finish());
 });
