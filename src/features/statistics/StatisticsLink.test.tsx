@@ -3,9 +3,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import App from "../../App";
-import { client } from "../../lib/desktop";
+import { client, statisticsAdapter } from "../../lib/desktop";
 
-it("keeps the statistics file match through layout changes, navigation and refresh until cleared", async () => {
+it.each([0, 250])("keeps the statistics file match through layout changes, navigation and refresh until cleared (response delay %i ms)", async delay => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -22,9 +22,25 @@ it("keeps the statistics file match through layout changes, navigation and refre
     for (const file of files.slice(0, 2)) await client.saveLabels(file.id, "preview-0", [{ start_sec: "0", end_sec: "1", duration_sec: "1", wake_word: "Match" }]);
     return files;
   });
+  const openStatistics = statisticsAdapter.open;
+  vi.spyOn(statisticsAdapter, "open").mockImplementation(async () => {
+    const channel = await openStatistics();
+    return { ...channel, status: async (...args) => {
+      await new Promise(resolve => setTimeout(resolve, delay));
+      return channel.status(...args);
+    } };
+  });
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   const button = (label: string) => Array.from(document.querySelectorAll("button")).find(b => b.getAttribute("aria-label") === label || b.textContent === label)!;
-  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 100)); });
+  // Lazy module loading and the statistics response may outlast a fixed sleep on CI.
+  const settle = async () => {
+    const deadline = Date.now() + 10000;
+    do {
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+      if (host.querySelector<HTMLButtonElement>(".statistics-legend-item")?.disabled === false) return;
+    } while (Date.now() < deadline);
+    expect(host.querySelector<HTMLButtonElement>(".statistics-legend-item")?.disabled).toBe(false);
+  };
   const match = () => host.querySelector(".statistics-filter")?.textContent ?? "";
   try {
     await act(async () => root.render(<App />));
