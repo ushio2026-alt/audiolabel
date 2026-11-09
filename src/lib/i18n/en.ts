@@ -14,6 +14,9 @@ export const english: Record<string, string> = {
   "调整标注 {0} 的时间": "Adjust annotation {0} time",
   "未保存 · 可拖动边界并试听": "Unsaved · Drag boundaries and audition",
   "保存时间": "Save time",
+  "取消时间修改": "Cancel time changes",
+  "时间修改未保存，查看详情": "Unsaved time changes, view details",
+  "时间保存失败，查看详情": "Time save failed, view details",
 
   "并发与性能": "Concurrency and performance",
   "目录摘要读取并发数": "Catalog summary concurrency",

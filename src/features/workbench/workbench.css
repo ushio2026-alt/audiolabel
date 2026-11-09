@@ -202,6 +202,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.annotation-timing-actions { display: flex; align-items: center; gap: 2px; flex: none; border-left: 1px solid var(--border); padding-left: 4px; }
+.annotation-timing-status.button { color: var(--warning); }
+.annotation-timing-status.button[data-error="true"] { color: var(--error); }
+.annotation-timing-save.button { color: var(--accent); background: var(--accent-soft); }
+.annotation-timing-details.popover-content { width: max-content; min-width: 220px; max-width: min(360px, calc(100vw - 32px)); }
+.annotation-timing-details p { margin-top: 6px; }
+.annotation-timing-range { font-variant-numeric: tabular-nums; }
 .panel-heading h2 {
   flex: 1;
   min-width: 0;

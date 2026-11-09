@@ -54,6 +54,7 @@ it("drags annotation boundaries, auditions the draft and saves without opening a
     await act(async () => Array.from(host.querySelectorAll("button")).find(b => b.textContent === "加载演示工作区")!.click()); await settle();
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="定位标注 1"]')!.click());
     const edge = host.querySelector('[aria-label="拖动标注终点"]')!; expect(edge).toBeTruthy();
+    expect(host.querySelector('.range-marker.selected')).toBeNull();
     await act(async () => { pointer(edge,"pointerdown",200); pointer(edge,"pointermove",350); draw(); pointer(edge,"pointercancel",350); });
     expect(host.querySelector('[aria-label="调整标注时间"]')).toBeNull();
     expect(edge.getAttribute("aria-valuenow")).toBe("2");
@@ -66,7 +67,8 @@ it("drags annotation boundaries, auditions the draft and saves without opening a
     await act(async () => edge.dispatchEvent(new KeyboardEvent("keydown", {key:" ",code:"Space",bubbles:true,cancelable:true})));
     expect(play.mock.calls.at(-1)?.slice(1,3)).toEqual([1,3]);
     const bar = host.querySelector('[aria-label="调整标注时间"]')!;
-    await act(async () => Array.from(bar.querySelectorAll("button")).find(b => b.textContent === "保存时间")!.click());
+    expect(bar.closest('.editor-heading')).toBeTruthy();
+    await act(async () => bar.querySelector<HTMLButtonElement>('[aria-label="保存时间"]')!.click());
     expect(save).toHaveBeenCalledTimes(1);
     expect(savedRows[0].end_sec).toBe("3.000");
     expect(host.querySelector('[aria-label="调整标注时间"]')).toBeNull();
@@ -77,6 +79,19 @@ it("drags annotation boundaries, auditions the draft and saves without opening a
     await act(async () => savedEdge.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true})));
     expect(savedEdge.getAttribute("aria-valuenow")).toBe("3");
     expect(save).toHaveBeenCalledTimes(1);
+
+    await act(async () => savedEdge.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",shiftKey:true,bubbles:true,cancelable:true})));
+    save.mockRejectedValueOnce(new Error("磁盘空间不足"));
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="保存时间"]')!.click());
+    expect(savedRows[0].end_sec).toBe("3.000");
+    expect(savedEdge.getAttribute("aria-valuenow")).toBe("3.01");
+    expect(document.querySelector('.annotation-timing-details [role="alert"]')?.textContent).toContain("磁盘空间不足");
+    expect(host.querySelector('.editor-heading [aria-label="时间保存失败，查看详情"]')).toBeTruthy();
+    await act(async () => document.querySelector('.annotation-timing-details')!.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true})));
+    expect(host.querySelector('[aria-label="调整标注时间"]')).toBeTruthy();
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="取消时间修改"]')!.click());
+    expect(host.querySelector('[aria-label="调整标注时间"]')).toBeNull();
+    expect(savedEdge.getAttribute("aria-valuenow")).toBe("3");
 
   } finally {
     await act(async () => root.unmount()); host.remove(); Object.defineProperty(styleProto, "left", left);

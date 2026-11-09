@@ -260,7 +260,7 @@ export const FilePanel = memo(function FilePanel({
           {visible.length} / {tab.files.length} {t("文件数")}
         </span>
         <div>
-          {Object.entries(statusLabels).map(([status, label]) => (
+          {Object.entries(statusLabels).filter(([status]) => status !== "loading" || (totals.loading ?? 0) > 0).map(([status, label]) => (
             <span key={status} className={`status-${status}`}>
               {t(label)} {totals[status] ?? 0}
             </span>

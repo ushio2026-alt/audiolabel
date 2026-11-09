@@ -42,6 +42,7 @@ export const MarkerOverlay = memo(function MarkerOverlay({
   view,
   width,
   selected,
+  editableSelection = false,
   disabled,
   timeDisplay,
   onSelect,
@@ -52,6 +53,7 @@ export const MarkerOverlay = memo(function MarkerOverlay({
   view: Range;
   width: number;
   selected: number | null;
+  editableSelection?: boolean;
   disabled: boolean;
   timeDisplay: TimeDisplay;
   onSelect: (index: number) => void;
@@ -93,7 +95,7 @@ export const MarkerOverlay = memo(function MarkerOverlay({
       onPointerUp={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
-      {layout.boundaries.map((m) => {
+      {layout.boundaries.filter(m => !editableSelection || m.index !== selected).map((m) => {
         const left = Math.max(0, fractionAt(Number(m.row.start_sec), view)),
           right = Math.min(1, fractionAt(Number(m.row.end_sec), view));
         return (

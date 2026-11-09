@@ -23,6 +23,7 @@ it("updates background summaries without remeasuring unchanged filenames or losi
   try {
     render();
     expect(host.querySelector('[data-file-id="0"]')?.textContent).toContain("待读取");
+    expect(host.querySelector('.file-summary')?.textContent).toContain("待读取 1000");
     const initialMeasurements = measureText.mock.calls.length;
     tab = { ...tab, files: tab.files.map(file => ({ ...file, summaryPending: false, summary: { rows: 1, duration: 5, error: null } })) };
     durations = { "0": 5 };
@@ -32,6 +33,7 @@ it("updates background summaries without remeasuring unchanged filenames or losi
     expect(onOpen).toHaveBeenLastCalledWith(tab.files[0]);
     expect(host.querySelector('[data-file-id="0"]')?.textContent).toContain("0:05.00");
     expect(host.querySelector('[data-file-id="0"]')?.textContent).toContain("已标注");
+    expect(host.querySelector('.file-summary')?.textContent).not.toContain("待读取");
   } finally {
     act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals();
   }

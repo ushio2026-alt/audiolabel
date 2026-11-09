@@ -121,7 +121,6 @@ export const Timeline = memo(function Timeline({
   onTimingChange,
   onCancelTiming,
   timingEditing = false,
-  annotationEditor,
   disabled,
   suspendPlayback = disabled,
   playbackPreferences = defaultPlaybackPreferences,
@@ -165,7 +164,6 @@ export const Timeline = memo(function Timeline({
   onTimingChange?: (index: number, range: Range) => void;
   onCancelTiming?: () => void;
   timingEditing?: boolean;
-  annotationEditor?: import("react").ReactNode;
   disabled: boolean;
   suspendPlayback?: boolean;
   playbackPreferences?: PlaybackPreferences;
@@ -479,7 +477,6 @@ export const Timeline = memo(function Timeline({
       "--selection": "color-mix(in srgb, var(--selection-boundary) 16%, transparent)",
       "--reference-line": display.referenceLineColor ?? "var(--default-reference-line)",
     } as CSSProperties}>
-      {annotationEditor}
       {audio.channels > 1 && (
         <div className="channel-actions">
           <Button
@@ -868,6 +865,7 @@ export const Timeline = memo(function Timeline({
                 view={view}
                 width={size.width}
                 selected={selected}
+                editableSelection={audio.channels === 1 && !!onTimingChange && !referenceState.armed}
                 disabled={disabled || timingEditing}
                 timeDisplay={timeDisplay}
                 onSelect={onSelect}
