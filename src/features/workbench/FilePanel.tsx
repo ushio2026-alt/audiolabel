@@ -11,7 +11,7 @@ import type { AnnotationDeletePlan, FileItem } from "../../lib/contracts";
 import type { WorkspaceTab } from "../session/workspace-session";
 import { statusLabels, statusIconSize, type FileStatus } from "./file-status";
 import { FileStatusIcon, type FileStatusIcons } from "./FileStatusIcon";
-const fileCollator = new Intl.Collator("zh-CN", { numeric: true });
+import { FileListLayout } from "./file-list-layout";
 export const FilePanel = memo(function FilePanel({
   tab,
   matchedFiles,
@@ -62,30 +62,26 @@ export const FilePanel = memo(function FilePanel({
     return Math.max(104, Math.ceil(textWidth + pixels + 6 + 16));
   }, [interfaceFont, pixels, locale]);
   const extraIconWidth = statusColumnWidth - 104;
+  const layoutCache = useMemo(() => new FileListLayout(), []);
+  const layout = useMemo(() => {
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (ctx) ctx.font = interfaceFont;
+    return layoutCache.measure(tab.files, interfaceFont, name => ctx?.measureText(name).width ?? name.length * 12);
+  }, [layoutCache, tab.files, interfaceFont]);
   const contentWidth = useMemo(() => {
     const ctx = document.createElement("canvas").getContext("2d");
     if (ctx) ctx.font = interfaceFont;
     return Math.max(
       280,
-      Math.ceil(
-        tab.files.reduce(
-          (max, f) =>
-            Math.max(max, ctx?.measureText(f.name).width ?? f.name.length * 12),
-          0,
-        ),
-      ) +
+      Math.ceil(layout.nameWidth) +
         218 +
         (ctx?.measureText("0".repeat(indexDigits)).width ?? indexDigits * 12) +
         12,
     );
-  }, [tab.files, interfaceFont, indexDigits]);
+  }, [layout.nameWidth, interfaceFont, indexDigits]);
   const ordered = useMemo(
-    () =>
-      [...tab.files].sort(
-        (a, b) =>
-          (tab.ascending ? 1 : -1) * fileCollator.compare(a.name, b.name),
-      ),
-    [tab.files, tab.ascending],
+    () => (tab.ascending ? layout.ascending : layout.descending).map(index => tab.files[index]),
+    [layout, tab.files, tab.ascending],
   );
   const visible = useMemo(() => {
     const query = tab.query.toLocaleLowerCase();

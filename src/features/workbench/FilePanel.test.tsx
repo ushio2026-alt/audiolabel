@@ -1,0 +1,38 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { expect, it, vi } from "vitest";
+import { TooltipProvider } from "../../components/ui/controls";
+import { FilePanel } from "./FilePanel";
+import type { WorkspaceTab } from "../session/workspace-session";
+
+it("updates background summaries without remeasuring unchanged filenames or losing current row data", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  const measureText = vi.fn((name: string) => ({ width: name.length * 8 }));
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ measureText } as unknown as CanvasRenderingContext2D);
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host), onOpen = vi.fn();
+  let durations: Record<string, number> = {};
+  let tab: WorkspaceTab = { id: "work", name: "work", sourcePaths: [], revision: 0, query: "", filter: "all", ascending: true,
+    selection: [0, 0], visits: [], cursor: -1,
+    files: Array.from({ length: 1000 }, (_, i) => ({ id: String(i), name: `${String(i).padStart(4, "0")}.wav`, path: `/${i}.wav`, sourceId: "local", summaryPending: true })) };
+  const render = () => act(() => root.render(<TooltipProvider><FilePanel tab={tab} activeId="0"
+    statuses={Object.fromEntries(tab.files.map(file => [file.id, file.summaryPending ? "loading" as const : "annotated" as const]))}
+    durations={durations} disabled={false} onOpen={onOpen} onChange={() => {}} /></TooltipProvider>));
+  try {
+    render();
+    expect(host.querySelector('[data-file-id="0"]')?.textContent).toContain("待读取");
+    const initialMeasurements = measureText.mock.calls.length;
+    tab = { ...tab, files: tab.files.map(file => ({ ...file, summaryPending: false, summary: { rows: 1, duration: 5, error: null } })) };
+    durations = { "0": 5 };
+    render();
+    expect(measureText.mock.calls.length - initialMeasurements).toBeLessThan(10);
+    act(() => host.querySelector<HTMLButtonElement>('[data-file-id="0"]')!.click());
+    expect(onOpen).toHaveBeenLastCalledWith(tab.files[0]);
+    expect(host.querySelector('[data-file-id="0"]')?.textContent).toContain("0:05.00");
+    expect(host.querySelector('[data-file-id="0"]')?.textContent).toContain("已标注");
+  } finally {
+    act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals();
+  }
+});
