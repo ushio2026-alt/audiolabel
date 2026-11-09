@@ -3,6 +3,7 @@ import { resolve, join } from "node:path";
 import { root, platforms, run, git, readVersion } from "./lib.mjs";
 import { collectArtifacts } from "./artifacts.mjs";
 import { requireEnvironment } from "./preflight.mjs";
+import { bundleWithRetry } from "./bundle.mjs";
 
 export async function packagePlatform(platform) {
   let locked = false;
@@ -51,7 +52,7 @@ export async function packagePlatform(platform) {
     const config = `packaging/tauri.${platform}.json`;
     const options = ["--target", target, "--config", config, "--ci"];
     run(process.execPath, ["scripts/desktop.mjs", "build", ...options, "--no-bundle", "--", "--locked"]);
-    run(process.execPath, ["scripts/desktop.mjs", "bundle", ...options, "--bundles", spec.bundles.join(",")]);
+    await bundleWithRetry({ command: process.execPath, args: ["scripts/desktop.mjs", "bundle", ...options, "--bundles", spec.bundles.join(",")], bundleDir });
     const outputDir = join(root, "packaging/out", target);
     const artifacts = await collectArtifacts({ bundleDir, outputDir, extensions: spec.extensions, version, target, sha, dirty, inPlace: inCI });
     if (inCI && process.env.GITHUB_OUTPUT) {

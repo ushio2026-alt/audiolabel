@@ -85,7 +85,7 @@ Clippy 使用仓库当前默认 lint 级别；error 会失败，既有 warning �
 
 本地入口默认执行公共＋原生全部检查，没有跳过检查的命令行开关。CI 平台任务通过 `AUDIOLABEL_COMMON_CHECKS_SHA` 引用上游已通过的公共检查：必须在 GitHub Actions 中、SHA 与当前 HEAD 一致、初始工作区干净，才省略公共检查。该变量是本仓库工作流内部约定，不用于本地快捷打包。
 
-任何阶段失败都返回非零退出码，后续编译、打包及上传不会执行。打包前清除当前 target 的旧 bundle 目录；只有找到所有要求格式才整理产物。本地 `packaging/out/.audiolabel-package.lock` / CI `target/.audiolabel-package.lock` 防止同一工作区同时运行多个打包过程。进程被强制终止后，确认没有打包进程再删除遗留锁。
+任何阶段最终失败都返回非零退出码，后续编译、打包及上传不会执行。仅 Tauri 打包下载遇到 HTTP 429 / 5xx 时，间隔 5、15、30 秒最多重试 3 次；不重跑已经通过的检查与 Release 编译。每次尝试前清除当前 target 的部分安装包，保留 Tauri 自身校验的工具缓存；配置错误、校验和不匹配、404 和进程信号终止不重试。打包前清除当前 target 的旧 bundle 目录；只有找到所有要求格式才整理产物。本地 `packaging/out/.audiolabel-package.lock` / CI `target/.audiolabel-package.lock` 防止同一工作区同时运行多个打包过程。进程被强制终止后，确认没有打包进程再删除遗留锁。
 
 ## GitHub Actions
 
