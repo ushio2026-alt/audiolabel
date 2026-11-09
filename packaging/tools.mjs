@@ -85,7 +85,7 @@ export async function prepareTools(platform) {
     if (process.platform !== "win32") throw new Error("Extract NSIS tools on Windows.");
     const stage = mkdtempSync(join(toolsDir, "nsis-stage-"));
     try {
-      run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath $env.AUDIOLABEL_TOOL_ZIP -DestinationPath $env.AUDIOLABEL_TOOL_STAGE -Force"], {
+      run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath $env:AUDIOLABEL_TOOL_ZIP -DestinationPath $env:AUDIOLABEL_TOOL_STAGE -Force"], {
         env: { ...toolchainEnv(), AUDIOLABEL_TOOL_ZIP: join(downloads, "nsis-3.11.zip"), AUDIOLABEL_TOOL_STAGE: stage },
       });
       const extracted = join(stage, "nsis-3.11");
