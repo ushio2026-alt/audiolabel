@@ -822,6 +822,10 @@ fn warm_write_validator_preserves_lock_and_pending_recovery_checks() {
             .code,
         "MigrationBusy"
     );
+    // A concurrently spawned process can briefly retain this open file description.
+    #[cfg(unix)]
+    let inherited = lock.try_clone().unwrap();
+    FileExt::unlock(&lock).unwrap();
     drop(lock);
     fs::write(f.root.join("template-migration.json"), b"pending").unwrap();
     assert_eq!(
@@ -837,6 +841,8 @@ fn warm_write_validator_preserves_lock_and_pending_recovery_checks() {
             .write_guard(&f.root, Some("workspace"), &f.old, &f.config)
             .unwrap(),
     );
+    #[cfg(unix)]
+    drop(inherited);
 }
 
 #[test]
