@@ -688,18 +688,15 @@
       "properties": {
         "catalogConcurrency": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 16
+          "minimum": 1
         },
         "checkConcurrency": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 16
+          "minimum": 1
         },
         "repairPreflightConcurrency": {
           "type": "integer",
-          "minimum": 1,
-          "maximum": 16
+          "minimum": 1
         }
       }
     },

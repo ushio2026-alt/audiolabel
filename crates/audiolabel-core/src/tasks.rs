@@ -57,11 +57,13 @@ struct Budget {
 }
 impl Default for Budget {
     fn default() -> Self {
+        // Even a single-core device needs an I/O slot alongside the reserved audio slot.
+        let workers = thread::available_parallelism().map_or(1, |v| v.get()).max(2);
         Self {
-            workers: thread::available_parallelism().map_or(4, |v| v.get().clamp(4, 16)),
+            workers,
             idle: Duration::from_secs(30),
-            pending: 128,
-            group_pending: 32,
+            pending: workers.saturating_mul(3).max(128),
+            group_pending: workers.max(32),
             group_input_bytes: 32 * 1024 * 1024,
             input_bytes: 64 * 1024 * 1024,
             result_bytes: 32 * 1024 * 1024,

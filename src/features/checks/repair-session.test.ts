@@ -50,7 +50,7 @@ it("scope disposal during a write prevents the next file from being converted", 
  const session=new RepairSession(issues,reference,adapter,repair);await session.prepare();const run=session.confirm();session.dispose();finish({backup:"/a.backup"});await run;
  expect(repair).toHaveBeenCalledTimes(1);
 });
-it.each([1, 2, 4, 8, 16])("uses configured preflight concurrency %s without parallelizing writes", async concurrency => {
+it.each([1, 2, 4, 8, 16, 32])("uses configured preflight concurrency %s without parallelizing writes", async concurrency => {
  vi.useFakeTimers();
  try {
   const targets = Array.from({length:100}, (_, i) => ({...issues[0], fileId:String(i),revision:String(i)}));

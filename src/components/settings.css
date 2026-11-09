@@ -124,9 +124,6 @@
 .shortcut-recorder {
   min-width: 110px;
 }
-.settings-json {
-  min-height: 180px;
-}
 @media (max-width: 650px) {
   .settings-content {
     grid-template-columns: 150px minmax(0, 1fr);

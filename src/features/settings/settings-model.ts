@@ -65,7 +65,6 @@ export const settingItems = [
   ["retainedFiles", "advanced", "保留日志文件数"],
   ["exportLogs", "advanced", "导出运行日志"],
   ["paths", "advanced", "配置与标注模板"],
-  ["extensions", "advanced", "扩展配置（预留）"],
   ["appInfo", "about", "版本信息"],
 ] as const;
 export type SettingId = (typeof settingItems)[number][0];
@@ -132,7 +131,6 @@ export const settingGroupStarts: Partial<Record<SettingId, string>> = {
   level: "日志记录",
   exportLogs: "诊断",
   paths: "配置位置",
-  extensions: "扩展",
   appInfo: "应用信息",
 };
 

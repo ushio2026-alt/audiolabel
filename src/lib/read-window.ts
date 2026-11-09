@@ -7,7 +7,7 @@ export async function* readWindow<T, R>(items: readonly T[], read: (item: T) => 
   let scheduled = 0;
   const fill = () => {
     const limit = typeof width === "function" ? width() : width;
-    if (!Number.isInteger(limit) || limit < 1 || limit > 16) throw new Error("读取并发上限须为 1–16 的整数");
+    if (!Number.isInteger(limit) || limit < 1) throw new Error("读取并发数必须为正整数");
     while (active() && scheduled < items.length && pending.size < limit) {
       const index = scheduled++;
       pending.set(index, (async (): Promise<Reply> => {

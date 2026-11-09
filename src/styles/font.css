@@ -125,7 +125,6 @@ small,
 .settings-page .path,
 .settings-error,
 .shortcut-row small,
-.settings-json,
 .settings-save-hint,
 .statistics-note,
 .statistics-label,
@@ -184,7 +183,6 @@ h1,
 }
 
 /* Numeric alignment and explicit monospace contexts. */
-.settings-json,
 .path,
 .time-input,
 .kbd,

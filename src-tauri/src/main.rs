@@ -60,7 +60,7 @@ struct State {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Bootstrap {
-    task_worker_limit: usize,
+    io_capabilities: config::IoCapabilities,
     platform: &'static str,
     config: Value,
     template: Template,
@@ -136,12 +136,12 @@ async fn clear_native_menu(
 #[tauri::command]
 async fn bootstrap(state: tauri::State<'_, State>, migration: tauri::State<'_, template_migration::Manager>) -> Result<Bootstrap> {
     let migration_recovery=migration.recovery_error();
-    let task_worker_limit = state._background_tasks.diagnostics().max_workers;
+    let io_capabilities = config::IoCapabilities::detect();
     job(&state, "bootstrap", move |r| {
         let mut warnings = r.warnings.clone();
         let activity = r.database.annotation_activity().unwrap_or_else(|_| { warnings.push("操作历史读取失败，请重启后重试".into()); vec![] });
         Ok(Bootstrap {
-            task_worker_limit,
+            io_capabilities,
             platform: std::env::consts::OS,
             migration_recovery,
             config: r.config.clone(),
@@ -729,7 +729,9 @@ async fn save_configuration(state: tauri::State<'_, State>, value: Value) -> Res
     let groups = (state.catalog_tasks.clone(), state.check_tasks.clone(), state.repair_preflight_tasks.clone());
     job(&state, "save_configuration", move |r| {
         config::validate_config(&value)?;
-        let limits = config::IoConcurrency::from_config(&value)?;
+        let policy = config::IoCapabilities::detect();
+        policy.validate(&value)?;
+        let limits = policy.resolve(&value)?;
         let files = AnnotationFiles::from_config(&value)?;
         let changed = files != AnnotationFiles::from_config(&r.config)?;
         // Read the candidate document before publishing settings: bad sources preserve the old state.
@@ -981,13 +983,18 @@ fn main() {
             let mut warnings = vec![];
             if let Some(error)=migration.recovery_error(){warnings.push(error);}
             app.manage(migration);
-            let config = match config::load_config(&config_dir.join("settings.json")) {
+            let mut config = match config::load_config(&config_dir.join("settings.json")) {
                 Ok(v) => v,
                 Err(_) => {
                     warnings.push("配置文件无效，原文件已保留，本次使用默认配置".into());
                     serde_json::from_str(config::DEFAULT_CONFIG)?
                 }
             };
+            let io_policy = config::IoCapabilities::detect();
+            if io_policy.validate(&config).is_err() {
+                config["performance"] = serde_json::to_value(io_policy.resolve(&config)?)?;
+                warnings.push("读取并发配置超过本机硬件上限，已按本机能力调整".into());
+            }
             let template = match config::load_or_create(
                 &config_dir.join("template.json"),
                 config::DEFAULT_TEMPLATE,
@@ -1054,7 +1061,7 @@ fn main() {
                 warnings,
             };
             let background_tasks = Arc::new(audiolabel_core::tasks::TaskPool::new());
-            let limits = config::IoConcurrency::from_config(&runtime.config)?;
+            let limits = config::IoCapabilities::detect().resolve(&runtime.config)?;
             app.manage(State {
                 runtime: Arc::new(Mutex::new(runtime)),
                 player: Arc::new(playback::Player::new(background_tasks.clone())),

@@ -1,4 +1,4 @@
-import { ioConcurrency } from "../lib/io-concurrency";
+import { ioCapabilities } from "../lib/io-concurrency";
 import { errorText } from "../lib/errors";
 import { open as chooseDirectory } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -34,7 +34,7 @@ import { DrawingViewSelect } from "../features/timeline/DrawingViewSelect";
 import { defaultCheckOptions, maxCheckIssues } from "../features/checks/checks-session";
 import { Spinner } from "./ui/spinner";
 import { Button } from "./ui/button";
-import { Dialog, Input, Select, Checkbox, Textarea, Slider, IconButton } from "./ui/controls";
+import { Dialog, Input, Select, Checkbox, Slider, IconButton } from "./ui/controls";
 import { ShortcutEditor } from "../features/settings/ShortcutEditor";
 import {
   editorDefaults,
@@ -83,8 +83,7 @@ export function Settings({
     [autoSaving, setAutoSaving] = useState(false),
     [focusedSetting, setFocusedSetting] = useState<SettingId | null>(null),
     [exporting, setExporting] = useState(false),
-    [language, setLanguage] = useState<Locale>(getLocale),
-    [advanced, setAdvanced] = useState("");
+    [language, setLanguage] = useState<Locale>(getLocale);
   const systemTheme = useTheme("system");
   const [profile, setProfile] = useState<Theme>("dark");
   const opened = useRef(false);
@@ -118,13 +117,6 @@ export function Settings({
           : boot.config.workspace.theme,
       );
       setLanguage(getLocale());
-      setAdvanced(
-        JSON.stringify(
-          { providers: boot.config.providers, sources: boot.config.sources },
-          null,
-          2,
-        ),
-      );
       setError("");
       setQuery("");
       setFocusedSetting(null);
@@ -158,6 +150,7 @@ export function Settings({
     setPage(targetPage);
     setFocusedSetting(id);
   };
+  const capabilities = boot.ioCapabilities ?? ioCapabilities();
   const playback = { ...defaultPlaybackPreferences, ...draft.playback };
   const editor = editorDefaults(draft),
     conflict = shortcutError(draft.shortcuts, draft.quickAnnotations),
@@ -171,29 +164,14 @@ export function Settings({
       setError(conflict);
       return;
     }
-    let extensions: Pick<AppConfig, "providers" | "sources">;
-    try {
-      extensions = JSON.parse(advanced);
-      if (
-        !extensions ||
-        !Array.isArray(extensions.providers) ||
-        !Array.isArray(extensions.sources)
-      )
-        throw new Error();
-    } catch {
-      setError(t("JSON 格式无效，请检查逗号、引号与括号。"));
-      setPage("advanced");
-      setQuery("");
+    if (Object.values(draft.performance ?? {}).some(value => !Number.isInteger(value) || value < 1 || value > capabilities.maxConcurrency)) {
+      setError(t("并发数须为 1–{0} 的整数。", [capabilities.maxConcurrency]));
       return;
     }
     setSaving(true);
     setError("");
     try {
-      const result = await onSave({
-        ...draft,
-        providers: extensions.providers,
-        sources: extensions.sources,
-      });
+      const result = await onSave(draft);
       if (result.ok) {
         setLocale(language);
         onOpenChange(false);
@@ -479,9 +457,9 @@ export function Settings({
       />
     ),
     statisticsMaxGroupFields: number("分组字段上限", draft.statistics?.maxGroupFields ?? 4, 1, 12, (maxGroupFields) => setDraft({ ...draft, statistics: { maxFiles: 50000, ...draft.statistics, maxGroupFields } })),
-    catalogConcurrency: number("目录摘要读取并发数", ioConcurrency(draft).catalogConcurrency, 1, 16, catalogConcurrency => setDraft({ ...draft, performance: { ...draft.performance, catalogConcurrency } })),
-    checkConcurrency: number("标注检查并发数", ioConcurrency(draft).checkConcurrency, 1, 16, checkConcurrency => setDraft({ ...draft, performance: { ...draft.performance, checkConcurrency } })),
-    repairPreflightConcurrency: number("转换预检并发数", ioConcurrency(draft).repairPreflightConcurrency, 1, 16, repairPreflightConcurrency => setDraft({ ...draft, performance: { ...draft.performance, repairPreflightConcurrency } })),
+    catalogConcurrency: number("目录摘要读取并发数", (draft.performance?.catalogConcurrency ?? capabilities.recommended.catalogConcurrency), 1, capabilities.maxConcurrency, catalogConcurrency => setDraft({ ...draft, performance: { ...draft.performance, catalogConcurrency } })),
+    checkConcurrency: number("标注检查并发数", (draft.performance?.checkConcurrency ?? capabilities.recommended.checkConcurrency), 1, capabilities.maxConcurrency, checkConcurrency => setDraft({ ...draft, performance: { ...draft.performance, checkConcurrency } })),
+    repairPreflightConcurrency: number("转换预检并发数", (draft.performance?.repairPreflightConcurrency ?? capabilities.recommended.repairPreflightConcurrency), 1, capabilities.maxConcurrency, repairPreflightConcurrency => setDraft({ ...draft, performance: { ...draft.performance, repairPreflightConcurrency } })),
     checksMaxIssues: number("结果保留上限", draft.annotationChecks?.maxIssues ?? defaultCheckOptions.maxIssues, 1, maxCheckIssues, (maxIssues) => setDraft({ ...draft, annotationChecks: { maxIssues } })),
     statisticsMaxFiles: number(
       "统计文件上限",
@@ -688,15 +666,7 @@ export function Settings({
         </p>
       </>
     ),
-    extensions: (
-      <Textarea
-        aria-label={t("扩展配置（预留）")}
-        className="settings-json"
-        spellCheck={false}
-        value={advanced}
-        onChange={(e) => setAdvanced(e.target.value)}
-      />
-    ),
+
   };
   return (
     <Dialog
@@ -814,7 +784,7 @@ export function Settings({
                         data-setting={id}
                         data-search-focus={focusedSetting === id || undefined}
                         tabIndex={-1}
-                        className={`settings-field ${["bindings", "paths", "extensions", "appearancePreview", "fileStatusIcons", "theme", "appInfo"].includes(id) ? "settings-field-wide" : ""}`}
+                        className={`settings-field ${["bindings", "paths", "appearancePreview", "fileStatusIcons", "theme", "appInfo"].includes(id) ? "settings-field-wide" : ""}`}
                         aria-label={t(label)}
                       >
                         {id !== "bindings" && id !== "theme" && id !== "appInfo" && (
@@ -823,10 +793,10 @@ export function Settings({
                             {id === "fileStatusIconSize" && <p className="setting-hint">{t("默认 16px，可设置 12–24px；上限保留文件行内留白。")}</p>}
                             {id === "pauseOnSelectionChange" && <p className="setting-hint">{t("关闭时，当前播放继续；新选区或位置将在暂停、停止或播放结束后用于下次播放。")}</p>}
                             {id === "pauseOnAnnotationDialog" && <p className="setting-hint">{t("关闭时，新增标注窗口保留当前播放；编辑已有标注仍暂停。")}</p>}
-                            {id === "catalogConcurrency" && <p className="setting-hint">{t("默认 8；控制文件列表出现后的时长与标注摘要读取。目录扫描与索引登记保持单路。")}</p>}
-                            {id === "checkConcurrency" && <p className="setting-hint">{t("默认 4；并行读取并检查多个标注文件。")}</p>}
-                            {id === "repairPreflightConcurrency" && <p className="setting-hint">{t("默认 4；并行读取转换预检，备份与实际转换仍逐个执行。")}</p>}
-                            {id === "repairPreflightConcurrency" && <p className="setting-hint">{t("范围 1–16，保存后生效。各项共享线程池并为音频保留容量；磁盘繁忙时可降低并发，数值越大不一定越快。")}{boot.taskWorkerLimit && <> {t("本机共享线程池上限：{0}。", [boot.taskWorkerLimit])}</>}</p>}
+                            {id === "catalogConcurrency" && <p className="setting-hint">{t("读取文件时长与标注摘要；目录扫描和索引登记保持单路。建议 {0}。", [capabilities.recommended.catalogConcurrency])}</p>}
+                            {id === "checkConcurrency" && <p className="setting-hint">{t("并行读取并检查标注文件。建议 {0}。", [capabilities.recommended.checkConcurrency])}</p>}
+                            {id === "repairPreflightConcurrency" && <p className="setting-hint">{t("并行读取转换预检；备份和实际转换逐个执行。建议 {0}。", [capabilities.recommended.repairPreflightConcurrency])}</p>}
+                            {id === "repairPreflightConcurrency" && <><p className="setting-hint">{t("检测到 {0} 个逻辑处理器，后台并发范围 1–{1}。各项共享线程池，为音频预留容量；磁盘繁忙时可降低并发。", [capabilities.logicalProcessors, capabilities.maxConcurrency])}</p><Button size="small" variant="outline" onClick={() => setDraft({ ...draft, performance: {} })}>{t("使用建议值")}</Button></>}
                             {id === "checksMaxIssues" && <p className="setting-hint">{t("默认 1000，最多 50000 项；保存后重新检查生效。数量越大，内存占用越高。")}</p>}
                             {id === "annotationDirectory" && <p className="setting-hint">{t("默认与音频同目录、同文件名。自定义目录按音频原目录分组，避免同名文件覆盖。更改后读取新位置和格式，原文件保留，不自动转换。")}</p>}
                             {id === "referenceMaxLines" && <p className="setting-hint">{t("默认保留最近 2 条，最多 20 条；达到上限时删除最旧的一条。切换文件或工作区后清空。")}</p>}

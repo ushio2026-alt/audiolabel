@@ -1,4 +1,4 @@
-import { ioConcurrency, type IoConcurrency } from "../../lib/io-concurrency";
+import { ioConcurrency, type IoCapabilities, type IoConcurrency } from "../../lib/io-concurrency";
 import { errorText } from "../../lib/errors";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AlertTriangle, CircleAlert, LocateFixed, SearchCheck, X } from "lucide-react";
@@ -13,15 +13,15 @@ import { ChecksSession, defaultCheckOptions, type CheckResult } from "./checks-s
 import { AnnotationRepairDialog, type Repair } from "./AnnotationRepairDialog";
 import "./checks.css";
 
-export function ChecksPane({ client, repair, files, activeId, template, documentVersion, enabled, reloadVersion, dirty, onLocate, maxIssues = defaultCheckOptions.maxIssues, performance }: {
+export function ChecksPane({ client, repair, files, activeId, template, documentVersion, enabled, reloadVersion, dirty, onLocate, maxIssues = defaultCheckOptions.maxIssues, performance, capabilities }: {
   client?: DesktopClient; repair?: Repair;
   files: FileItem[]; activeId?: string; template: Template; documentVersion: number;
   enabled: boolean; reloadVersion: number; dirty: boolean; onLocate: (issue: CheckResult) => Promise<void>;
-  maxIssues?: number; performance?: Partial<IoConcurrency>;
+  maxIssues?: number; performance?: Partial<IoConcurrency>; capabilities?: IoCapabilities;
 }) {
   const [repairIssue, setRepairIssue] = useState<CheckResult[]>();
   const reference = useMemo(() => templateRef(template), [template]);
-  const limits = useRef(ioConcurrency({ performance })); limits.current = ioConcurrency({ performance });
+  const limits = useRef(ioConcurrency({ performance }, capabilities)); limits.current = ioConcurrency({ performance }, capabilities);
   const session = useMemo(() => new ChecksSession(checkFile, () => limits.current.checkConcurrency), []);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [scope, setScope] = useState("current");

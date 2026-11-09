@@ -5,26 +5,58 @@ use std::{collections::HashSet, io::Write, path::Path};
 
 pub const DEFAULT_CONFIG: &str = include_str!("../../../config/defaults.json");
 
-/// Disk read limits, independent of the shared pool's process-wide worker cap.
+/// Hardware-derived limits shared by settings, admission and worker scheduling.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 pub struct IoConcurrency {
     pub catalog_concurrency: usize,
     pub check_concurrency: usize,
     pub repair_preflight_concurrency: usize,
 }
-impl Default for IoConcurrency {
-    fn default() -> Self {
-        Self { catalog_concurrency: 8, check_concurrency: 4, repair_preflight_concurrency: 4 }
-    }
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IoCapabilities {
+    pub logical_processors: usize,
+    pub max_concurrency: usize,
+    pub recommended: IoConcurrency,
 }
-impl IoConcurrency {
-    pub fn from_config(value: &Value) -> Result<Self> {
-        let limits: Self = serde_json::from_value(value.get("performance").cloned().unwrap_or_else(|| serde_json::json!({})))?;
-        if [limits.catalog_concurrency, limits.check_concurrency, limits.repair_preflight_concurrency].iter().any(|n| !(1..=16).contains(n)) {
-            return Err(AppError::new("TaskPolicy", "读取并发上限须为 1–16 的整数"));
+impl IoCapabilities {
+    pub fn detect() -> Self {
+        Self::for_processors(std::thread::available_parallelism().map_or(1, |n| n.get()))
+    }
+    pub fn for_processors(processors: usize) -> Self {
+        let logical_processors = processors.max(1);
+        let max_concurrency = logical_processors.saturating_sub(1).max(1);
+        Self { logical_processors, max_concurrency, recommended: IoConcurrency {
+            catalog_concurrency: max_concurrency.div_ceil(2),
+            check_concurrency: max_concurrency.div_ceil(4),
+            repair_preflight_concurrency: max_concurrency.div_ceil(4),
+        } }
+    }
+    /// Existing preferences may come from a faster machine. Resolve without failing startup.
+    pub fn resolve(&self, config: &Value) -> Result<IoConcurrency> {
+        let read = |key: &str, fallback: usize| -> Result<usize> {
+            match config.get("performance").and_then(|p| p.get(key)) {
+                None => Ok(fallback),
+                Some(v) => v.as_u64().filter(|n| *n > 0).map(|n| n.min(self.max_concurrency as u64) as usize)
+                    .ok_or_else(|| AppError::new("TaskPolicy", "读取并发数必须为正整数")),
+            }
+        };
+        Ok(IoConcurrency {
+            catalog_concurrency: read("catalogConcurrency", self.recommended.catalog_concurrency)?,
+            check_concurrency: read("checkConcurrency", self.recommended.check_concurrency)?,
+            repair_preflight_concurrency: read("repairPreflightConcurrency", self.recommended.repair_preflight_concurrency)?,
+        })
+    }
+    pub fn validate(&self, config: &Value) -> Result<()> {
+        for key in ["catalogConcurrency", "checkConcurrency", "repairPreflightConcurrency"] {
+            if let Some(value) = config.get("performance").and_then(|p| p.get(key)) {
+                if value.as_u64().is_none_or(|n| n == 0 || n > self.max_concurrency as u64) {
+                    return Err(AppError::new("TaskPolicy", format!("读取并发数须为 1–{} 的整数（本机硬件上限）", self.max_concurrency)));
+                }
+            }
         }
-        Ok(limits)
+        Ok(())
     }
 }
 
@@ -679,31 +711,32 @@ pub fn load_or_create(path: &Path, default: &str) -> Result<Value> {
 mod tests {
     use super::*;
     #[test]
-    fn io_limits_validate_persist_and_preserve_legacy_defaults() {
-        let mut config: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
-        assert_eq!(IoConcurrency::from_config(&config).unwrap(), IoConcurrency::default());
-        config.as_object_mut().unwrap().remove("performance");
-        validate_config(&config).unwrap();
-        assert_eq!(IoConcurrency::from_config(&config).unwrap(), IoConcurrency::default());
-        config["performance"] = serde_json::json!({"catalogConcurrency": 16});
-        validate_config(&config).unwrap();
-        let limits = IoConcurrency::from_config(&config).unwrap();
-        assert_eq!(limits.catalog_concurrency, 16);
-        assert_eq!(limits.check_concurrency, 4);
-        let temp = tempfile::tempdir().unwrap();
-        let path = temp.path().join("settings.json");
-        atomic_json(&path, &config).unwrap();
-        let restored: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-        assert_eq!(IoConcurrency::from_config(&restored).unwrap(), limits);
-        for field in ["catalogConcurrency", "checkConcurrency", "repairPreflightConcurrency"] {
-            for bad in [serde_json::json!(0), serde_json::json!(17), serde_json::json!(1.5)] {
-                config["performance"] = serde_json::json!({field: bad});
+    fn io_limits_follow_hardware_and_migrate_older_preferences() {
+        for (cores, maximum, catalog, checks) in [(1,1,1,1), (2,1,1,1), (8,7,4,2), (32,31,16,8), (64,63,32,16)] {
+            let policy = IoCapabilities::for_processors(cores);
+            assert_eq!(policy.max_concurrency, maximum);
+            let mut config: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+            let resolved = policy.resolve(&config).unwrap();
+            assert_eq!(resolved.catalog_concurrency, catalog);
+            assert_eq!(resolved.check_concurrency, checks);
+            config["performance"] = serde_json::json!({"catalogConcurrency": maximum + 1});
+            assert!(policy.validate(&config).is_err());
+            assert_eq!(policy.resolve(&config).unwrap().catalog_concurrency, maximum);
+            config["performance"] = serde_json::json!({"catalogConcurrency": maximum});
+            policy.validate(&config).unwrap();
+            validate_config(&config).unwrap();
+            let temp = tempfile::tempdir().unwrap();
+            let path = temp.path().join("settings.json");
+            atomic_json(&path, &config).unwrap();
+            let restored: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            assert_eq!(policy.resolve(&restored).unwrap(), policy.resolve(&config).unwrap());
+            for bad in [serde_json::json!(0), serde_json::json!(1.5)] {
+                config["performance"] = serde_json::json!({"checkConcurrency":bad});
+                assert!(policy.validate(&config).is_err());
                 assert!(validate_config(&config).is_err());
-                assert!(IoConcurrency::from_config(&config).is_err());
             }
         }
     }
-
     #[test]
     fn multiline_label_defaults_preserve_explicit_layout() {
         let mut value = serde_json::to_value(parse_template(&serde_json::from_str(DEFAULT_TEMPLATE).unwrap()).unwrap()).unwrap();

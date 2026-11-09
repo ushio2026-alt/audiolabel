@@ -1,3 +1,4 @@
+import { ioCapabilities } from "../../lib/io-concurrency";
 import { expect, it, vi } from "vitest";
 import { client } from "../../lib/desktop";
 import { AnnotationSession } from "./annotation-session";
@@ -165,6 +166,7 @@ async function fixture() {
   });
   const adapter: DesktopClient = {
     ...client,
+    bootstrap: async () => ({ ...await client.bootstrap(), ioCapabilities: ioCapabilities(17) }),
     importLocal: vi.fn(async (paths) => paths.map(file)),
     retainLocal: vi.fn(async () => {}),
     openAudio: vi.fn(async (id) => {

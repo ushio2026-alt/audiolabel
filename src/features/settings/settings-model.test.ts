@@ -45,3 +45,5 @@ it("defaults the ruler selection on for legacy settings and respects a saved opt
 it("exposes all disk read limits together in advanced settings search", () => {
   expect(searchSettings("并发").map(item => item[0])).toEqual(["catalogConcurrency", "checkConcurrency", "repairPreflightConcurrency"]);
 });
+
+it("removes the unused extension editor from navigation and search", () => { expect(searchSettings("扩展配置")).toEqual([]); });

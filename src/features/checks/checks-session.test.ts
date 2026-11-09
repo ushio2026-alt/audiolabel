@@ -78,7 +78,7 @@ it("keeps a bounded read window so one slow file does not serialize the scan", a
   finally { session.cancel(); pending.forEach(resolve => resolve(report())); await run; }
   expect(session.getSnapshot().scanned).toBe(0);
 });
-it.each([1, 2, 4, 8, 16])("uses configured concurrency %s for checks while preserving source order and result limits", async concurrency => {
+it.each([1, 2, 4, 8, 16, 32])("uses configured concurrency %s for checks while preserving source order and result limits", async concurrency => {
   vi.useFakeTimers();
   try {
     let active = 0, peak = 0;
