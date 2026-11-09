@@ -4,6 +4,7 @@ import { root, platforms, run, git, readVersion } from "./lib.mjs";
 import { collectArtifacts } from "./artifacts.mjs";
 import { requireEnvironment } from "./preflight.mjs";
 import { bundleWithRetry } from "./bundle.mjs";
+import { prepareTools } from "./tools.mjs";
 
 export async function packagePlatform(platform) {
   let locked = false;
@@ -40,6 +41,7 @@ export async function packagePlatform(platform) {
     process.env.CARGO_PROFILE_DEV_DEBUG ??= "0";
     process.env.CARGO_PROFILE_TEST_DEBUG ??= "0";
     process.env.CARGO_INCREMENTAL ??= "0";
+    await prepareTools(platform);
     run("npm", ["ci"]);
     // Check the actual platform CLI before spending time compiling Rust.
     run(process.execPath, ["scripts/desktop.mjs", "--version"]);
@@ -52,7 +54,7 @@ export async function packagePlatform(platform) {
     const config = `packaging/tauri.${platform}.json`;
     const options = ["--target", target, "--config", config, "--ci"];
     run(process.execPath, ["scripts/desktop.mjs", "build", ...options, "--no-bundle", "--", "--locked"]);
-    await bundleWithRetry({ command: process.execPath, args: ["scripts/desktop.mjs", "bundle", ...options, "--bundles", spec.bundles.join(",")], bundleDir });
+    await bundleWithRetry({ command: process.execPath, args: ["scripts/desktop.mjs", "bundle", ...options, "--bundles", spec.bundles.join(",")], bundleDir, binaryPath: join(process.env.CARGO_TARGET_DIR, target, "release", platform === "windows" ? "AudioLabel.exe" : "AudioLabel") });
     const outputDir = join(root, "packaging/out", target);
     const artifacts = await collectArtifacts({ bundleDir, outputDir, extensions: spec.extensions, version, target, sha, dirty, inPlace: inCI });
     if (inCI && process.env.GITHUB_OUTPUT) {

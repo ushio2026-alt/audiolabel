@@ -42,7 +42,7 @@ node packaging/macos.mjs --check-env --target x86_64-apple-darwin
 
 每个命令探测限时 10 秒，输出最多 1 MiB；只调用查询命令与读取系统文件。Linux 修复命令以本项目 Ubuntu 22.04 基线为准，其它发行版按提示文档映射包名。Rust 修复命令沿用打包选择的项目内 `.tools` 工具链目录，避免误修全局工具链。命令已安装但执行失败、超时也会明确显示为不可用；先检查 PATH、权限及工具链选择，再决定是否重新安装。
 
-这一步确认主要构建依赖可发现，不保证链接成功、网络下载可用、SDK 许可已接受、签名/公证凭据有效或应用可运行。NSIS 等由 Tauri 在打包阶段获取的工具不要求提前手装；Windows WebView2 的运行环境也不作为纯打包预检查的阻断项。
+这一步确认主要构建依赖可发现，不保证链接成功、网络下载可用、SDK 许可已接受、签名/公证凭据有效或应用可运行。NSIS 等打包工具不要求提前手装；入口会在编译前通过 GitHub 官方 Release API 获取锁定的必需工具并校验大小和 SHA-256，随后交给 Tauri 使用。Windows WebView2 的运行环境也不作为纯打包预检查的阻断项。
 
 macOS 可显式选择目标（先安装对应 Rust target）：
 
@@ -85,7 +85,7 @@ Clippy 使用仓库当前默认 lint 级别；error 会失败，既有 warning �
 
 本地入口默认执行公共＋原生全部检查，没有跳过检查的命令行开关。CI 平台任务通过 `AUDIOLABEL_COMMON_CHECKS_SHA` 引用上游已通过的公共检查：必须在 GitHub Actions 中、SHA 与当前 HEAD 一致、初始工作区干净，才省略公共检查。该变量是本仓库工作流内部约定，不用于本地快捷打包。
 
-任何阶段最终失败都返回非零退出码，后续编译、打包及上传不会执行。仅 Tauri 打包下载遇到 HTTP 429 / 5xx 时，间隔 5、15、30 秒最多重试 3 次；不重跑已经通过的检查与 Release 编译。每次尝试前清除当前 target 的部分安装包，保留 Tauri 自身校验的工具缓存；配置错误、校验和不匹配、404 和进程信号终止不重试。打包前清除当前 target 的旧 bundle 目录；只有找到所有要求格式才整理产物。本地 `packaging/out/.audiolabel-package.lock` / CI `target/.audiolabel-package.lock` 防止同一工作区同时运行多个打包过程。进程被强制终止后，确认没有打包进程再删除遗留锁。
+任何阶段最终失败都返回非零退出码，后续编译、打包及上传不会执行。仅 Tauri 打包下载遇到 HTTP 429 / 5xx 时，间隔 5、15、30 秒最多重试 3 次；不重跑已经通过的检查与 Release 编译。每次尝试前清除当前 target 的部分安装包并恢复未被 Tauri 改写的原始可执行文件，结束时也恢复该文件；保留经过校验的工具缓存。配置错误、校验和不匹配、404 和进程信号终止不重试。打包前清除当前 target 的旧 bundle 目录；只有找到所有要求格式才整理产物。本地 `packaging/out/.audiolabel-package.lock` / CI `target/.audiolabel-package.lock` 防止同一工作区同时运行多个打包过程。进程被强制终止后，确认没有打包进程再删除遗留锁。
 
 ## GitHub Actions
 
@@ -137,6 +137,12 @@ CI 直接使用 `target/<Rust target>/release/bundle/` 中的安装包，不复�
 GitHub artifact 下载解压后，Linux AppImage 可能需要先执行 `chmod +x AudioLabel*.AppImage` 再启动；DMG 和 Windows 安装包按各系统常规方式打开。
 
 Windows 当前未配置可信发行者签名，macOS 仅 ad-hoc；没有启用公证或应用内自动更新。公开分发前需另行接入签名凭据并完成各系统实机安装、升级、卸载与音频/文件验收。产物不会包含用户 WAV、TSV 或配置目录。
+
+## 打包工具下载
+
+Windows NSIS 与插件、Linux AppRun 与 linuxdeploy 的官方资产 ID、大小和 SHA-256 固定在 `packaging/tools.json`，与 npm 锁定的 Tauri CLI 版本一起维护。来源与缓存布局对应 [Tauri CLI 2.11.5 的 bundler 实现](https://github.com/tauri-apps/tauri/tree/tauri-cli-v2.11.5/crates/tauri-bundler/src/bundle)。Windows/Linux 配置启用 `useLocalToolsDir`，工具仅写入当前 Cargo target 下的 `.tauri` 缓存，不进入 Release 上传列表。已有下载必须重新校验后才能复用。
+
+CI 在原生编译前单独准备工具，仅该步骤获得用于下载的 GitHub 令牌；令牌只用于官方 API，不随重定向传给下载 CDN，也不传给后续 npm/Rust 构建步骤。本地入口调用相同准备逻辑，无令牌也可下载公开资产。下载最多尝试 4 次，每次请求和正文合计限时 120 秒，等待总计 21 秒；只重试临时 HTTP/传输失败，大小/哈希错误立即停止。文件验证成功后才替换下载缓存，单资产最多 32 MiB。升级 CLI 时需同时核对并更新工具清单，不能静默使用不匹配的工具。
 
 
 ### Windows 安装范围与权限

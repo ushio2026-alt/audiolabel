@@ -10,14 +10,18 @@ function fixture(t, failures, message = "Downloading https://example.invalid/too
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bundleDir = join(dir, "bundle");
   const counter = join(dir, "count");
+  const binaryPath = join(dir, "AudioLabel.exe");
+  writeFileSync(binaryPath, "original executable");
   mkdirSync(bundleDir);
   writeFileSync(join(bundleDir, "stale.exe"), "old installer");
   const script = join(dir, "bundler.mjs");
   writeFileSync(script, `
     import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
     import { join } from "node:path";
-    const [dir, counter, failures, message] = process.argv.slice(2);
+    const [dir, counter, failures, message, binary] = process.argv.slice(2);
     if (existsSync(dir)) { console.error("stale or partial bundle survived"); process.exit(2); }
+    if (readFileSync(binary, "utf8") !== "original executable") { console.error("patched executable survived"); process.exit(2); }
+    writeFileSync(binary, "patched by bundler");
     const count = existsSync(counter) ? Number(readFileSync(counter, "utf8")) + 1 : 1;
     writeFileSync(counter, String(count));
     mkdirSync(dir);
@@ -29,9 +33,9 @@ function fixture(t, failures, message = "Downloading https://example.invalid/too
   `);
   const waits = [];
   return {
-    bundleDir, waits,
+    bundleDir, waits, binaryPath,
     count: () => Number(readFileSync(counter, "utf8")),
-    run: () => bundleWithRetry({ command: process.execPath, args: [script, bundleDir, counter, String(failures), message], bundleDir, wait: async ms => { waits.push(ms); } }),
+    run: () => bundleWithRetry({ command: process.execPath, args: [script, bundleDir, counter, String(failures), message, binaryPath], bundleDir, binaryPath, wait: async ms => { waits.push(ms); } }),
   };
 }
 
@@ -41,6 +45,7 @@ test("bundle retries transient downloads and removes stale and partial installer
   assert.equal(item.count(), 3);
   assert.equal(item.waits.length, 2);
   assert.deepEqual(readdirSync(item.bundleDir), ["installer.exe"]);
+  assert.equal(readFileSync(item.binaryPath, "utf8"), "original executable");
 });
 
 test("bundle gives up after bounded download retries", async t => {
@@ -49,6 +54,7 @@ test("bundle gives up after bounded download retries", async t => {
   assert.equal(item.count(), 4);
   assert.equal(item.waits.length, 3);
   assert.ok(item.waits.every(ms => ms > 0) && item.waits.reduce((a, b) => a + b, 0) <= 60000);
+  assert.equal(readFileSync(item.binaryPath, "utf8"), "original executable");
 });
 
 for (const message of [
