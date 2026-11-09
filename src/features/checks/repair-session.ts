@@ -1,3 +1,4 @@
+import { readWindow } from "../../lib/read-window";
 import type { DesktopClient, RepairPlan, TemplateRef } from "../../lib/contracts";
 import { errorText } from "../../lib/desktop";
 import type { CheckResult } from "./checks-session";
@@ -32,24 +33,30 @@ export class RepairSession {
   async prepare() {
     const generation = ++this.generation;
     this.stopRequested = false; this.entries = [];
+    this.patch({ phase: "loading", prepared: 0, rows: 0, error: "", added: [], removed: [], targetFields: [] });
+    let rows = 0, publishedAt = 0;
+    let targetFields: string[] = [];
     const added = new Set<string>(), removed = new Set<string>();
     // Reuse repeated field arrays across files; only metadata and revisions are retained.
     const lists = new Map<string, string[]>();
     const intern = (list: string[]) => { const key = JSON.stringify(list); const found = lists.get(key); if (found) return found; lists.set(key, list); return list; };
     try {
       if (!this.issues.length || this.issues.length > 50000) throw new Error("转换范围须为 1–50000 个文件");
-      for (const issue of this.issues) {
-        const plan = await this.plan(issue.fileId, this.reference);
+      for await (const { item: issue, value: plan } of readWindow(this.issues, issue => this.plan(issue.fileId, this.reference), () => generation === this.generation)) {
         if (generation !== this.generation) return;
         if (plan.revision !== issue.revision) throw new Error(`${issue.fileName}：文件已变化，请重新检查后转换`);
-        if (this.entries.length && JSON.stringify(plan.targetFields) !== JSON.stringify(this.state.targetFields)) throw new Error("目标模板已变化，请重新检查");
+        if (this.entries.length && JSON.stringify(plan.targetFields) !== JSON.stringify(targetFields)) throw new Error("目标模板已变化，请重新检查");
         for (const field of plan.addedFields) added.add(field);
         for (const field of plan.removedFields) removed.add(field);
         this.entries.push({ issue, plan: { ...plan, currentFields: intern(plan.currentFields), targetFields: intern(plan.targetFields), addedFields: intern(plan.addedFields), removedFields: intern(plan.removedFields) } });
-        this.patch({ prepared: this.entries.length, rows: this.state.rows + plan.rows, added: [...added], removed: [...removed], targetFields: intern(plan.targetFields), current: issue.fileName });
+        rows += plan.rows; targetFields = intern(plan.targetFields);
+        if (Date.now() - publishedAt >= 100 || this.entries.length === this.issues.length) {
+          this.patch({ prepared: this.entries.length, rows, added: [...added], removed: [...removed], targetFields, current: issue.fileName });
+          publishedAt = Date.now();
+        }
       }
-      this.patch({ phase: "confirm", current: "" });
-    } catch (error) { if (generation === this.generation) this.patch({ phase: "error", error: errorText(error) }); }
+      if (generation === this.generation) this.patch({ phase: "confirm", current: "" });
+    } catch (error) { if (generation === this.generation) this.patch({ phase: "error", prepared: this.entries.length, rows, added: [...added], removed: [...removed], targetFields, error: errorText(error) }); }
   }
   async confirm() {
     if (this.state.phase !== "confirm") return;

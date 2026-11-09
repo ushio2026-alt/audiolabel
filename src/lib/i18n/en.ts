@@ -1,4 +1,6 @@
 export const english: Record<string, string> = {
+  "待读取": "Not yet read",
+  "文件摘要读取未完成，请重新加载工作区重试：{0}": "File summaries could not be completed. Reload the workspace to retry: {0}",
   "标注文件已删除，数据库缓存或操作历史更新失败": "Annotation file deleted, but the database cache or history could not be updated.",
   "标注文件已删除": "Annotation file deleted",
   "永久删除此标注文件，不移入废纸篓，不能撤销。原音频、已有备份及锁文件保留。": "Permanently deletes this annotation file without moving it to Trash. This cannot be undone. The audio, existing backups and lock file are kept.",

@@ -41,7 +41,8 @@ export function ChecksPane({ client, repair, files, activeId, template, document
   };
   useEffect(() => () => session.dispose(), [session]);
   useEffect(() => { if (!enabled) session.cancel(); }, [enabled, session]);
-  useEffect(() => { session.cancel(); }, [files, reloadVersion, session]);
+  const fileScope = files.map(file => file.id).join("\0");
+  useEffect(() => { session.cancel(); }, [fileScope, reloadVersion, session]);
   const run = () => {
     setPage(0); setLocateError(""); setCheckedVersion(documentVersion);
     void session.run(scope === "current" ? files.filter(file => file.id === activeId) : files, templateRef(template), { ...options, maxIssues });

@@ -38,15 +38,30 @@ it("stops between files without abandoning a committed in-flight write", async (
  expect(session.getSnapshot()).toMatchObject({phase:"stopped",completed:1});expect(repair).toHaveBeenCalledTimes(1);
 });
 it("disposal discards late plans and never starts more reads or writes", async () => {
- let finish!: (value:RepairPlan)=>void;
- const planning=vi.fn(()=>new Promise<RepairPlan>(resolve=>{finish=resolve;})), repair=vi.fn();
+ const pending: ((value:RepairPlan)=>void)[] = [];
+ const planning=vi.fn(()=>new Promise<RepairPlan>(resolve=>{pending.push(resolve);})), repair=vi.fn();
  const session=new RepairSession(issues,reference,planning,repair);
- const preparing=session.prepare();session.dispose();finish(plan("a"));await preparing;await session.confirm();
- expect(planning).toHaveBeenCalledTimes(1);expect(repair).not.toHaveBeenCalled();
+ const preparing=session.prepare();session.dispose();pending.forEach(resolve => resolve(plan("a")));await preparing;await session.confirm();
+ expect(planning).toHaveBeenCalledTimes(3);expect(repair).not.toHaveBeenCalled();
 });
 it("scope disposal during a write prevents the next file from being converted", async () => {
  let finish!: (value:{backup:string})=>void;
  const repair=vi.fn(()=>new Promise<{backup:string}>(resolve=>{finish=resolve;}));
  const session=new RepairSession(issues,reference,adapter,repair);await session.prepare();const run=session.confirm();session.dispose();finish({backup:"/a.backup"});await run;
  expect(repair).toHaveBeenCalledTimes(1);
+});
+it("bounds concurrent preflight and throttles updates without parallelizing writes", async () => {
+ vi.useFakeTimers();
+ try {
+  const targets = Array.from({length:100}, (_, i) => ({...issues[0], fileId:String(i),revision:String(i)}));
+  let active=0, peak=0;
+  const planning = async (id:string) => { active++;peak=Math.max(peak,active);await new Promise(resolve=>setTimeout(resolve,10));active--;return plan(id); };
+  const repair = vi.fn(async()=>({backup:"/backup"}));
+  const session = new RepairSession(targets,reference,planning,repair), notify=vi.fn();session.subscribe(notify);
+  const start=Date.now(), run=session.prepare(); await vi.runAllTimersAsync();await run;
+  expect(Date.now()-start).toBe(250);expect(peak).toBe(4);
+  expect(notify.mock.calls.length).toBeLessThan(10);
+  expect(session.getSnapshot()).toMatchObject({phase:"confirm",prepared:100,rows:200});
+  expect(repair).not.toHaveBeenCalled();
+ } finally { vi.useRealTimers(); }
 });

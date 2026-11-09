@@ -108,7 +108,9 @@ export class AnnotationSession {
       this.listeners.delete(listener);
     };
   };
+  private catalogIds = new Set<string>();
   private patch(patch: Partial<SessionSnapshot>) {
+    if (patch.files) this.catalogIds = new Set(patch.files.map(file => file.id));
     this.state = { ...this.state, ...patch };
     this.listeners.forEach((fn) => fn());
   }
@@ -260,11 +262,22 @@ export class AnnotationSession {
     this.updateCatalog(files);
     return success;
   }
+  /** Metadata hydration must not overwrite opened/edited rows or invalidate checks. */
+  hydrateSummaries(files: FileItem[]) {
+    const counts = { ...this.state.counts }, durations = { ...this.state.durations }, fileErrors = { ...this.state.fileErrors };
+    for (const file of files) {
+      if (!file.summary || counts[file.id] !== undefined) continue;
+      counts[file.id] = file.summary.rows;
+      if (file.summary.duration !== null) durations[file.id] = file.summary.duration;
+      fileErrors[file.id] = file.summary.error ?? undefined;
+    }
+    this.patch({ counts, durations, fileErrors });
+  }
   private updateCatalog(files: FileItem[]) {
     this.patch({
       files,
       counts: Object.fromEntries(
-        files.map((f) => [
+        files.filter(f => f.id === this.state.active?.id || !f.summaryPending || f.summary).map((f) => [
           f.id,
           f.id === this.state.active?.id
             ? (this.state.opened?.document?.rows.length ?? 0)
@@ -750,7 +763,7 @@ export class AnnotationSession {
   async repairFormat(fileId: string, reference: TemplateRef, plan: RepairPlan): Promise<{ backup: string }> {
     if (!this.available()) throw new Error(this.state.error?.message ?? "请先完成当前操作");
     const { boot } = this.state;
-    if (!boot || !this.state.files.some(file => file.id === fileId) ||
+    if (!boot || !this.catalogIds.has(fileId) ||
       (boot.template.id !== reference.id || (boot.template.revision ?? 1) !== reference.revision)) throw new Error("工作区或模板已切换，请重新检查");
     if (!this.client.repairAnnotationFormat) throw new Error("当前环境不支持格式转换");
     this.patch({ phase: "saving", error: undefined });
@@ -759,7 +772,7 @@ export class AnnotationSession {
       const active = this.state.active?.id === fileId;
       if (active) { this.edits = []; this.cursor = 0; }
       this.patch({
-        activity: result.activity ?? this.state.activity,
+        activity: result.activityDelta ? [result.activityDelta, ...this.state.activity.filter(entry => entry.id !== result.activityDelta!.id)].slice(0, 1000) : result.activity ?? this.state.activity,
         opened: active && this.state.opened?.document ? { ...this.state.opened, document: result.document } : this.state.opened,
         counts: { ...this.state.counts, [fileId]: result.document.rows.length },
         ...(active ? { selected: null, ...this.historyState() } : {}),

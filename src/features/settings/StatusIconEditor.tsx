@@ -58,7 +58,7 @@ export function StatusIconEditor({ value = {}, size = 16, onChange }: { value?: 
   return <div className="status-icon-editor">
     <p className="setting-hint">{t("静态图片支持 PNG、JPG、SVG；动态图支持 GIF、WebM（需系统支持），每个文件最多 15MB。确认后自动保存。")}</p>
     <input ref={input} type="file" hidden accept=".png,.jpg,.jpeg,.svg,.gif,.webm" aria-label={t("选择状态图标文件")} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void load(file); }} />
-    {(Object.keys(statusLabels) as FileStatus[]).map(status => <div className="status-icon-setting" key={status}>
+    {(Object.keys(statusLabels) as FileStatus[]).filter(status => status !== "loading").map(status => <div className="status-icon-setting" key={status}>
       <span className="status-icon-name"><FileStatusIcon status={status} icons={value} size={size} />{t(statusLabels[status])}</span>
       <Button variant="outline" disabled={busy} onClick={() => choose(status)} aria-label={t("选择图标：{0}", [t(statusLabels[status])])}><ImagePlus size={15} />{t("选择图片")}</Button>
       {typeof value[status] === "object" && <Button variant="outline" disabled={busy} onClick={()=>void edit(status)} aria-label={t("调整动态图：{0}",[t(statusLabels[status])])}>{t("调整显示")}</Button>}

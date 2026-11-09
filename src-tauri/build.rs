@@ -34,6 +34,7 @@ fn main() {
 
             "preview_labels",
             "check_annotations",
+            "read_file_summaries",
             "export_logs",
             "play_audio",
             "stop_audio",

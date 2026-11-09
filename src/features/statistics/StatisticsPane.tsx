@@ -148,6 +148,7 @@ export function StatisticsPane({
     setDraftCondition(current=>({...current,field:resolve(current.field)}));
     setSelectedGroup(undefined);setDiscovered([]);setFieldValues({});
   }, [template]);
+  const fileScope = tab?.files.map(file => file.id).join("\0");
   useEffect(() => () => session.dispose(), [session]);
   useEffect(() => {
     session.setActive(enabled);
@@ -185,7 +186,7 @@ export function StatisticsPane({
     tab?.id,
     tab?.revision,
     reloadVersion,
-    tab?.files,
+    fileScope,
     scope,
     scope === "file" ? activeId : undefined,
     version,

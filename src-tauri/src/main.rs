@@ -268,7 +268,7 @@ async fn import_local(state: tauri::State<'_, State>, paths: Vec<String>, on_pro
         }
         let mut last = std::time::Instant::now();
         let mut phase = None;
-        let catalog = r.project.import_catalog_with_progress(paths, &r.database, &r.template, |progress| {
+        let catalog = r.project.import_files_with_progress(paths, &r.database, |progress| {
             let boundary = phase != Some(progress.phase) || progress.total == Some(progress.completed);
             if boundary || last.elapsed() >= std::time::Duration::from_millis(100) {
                 phase = Some(progress.phase);
@@ -490,13 +490,21 @@ async fn preview_annotation_format(state: tauri::State<'_, State>, value: Value,
 }
 #[tauri::command]
 async fn plan_annotation_repair(state: tauri::State<'_, State>, file_id: String, template: audiolabel_core::templates::TemplateRef) -> Result<document::RepairPlan> {
-    job(&state, "plan_annotation_repair", move |r| {
-        if audiolabel_core::templates::TemplateRef::from(&r.template) != template { return Err(AppError::new("TemplateConflict", "模板已切换，请重新检查")); }
-        document::plan_repair(&AnnotationFiles::from_config(&r.config)?.path(&r.project.path(&file_id)?), &r.template)
-    }).await
+    let runtime = state.runtime.clone();
+    state.check_tasks.spawn(file_id.len() + 256, Priority::Background, move |context| {
+        let (path, current, root) = {
+            let r = runtime.lock().map_err(|_| AppError::new("Runtime", "运行状态不可用"))?;
+            if audiolabel_core::templates::TemplateRef::from(&r.template) != template { return Err(AppError::new("TemplateConflict", "模板已切换，请重新检查")); }
+            (AnnotationFiles::from_config(&r.config)?.path(&r.project.path(&file_id)?), r.template.clone(), r.config_dir.clone())
+        };
+        context.checkpoint()?;
+        let _guard = audiolabel_core::template_migration::read_guard(&root)?;
+        document::plan_repair(&path, &current)
+    })?.await
 }
 #[derive(Serialize)]
-struct RepairSaved { document: Document, backup: String, warnings: Vec<String>, activity: Option<Vec<audiolabel_core::database::AnnotationActivity>> }
+#[serde(rename_all = "camelCase")]
+struct RepairSaved { document: Document, backup: String, warnings: Vec<String>, activity: Option<Vec<audiolabel_core::database::AnnotationActivity>>, activity_delta: Option<audiolabel_core::database::AnnotationActivity> }
 #[tauri::command]
 async fn repair_annotation_format(state: tauri::State<'_, State>, file_id: String, template: audiolabel_core::templates::TemplateRef, expected_revision: String) -> Result<RepairSaved> {
     job(&state, "repair_annotation_format", move |r| {
@@ -504,8 +512,11 @@ async fn repair_annotation_format(state: tauri::State<'_, State>, file_id: Strin
         let result = document::repair_at(&AnnotationFiles::from_config(&r.config)?.path(&r.project.path(&file_id)?), &r.template, &expected_revision)?;
         let mut warnings = vec![];
         if r.database.index_document(&file_id, &result.document.revision, result.document.rows.len()).is_err() { warnings.push("标注已转换，数据库缓存更新失败".into()); }
-        let activity = record_activity(r, &file_id, &result.document, "修复为模板格式", &mut warnings);
-        Ok(RepairSaved { document: result.document, backup: result.backup, warnings, activity })
+        let activity_delta = match r.database.record_annotation_entry(&file_id, &result.document.revision, result.document.rows.len(), "修复为模板格式") {
+            Ok(entry) => Some(entry),
+            Err(_) => { warnings.push("文件已保存，但操作历史持久化失败".into()); None }
+        };
+        Ok(RepairSaved { document: result.document, backup: result.backup, warnings, activity: None, activity_delta })
     }).await
 }
 #[tauri::command]
@@ -545,6 +556,28 @@ async fn preview_labels(
         )
     })
     .await
+}
+/// Small batches amortize IPC without retaining documents or blocking the runtime mutex.
+#[tauri::command]
+async fn read_file_summaries(state: tauri::State<'_, State>, workspace: String, file_ids: Vec<String>) -> Result<Vec<FileItem>> {
+    if file_ids.is_empty() || file_ids.len() > 64 { return Err(AppError::new("SummaryLimit", "每批摘要须为 1–64 个文件")); }
+    let runtime = state.runtime.clone();
+    state.check_tasks.spawn(file_ids.iter().map(String::len).sum::<usize>() + 256, Priority::Background, move |context| {
+        let (items, template, settings, root) = {
+            let r = runtime.lock().map_err(|_| AppError::new("Runtime", "运行状态不可用"))?;
+            let (template, _) = r.template_workspaces.get(&workspace).ok_or_else(|| AppError::new("StaleWorkspace", "工作区已关闭或尚未绑定模板"))?;
+            let items = file_ids.into_iter().map(|id| {
+                let path = r.project.path(&id)?;
+                Ok(FileItem { id, name: path.file_name().unwrap_or_default().to_string_lossy().into(), path: path.to_string_lossy().into(), source_id: "local".into(), summary: None })
+            }).collect::<Result<Vec<_>>>()?;
+            (items, template.clone(), AnnotationFiles::from_config(&r.config)?, r.config_dir.clone())
+        };
+        let _guard = audiolabel_core::template_migration::read_guard(&root)?;
+        items.into_iter().map(|item| {
+            context.checkpoint()?;
+            Ok(Project::summarize(item, &template, &settings))
+        }).collect()
+    })?.await
 }
 #[tauri::command]
 async fn check_annotations(
@@ -1010,7 +1043,8 @@ fn main() {
                 commands: background_tasks.group(1)?,
                 audio_tasks: background_tasks.group(2)?,
                 device_tasks: background_tasks.group(1)?,
-                check_tasks: background_tasks.group(1)?,
+                // Bound disk reads separately from CPU workers and foreground commands.
+                check_tasks: background_tasks.group(2)?,
                 open_generation: Arc::new(AtomicU64::new(0)),
                 analysis_generation: Arc::new(AtomicU64::new(0)),
                 statistics: audiolabel_core::statistics::Statistics::new(background_tasks.clone())?,
@@ -1050,6 +1084,7 @@ fn main() {
             plan_annotation_deletion,
             delete_annotation_file,
             check_annotations,
+            read_file_summaries,
             export_logs,
             play_audio,
             stop_audio,

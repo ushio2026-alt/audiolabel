@@ -158,6 +158,9 @@ impl Database {
     }
     /// Call only after the source file committed; audit/index failure must not misreport a file write as failed.
     pub fn record_annotation(&self, id: &str, revision: &str, count: usize, action: &str) -> Result<()> {
+        self.record_annotation_id(id, revision, count, action).map(|_| ())
+    }
+    fn record_annotation_id(&self, id: &str, revision: &str, count: usize, action: &str) -> Result<i64> {
         if action.is_empty() || action.len() > 128 { return Err(crate::AppError::new("InvalidActivity", "操作描述无效")); }
         let tx = self.connection.unchecked_transaction()?;
         tx.execute("INSERT INTO annotation_activity(asset_id,action,revision,row_count) VALUES(?1,?2,?3,?4)", params![id,action,revision,count as i64])?;
@@ -165,7 +168,12 @@ impl Database {
         tx.execute("INSERT INTO annotation_recency(asset_id,sequence) VALUES(?1,?2) ON CONFLICT(asset_id) DO UPDATE SET sequence=excluded.sequence",params![id,sequence])?;
         tx.execute("DELETE FROM annotation_activity WHERE sequence NOT IN (SELECT sequence FROM annotation_activity ORDER BY sequence DESC LIMIT 1000)",[])?;
         tx.commit()?;
-        Ok(())
+        Ok(sequence)
+    }
+    /// A conversion returns its new audit entry, not the entire 1000-entry history per file.
+    pub fn record_annotation_entry(&self, id: &str, revision: &str, count: usize, action: &str) -> Result<AnnotationActivity> {
+        let sequence = self.record_annotation_id(id, revision, count, action)?;
+        Ok(self.connection.query_row("SELECT h.sequence,a.id,a.display_name,a.path,h.action,h.saved_at,h.row_count FROM annotation_activity h JOIN assets a ON a.id=h.asset_id WHERE h.sequence=?1", [sequence], |r| Ok(AnnotationActivity { id:r.get(0)?, file_id:r.get(1)?, file_name:r.get(2)?, path:r.get(3)?, action:r.get(4)?, time:r.get(5)?, rows:r.get(6)? }))?)
     }
     /// Disk deletion already committed; a cache failure is reported as a warning by the caller.
     pub fn record_annotation_deletion(&self, id: &str, revision: &str) -> Result<()> {
@@ -195,6 +203,20 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn conversion_history_delta_is_the_committed_entry_and_preserves_full_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("index.db")).unwrap();
+        let id = db.register(Path::new("/fixture/a.wav"), "a.wav").unwrap();
+        db.record_annotation(&id, "one", 1, "保存").unwrap();
+        let entry = db.record_annotation_entry(&id, "two", 2, "转换").unwrap();
+        assert_eq!(entry.file_id, id); assert_eq!(entry.rows, 2); assert_eq!(entry.action, "转换");
+        let history = db.annotation_activity().unwrap();
+        assert_eq!(history.len(), 2); assert_eq!(history[0].id, entry.id);
+        assert_eq!(db.latest_annotated(std::slice::from_ref(&id)).unwrap(), Some(id));
+        assert!(db.record_annotation_entry("missing", "bad", 0, "转换").is_err());
+        assert_eq!(db.annotation_activity().unwrap().len(), 2);
+    }
     #[test]
     fn v3_recovers_only_known_latest_saves_and_migration_is_idempotent() {
         let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("old.sqlite3");

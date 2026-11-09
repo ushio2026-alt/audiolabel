@@ -1,3 +1,5 @@
+import { t } from "../../lib/i18n";
+import { readWindow } from "../../lib/read-window";
 import { errorText } from "../../lib/errors";
 import type { RecentSource } from "./recent-sources";
 import type { AnnotationDeletePlan, AppConfig, ImportProgress, DesktopClient, FileItem, TemplateRef, TemplateMigrationRequest, TemplateMigrationPlan, TemplateMigrationApplied } from "../../lib/contracts";
@@ -37,6 +39,8 @@ type Snapshot = {
   warning?: string;
   sourceProgress?: WorkspaceProgress;
   sourceName?: string;
+  summaryProgress?: WorkspaceProgress;
+  summaryName?: string;
 };
 /** Owns catalog isolation and navigation transactions; only the active audio is decoded. */
 export class WorkspaceSession {
@@ -45,6 +49,10 @@ export class WorkspaceSession {
   private serial = 0;
   private operating = false;
   private importAttempt = 0;
+  private summaryGeneration = 0;
+  private disposed = false;
+  resume() { this.disposed = false; void this.hydrateSummaries(); }
+  dispose() { this.disposed = true; ++this.summaryGeneration; this.listeners.clear(); }
   private migrationPlan?: {id:string;tabId:string};
   private views = new Map<string, Range>();
   constructor(
@@ -83,6 +91,7 @@ export class WorkspaceSession {
       return false;
     }
     this.operating = true;
+    ++this.summaryGeneration;
     this.patch({
       busy: foreground,
       operation: foreground ? (source ? "source" : "navigation") : undefined,
@@ -91,6 +100,8 @@ export class WorkspaceSession {
       warning: undefined,
       sourceProgress: undefined,
       sourceName: undefined,
+      summaryProgress: undefined,
+      summaryName: undefined,
     });
     try {
       await work();
@@ -109,14 +120,17 @@ export class WorkspaceSession {
           sourceProgress: undefined,
           sourceName: undefined,
         });
+      void this.hydrateSummaries();
     }
   }
   async configure(config: AppConfig) {
     if (this.operating) return { ok: false as const, error: { code: "Busy", message: "请等待当前操作完成" } };
+    ++this.summaryGeneration; this.patch({ summaryProgress: undefined });
     const before = this.annotations.getSnapshot().documentVersion;
     const result = await this.annotations.configure(config);
     const state = this.annotations.getSnapshot();
     if (result.ok && before !== state.documentVersion) this.patch({ tabs: this.state.tabs.map(tab => ({ ...tab, revision: tab.revision + 1, files: tab.files.map(file => ({ ...file, summary: { rows: state.counts[file.id] ?? 0, duration: file.summary?.duration ?? null, error: state.fileErrors[file.id] ?? null } })) })) });
+    void this.hydrateSummaries();
     return result;
   }
   private templateWorkspace(tab: WorkspaceTab) {
@@ -236,19 +250,21 @@ export class WorkspaceSession {
     const s = this.annotations.getSnapshot();
     let changed = false;
     const next = files.map((f) => {
+      if (f.summaryPending && s.counts[f.id] === undefined) return f;
       const summary = {
         rows: s.counts[f.id] ?? f.summary?.rows ?? 0,
         duration: s.durations[f.id] ?? f.summary?.duration ?? null,
         error: s.fileErrors[f.id] ?? null,
       };
       if (
+        !f.summaryPending &&
         summary.rows === f.summary?.rows &&
         summary.duration === f.summary?.duration &&
         summary.error === f.summary?.error
       )
         return f;
       changed = true;
-      return { ...f, summary };
+      return { ...f, summary, summaryPending: false };
     });
     return changed ? next : files;
   }
@@ -275,6 +291,46 @@ export class WorkspaceSession {
       // Recency is auxiliary: keep opening files and reach the normal retain/rollback path.
       this.patch({ warning: "最近标注位置读取失败；文件仍可正常打开，请稍后刷新工作区重试。" });
       return fallback;
+    }
+  }
+  /** Only the active workspace reads ahead; switching resumes its remaining unknowns. */
+  private async hydrateSummaries() {
+    const read = this.client.readFileSummaries;
+    const tab = this.state.tabs.find(tab => tab.id === this.state.activeId);
+    if (!read || !tab || this.disposed) return;
+    const generation = ++this.summaryGeneration;
+    const active = () => !this.disposed && generation === this.summaryGeneration && this.state.activeId === tab.id;
+    const captured = this.captureCatalog(tab.files);
+    const pending = captured.filter(file => file.summaryPending);
+    if (!pending.length) return;
+    const batches: string[][] = [];
+    for (let i = 0; i < pending.length; i += 64) batches.push(pending.slice(i, i + 64).map(file => file.id));
+    const workspace = this.templateWorkspace(tab);
+    let completed = captured.length - pending.length, publishedAt = 0;
+    const updates = new Map<string, FileItem>();
+    const publish = () => {
+      if (!active()) return;
+      const current = this.state.tabs.find(item => item.id === tab.id)!;
+      // Capture current edits before merging a delayed read. Known rows always win.
+      const files = this.captureCatalog(current.files).map(file => file.summaryPending && updates.has(file.id)
+        ? { ...file, summary: updates.get(file.id)!.summary, summaryPending: false } : file);
+      this.annotations.hydrateSummaries([...updates.values()]);
+      updates.clear();
+      this.patch({ tabs: this.state.tabs.map(item => item.id === tab.id ? { ...item, files } : item),
+        summaryName: tab.name, summaryProgress: completed < captured.length
+          ? { phase: "reading", completed, total: captured.length, discovered: captured.length } : undefined });
+      publishedAt = Date.now();
+    };
+    publish();
+    try {
+      for await (const { value: files } of readWindow(batches, ids => read(workspace, ids), active, 2)) {
+        for (const file of files) updates.set(file.id, file);
+        completed += files.length;
+        if (Date.now() - publishedAt >= 150 || completed === captured.length) publish();
+      }
+      if (active()) { publish(); this.patch({ summaryProgress: undefined }); }
+    } catch (error) {
+      if (active()) { publish(); this.patch({ summaryProgress: undefined, warning: t("文件摘要读取未完成，请重新加载工作区重试：{0}", [errorText(error)]) }); }
     }
   }
   private async importCatalog(paths: string[], name: string) {
@@ -474,9 +530,13 @@ export class WorkspaceSession {
     });
     if (!ok) throw new Error(this.state.error || "请先完成当前操作，保存或放弃标注编辑。");
   }
+  private catalogIds = new WeakMap<FileItem[], Set<string>>();
   recordAnnotation(fileId: string) {
     const tab = this.state.tabs.find((tab) => tab.id === this.state.activeId);
-    if (!tab?.files.some((file) => file.id === fileId)) return;
+    if (!tab) return;
+    let ids = this.catalogIds.get(tab.files);
+    if (!ids) { ids = new Set(tab.files.map(file => file.id)); this.catalogIds.set(tab.files, ids); }
+    if (!ids.has(fileId)) return;
     this.patch({
       tabs: this.state.tabs.map((item) =>
         item.id === tab.id ? { ...item, lastAnnotatedId: fileId } : item,

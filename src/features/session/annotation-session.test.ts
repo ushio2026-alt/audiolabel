@@ -608,3 +608,17 @@ it('keeps valid undo history after rollback recovery and clears it after recover
  f.adapter.recoverTemplateMigration=vi.fn().mockResolvedValue({template:{...before.boot!.template,revision:99},config:before.boot!.config,document:{...before.opened!.document!,revision:'committed-migration'},documentError:null});
  await f.session.recoverTemplateMigration();expect(f.session.getSnapshot().canUndo).toBe(false);
 });
+it("merges only the committed conversion history delta without losing earlier activity", async () => {
+  const f = await fixture();
+  await f.session.activateFiles([{id:"a",name:"a.wav",path:"/a.wav",sourceId:"test"}], "a");
+  const template = f.session.getSnapshot().boot!.template;
+  const reference = {id:template.id,revision:template.revision ?? 1};
+  const plan = {path:"/a.txt",format:"txt" as const,revision:"0",rows:0,currentFields:[],targetFields:[],removedFields:[],addedFields:[]};
+  const entry = {id:90001,fileId:"a",fileName:"a.wav",path:"/a.wav",action:"转换",time:"2026-11-09T00:00:00Z",rows:0};
+  f.adapter.repairAnnotationFormat = vi.fn(async()=>({document:{fields:[],rows:[],revision:"converted"},warnings:[],backup:"/a.backup",activityDelta:entry}));
+  const previous = f.session.getSnapshot().activity;
+  await f.session.repairFormat("a",reference,plan);
+  expect(f.session.getSnapshot().activity).toEqual([entry,...previous].slice(0,1000));
+  await f.session.repairFormat("a",reference,plan);
+  expect(f.session.getSnapshot().activity.filter(item => item.id===entry.id)).toHaveLength(1);
+});

@@ -1,3 +1,4 @@
+import { readWindow } from "../../lib/read-window";
 import { errorText } from "../../lib/errors";
 import type { FileItem, TemplateRef } from "../../lib/contracts";
 import defaults from "../../../config/defaults.json";
@@ -16,7 +17,7 @@ type Snapshot = {
   issues: CheckResult[]; issueCount: number; errors: number; warnings: number; error: string;
 };
 const initial = (): Snapshot => ({ phase: "idle", scanned: 0, total: 0, rows: 0, emptyFiles: 0, repairTargets: [], issues: [], issueCount: 0, errors: 0, warnings: 0, error: "" });
-/** One request in flight per panel; stale replies never publish or start the next file. */
+/** Bounded read-ahead; source order, result budgets and stale-response isolation are preserved. */
 export class ChecksSession {
   private version = 0;
   private state = initial();
@@ -44,12 +45,13 @@ export class ChecksSession {
     const publish = () => this.publish({ ...next, issues: [...retained], repairTargets: [...repairs.values()] });
     this.publish(next);
     let publishedAt = Date.now();
-    for (const file of input) {
-      let report: CheckReport;
-      try { report = await this.check(file.id, reference, { ...settings, maxIssues: Math.max(1, settings.maxIssues - retained.length) }); }
+    const read = async (file: FileItem): Promise<CheckReport> => {
+      try { return await this.check(file.id, reference, { ...settings, maxIssues: Math.max(1, settings.maxIssues - retained.length) }); }
       catch (error) {
-        report = { revision: "", rows: 0, issues: [{ row: null, severity: "error", message: errorText(error) }], issueCount: 1, errors: 1, warnings: 0 };
+        return { revision: "", rows: 0, issues: [{ row: null, severity: "error", message: errorText(error) }], issueCount: 1, errors: 1, warnings: 0 };
       }
+    };
+    for await (const { item: file, value: report } of readWindow(input, read, () => version === this.version)) {
       if (version !== this.version) return;
       // The native checker puts the file-level format issue first, even with a one-item budget.
       const formatIssue = report.issues.find(issue => issue.kind === "template-format");
@@ -65,6 +67,7 @@ export class ChecksSession {
         publish(); publishedAt = Date.now();
       }
     }
+    if (version !== this.version) return;
     next = { ...next, phase: "ready" };
     publish();
   }

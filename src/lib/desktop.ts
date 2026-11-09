@@ -17,6 +17,7 @@ import template from "../../config/templates/wake-word.json";
 import type {
   AppConfig,
   ImportProgress,
+  FileItem,
   AnnotationActivity,
   DesktopClient,
   LabelDocument,
@@ -54,9 +55,10 @@ const nativeClient: DesktopClient = {
   audioDevices: (rescan) => invoke("audio_devices", { rescan }),
   selectAudioDevice: (id) => invoke("select_audio_device", { id }),
   bootstrap: () => invoke("bootstrap"),
+  readFileSummaries: (workspace, fileIds) => invoke("read_file_summaries", { workspace, fileIds }),
   importLocal: async (paths, onProgress) => {
     const channel = new Channel<ImportProgress>(onProgress);
-    try { return await invoke("import_local", { paths, onProgress: channel }); }
+    try { return (await invoke<FileItem[]>("import_local", { paths, onProgress: channel })).map(file => ({ ...file, summaryPending: !file.summary })); }
     finally { channel.onmessage = () => {}; }
   },
   removeLocal: (fileId) => invoke("remove_local", { fileId }),

@@ -730,3 +730,65 @@ it("keeps the prior state on deletion conflict and refuses stale workspaces or d
   await expect(f.workspace.deleteAnnotationFile(tabId, "a", deletionPlan)).rejects.toThrow("工作区已切换");
   expect(f.adapter.deleteAnnotationFile).toHaveBeenCalledTimes(1);
 });
+
+it("opens the complete catalog before summaries and hydrates without changing the draft or file scope", async () => {
+  const f = await fixture();
+  const files: FileItem[] = Array.from({ length: 140 }, (_, i) => ({id: `lazy-${i}`, name: `${i}.wav`, path: `/${i}.wav`, sourceId: "test", summaryPending: true}));
+  vi.mocked(f.adapter.importLocal).mockResolvedValue(files);
+  const pending: { ids: string[]; finish: (files: FileItem[]) => void }[] = [];
+  f.adapter.readFileSummaries = vi.fn((_workspace: string, ids: string[]) => new Promise<FileItem[]>(resolve => pending.push({ ids, finish: resolve })));
+  expect(await f.workspace.openSource(["lazy"], "lazy")).toBe(true);
+  expect(f.workspace.getSnapshot().busy).toBe(false);
+  expect(f.workspace.getSnapshot().tabs[0].files).toHaveLength(140);
+  expect(f.session.getSnapshot().counts["lazy-1"]).toBeUndefined();
+  expect(pending).toHaveLength(2);
+  expect(pending.every(batch => batch.ids.length <= 64)).toBe(true);
+  const scope = f.session.getSnapshot().files;
+  f.session.setSelection([1, 2]); f.session.beginEdit();
+  const draft = f.session.getSnapshot().draft;
+  const respond = (batch: typeof pending[number]) => batch.finish(batch.ids.map(id => ({ ...files.find(file => file.id === id)!, summary: { rows: 3, duration: 5, error: null } })));
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1000);
+  try {
+    respond(pending[0]);
+    await vi.waitFor(() => expect(f.session.getSnapshot().counts["lazy-1"]).toBe(3));
+    expect(f.workspace.getSnapshot().summaryProgress?.completed).toBeLessThan(140);
+    await vi.waitFor(() => expect(pending).toHaveLength(3));
+    respond(pending[2]); respond(pending[1]);
+    await vi.waitFor(() => expect(f.workspace.getSnapshot().summaryProgress).toBeUndefined());
+    expect(f.session.getSnapshot().counts["lazy-139"]).toBe(3);
+    expect(f.session.getSnapshot().files).toBe(scope);
+    expect(f.session.getSnapshot().draft).toBe(draft);
+    expect(f.session.getSnapshot().selection).toEqual([1, 2]);
+    expect(f.workspace.getSnapshot().tabs[0].files.every(file => !file.summaryPending)).toBe(true);
+  } finally { clock.mockRestore(); f.workspace.dispose(); }
+});
+
+it("discards late summary batches after switching and resumes only unknown files on return", async () => {
+  const f = await fixture();
+  vi.mocked(f.adapter.importLocal).mockImplementation(async paths => paths.map(id => ({id, name:id, path:`/${id}.wav`, sourceId:"test", summaryPending:true})));
+  const pending: { ids: string[]; finish: (files: FileItem[]) => void }[] = [];
+  f.adapter.readFileSummaries = vi.fn((_workspace: string, ids: string[]) => new Promise<FileItem[]>(resolve => pending.push({ids, finish:resolve})));
+  await f.workspace.openSource(["old-active", "old-background"], "old");
+  const oldId = f.workspace.getSnapshot().activeId!;
+  await f.workspace.openSource(["new-active"], "new");
+  pending[0].finish([{id:"old-background", name:"old", path:"/old.wav", sourceId:"test", summary:{rows:99,duration:8,error:null}}]);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(f.session.getSnapshot().counts["old-background"]).toBeUndefined();
+  expect(f.workspace.getSnapshot().tabs[0].files[1].summaryPending).toBe(true);
+  await f.workspace.switchTab(oldId);
+  expect(pending).toHaveLength(2);
+  expect(pending[1].ids).toEqual(["old-background"]);
+  f.workspace.dispose(); pending[1].finish([]);
+});
+
+it("leaves the usable workspace and exposes summary failures without marking unread files pending annotation", async () => {
+  const f = await fixture();
+  vi.mocked(f.adapter.importLocal).mockResolvedValue(["first", "unknown"].map(id => ({id,name:id,path:`/${id}.wav`,sourceId:"test",summaryPending:true})));
+  f.adapter.readFileSummaries = vi.fn().mockRejectedValue(new Error("disk unavailable"));
+  expect(await f.workspace.openSource(["lazy"], "lazy")).toBe(true);
+  await vi.waitFor(() => expect(f.workspace.getSnapshot().warning).toContain("disk unavailable"));
+  expect(f.workspace.getSnapshot().summaryProgress).toBeUndefined();
+  expect(f.session.getSnapshot().counts.unknown).toBeUndefined();
+  expect(f.session.getSnapshot().active?.id).toBe("first");
+  f.workspace.dispose();
+});

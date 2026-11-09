@@ -64,7 +64,9 @@ impl LocalSource {
                     let entry = entry
                         .map_err(|_| AppError::new("SourceRead", "目录扫描失败，请检查访问权限"))?;
                     if entry.file_type().is_file() && is_wav(entry.path()) {
-                        found.insert(entry.path().canonicalize()?);
+                        // The root is canonical and WalkDir does not follow symlinks.
+                        // Avoid opening every WAV again just to canonicalize it (costly on Windows).
+                        found.insert(entry.path().to_path_buf());
                     }
                     visited += 1;
                     notify(visited, found.len());
@@ -141,6 +143,25 @@ impl Project {
         self.files = next;
         Ok(self.items())
     }
+    /// Publish the complete, sorted file list without waiting for per-file metadata.
+    /// Summaries can be read separately after the workspace becomes usable.
+    pub fn import_files_with_progress(&mut self, paths: Vec<String>, db: &Database, mut notify: impl FnMut(ImportProgress)) -> Result<Vec<FileItem>> {
+        let mut batch = Self::with_annotation_files(self.annotation_files.clone());
+        let files = batch.import_with_progress(paths, db, &mut notify)?;
+        self.files.extend(batch.files);
+        Ok(files)
+    }
+    pub fn summarize(mut item: FileItem, template: &crate::config::Template, settings: &crate::annotation_files::AnnotationFiles) -> FileItem {
+        let path = std::path::Path::new(&item.path);
+        let header = crate::audio::probe_duration(path).map_err(|error| error.message);
+        let doc = crate::document::read_limited_at(&settings.path(path), template, 4 * 1024 * 1024);
+        item.summary = Some(FileSummary {
+            rows: doc.as_ref().map(|d| d.rows.len()).unwrap_or(0),
+            duration: header.as_ref().ok().copied(),
+            error: header.err().or_else(|| doc.err().map(|e| e.message)),
+        });
+        item
+    }
     /// Publish a completed import and return only this batch's catalog. Existing authorization survives failure.
     pub fn import_catalog(
         &mut self,
@@ -210,18 +231,7 @@ impl Project {
         notify(ImportProgress { phase: ImportPhase::Reading, completed: 0, total: Some(total), discovered: total });
         items.into_iter().enumerate()
             .map(|(index, mut item)| {
-                let path = std::path::Path::new(&item.path);
-                let header = crate::audio::probe_duration(path).map_err(|error| error.message);
-                let doc = crate::document::read_limited_at(
-                    &settings.path(path),
-                    template,
-                    4 * 1024 * 1024,
-                );
-                item.summary = Some(FileSummary {
-                    rows: doc.as_ref().map(|d| d.rows.len()).unwrap_or(0),
-                    duration: header.as_ref().ok().copied(),
-                    error: header.err().or_else(|| doc.err().map(|e| e.message)),
-                });
+                item = Self::summarize(item, template, settings);
                 notify(ImportProgress { phase: ImportPhase::Reading, completed: index + 1, total: Some(total), discovered: total });
                 item
             })
@@ -243,6 +253,27 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn file_list_is_available_before_metadata_and_failed_import_keeps_authorization() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("index.db")).unwrap();
+        let template = serde_json::from_str(crate::config::DEFAULT_TEMPLATE).unwrap();
+        let settings = crate::annotation_files::AnnotationFiles::default();
+        let audio = dir.path().join("a.wav");
+        std::fs::write(&audio, b"invalid audio").unwrap();
+        let mut project = Project::default();
+        let mut phases = vec![];
+        let files = project.import_files_with_progress(vec![dir.path().to_string_lossy().into()], &db, |p| phases.push(p.phase)).unwrap();
+        assert_eq!(files.len(), 1);
+        assert!(files[0].summary.is_none());
+        assert!(!phases.contains(&ImportPhase::Reading));
+        assert_eq!(project.path(&files[0].id).unwrap(), audio.canonicalize().unwrap());
+        let summary = Project::summarize(files[0].clone(), &template, &settings);
+        assert!(summary.summary.unwrap().error.is_some());
+        assert!(project.import_files_with_progress(vec![dir.path().join("missing").to_string_lossy().into()], &db, |_| {}).is_err());
+        assert_eq!(project.items().len(), 1);
+        assert_eq!(std::fs::read(audio).unwrap(), b"invalid audio");
+    }
     #[test]
     fn import_progress_tracks_discovery_deduplication_and_read_errors() {
         let dir = tempfile::tempdir().unwrap();

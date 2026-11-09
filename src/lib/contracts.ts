@@ -148,6 +148,7 @@ export type Boot = {
   taskSourceAvailable: boolean;
 };
 export type FileItem = {
+  summaryPending?: boolean;
   id: string;
   name: string;
   path: string;
@@ -233,7 +234,7 @@ export interface DesktopClient {
   latestAnnotated?(fileIds: string[]): Promise<string | null>;
   previewAnnotationFormat?(value: Template, format: AnnotationFormat, row: Row): Promise<string>;
   planAnnotationRepair?(fileId: string, template: TemplateRef): Promise<RepairPlan>;
-  repairAnnotationFormat?(fileId: string, template: TemplateRef, expectedRevision: string): Promise<SavedLabels & { backup: string }>;
+  repairAnnotationFormat?(fileId: string, template: TemplateRef, expectedRevision: string): Promise<SavedLabels & { backup: string; activityDelta?: AnnotationActivity | null }>;
   revealFile(fileId: string): Promise<void>;
   planAnnotationDeletion?(fileId: string): Promise<AnnotationDeletePlan>;
   deleteAnnotationFile?(fileId: string, plan: AnnotationDeletePlan): Promise<SavedLabels>;
@@ -249,6 +250,7 @@ export interface DesktopClient {
   audioDevices(rescan: boolean): Promise<AudioDevices>;
   selectAudioDevice(id: string | null): Promise<void>;
   bootstrap(): Promise<Boot>;
+  readFileSummaries?(workspace: string, fileIds: string[]): Promise<FileItem[]>;
   importLocal(paths: string[], onProgress?: (progress: ImportProgress) => void): Promise<FileItem[]>;
   removeLocal(fileId: string): Promise<FileItem[]>;
   openAudio(fileId: string): Promise<Opened>;

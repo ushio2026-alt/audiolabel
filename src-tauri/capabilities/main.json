@@ -38,6 +38,7 @@
 
     "allow-preview-labels",
     "allow-check-annotations",
+    "allow-read-file-summaries",
     "allow-export-logs",
     "dialog:allow-save",
     "allow-play-audio",

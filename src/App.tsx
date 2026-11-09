@@ -147,6 +147,7 @@ export default function App() {
   }, [pomodoro, session, workspace]);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const work = useSyncExternalStore(workspace.subscribe, workspace.getSnapshot);
+  useEffect(() => { workspace.resume(); return () => workspace.dispose(); }, [workspace]);
   const { boot, active, opened, draft, error, selection, selected } = state;
   const listening = useMemo(
     () =>
@@ -1093,14 +1094,14 @@ export default function App() {
             onError={setPickerError}
           />
           <Toaster />
-          {(work.sourceProgress || work.operation === "source" ||
+          {(work.sourceProgress || work.summaryProgress || work.operation === "source" ||
             picking ||
             state.configuring ||
             state.phase === "saving" ||
             state.phase === "booting" ||
             (state.phase === "loading" && !state.opening)) && (
             <div className="workspace-busy" role="status">
-              {work.sourceProgress ? <WorkspaceImportProgress progress={work.sourceProgress} name={work.sourceName} /> : <>
+              {work.sourceProgress ? <WorkspaceImportProgress progress={work.sourceProgress} name={work.sourceName} /> : work.summaryProgress && state.phase === "idle" && !state.configuring && !picking ? <WorkspaceImportProgress progress={work.summaryProgress} name={work.summaryName} /> : <>
               <Spinner />
               <span>
                 {state.configuring

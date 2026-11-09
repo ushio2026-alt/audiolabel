@@ -10,16 +10,16 @@ it("aggregates read failures and row issues without writing or stopping at the f
   expect(s.getSnapshot()).toMatchObject({ phase: "ready", scanned: 2, errors: 1, warnings: 1, issues: [{ fileId: "a", row: null }, { fileId: "b", row: 0, revision: "r1" }] });
 });
 it("cancel and disposal discard late results and never request the next file", async () => {
-  let resolve!: (r: CheckReport) => void;
-  const check = vi.fn(() => new Promise<CheckReport>(r => { resolve = r; }));
+  const resolves: ((r: CheckReport) => void)[] = [];
+  const check = vi.fn(() => new Promise<CheckReport>(r => { resolves.push(r); }));
   const s = new ChecksSession(check);
   const run = s.run(files, template, defaultCheckOptions);
-  s.cancel(); resolve(report()); await run;
-  expect(check).toHaveBeenCalledTimes(1);
+  s.cancel(); resolves.splice(0).forEach(resolve => resolve(report())); await run;
+  expect(check).toHaveBeenCalledTimes(2);
   expect(s.getSnapshot()).toMatchObject({ phase: "cancelled", scanned: 0, issues: [] });
   const next = s.run(files, template, defaultCheckOptions);
-  s.dispose(); resolve(report()); await next;
-  expect(check).toHaveBeenCalledTimes(2);
+  s.dispose(); resolves.splice(0).forEach(resolve => resolve(report())); await next;
+  expect(check).toHaveBeenCalledTimes(4);
 });
 it("a new scan owns the result even if a cancelled request finishes later", async () => {
   let resolve!: (r: CheckReport) => void;
@@ -49,7 +49,7 @@ it("retains more than 1000 when configured, passes the remaining budget and keep
   const snapshot = session.getSnapshot();
   expect(snapshot.issues).toHaveLength(1600);
   expect(snapshot.issueCount).toBe(1800);
-  expect(check.mock.calls.map(call => call[2].maxIssues)).toEqual([1600, 700]);
+  expect(check.mock.calls.map(call => call[2].maxIssues)).toEqual([1600, 1600]);
   expect(initial.issues).toEqual([]);
   await session.run([files[0]], template, { ...defaultCheckOptions, maxIssues: 1 });
   expect(session.getSnapshot().issues).toHaveLength(1);
@@ -68,4 +68,31 @@ it("retains all format conversion targets even when displayed issues are capped"
  expect(session.getSnapshot().issues).toHaveLength(1);
  expect(session.getSnapshot().repairTargets.map(issue=>issue.fileId)).toEqual(["a","b"]);
  expect(check.mock.calls).toHaveLength(2);
+});
+it("keeps a bounded read window so one slow file does not serialize the scan", async () => {
+  const pending: ((r: CheckReport) => void)[] = [];
+  const check = vi.fn(() => new Promise<CheckReport>(resolve => pending.push(resolve)));
+  const session = new ChecksSession(check);
+  const run = session.run(Array.from({length: 20}, (_, i) => ({...files[0], id: String(i)})), template, defaultCheckOptions);
+  try { expect(check.mock.calls.length).toBeGreaterThan(1); expect(check.mock.calls.length).toBeLessThanOrEqual(4); }
+  finally { session.cancel(); pending.forEach(resolve => resolve(report())); await run; }
+  expect(session.getSnapshot().scanned).toBe(0);
+});
+it("overlaps slow independent reads while preserving source order and result limits", async () => {
+  vi.useFakeTimers();
+  try {
+    let active = 0, peak = 0;
+    const check: CheckFile = async () => {
+      active++; peak = Math.max(peak, active);
+      await new Promise(resolve => setTimeout(resolve, 10)); active--; return report();
+    };
+    const session = new ChecksSession(check), start = Date.now();
+    const input = Array.from({length:100}, (_, i) => ({...files[0],id:String(i)}));
+    const run = session.run(input, template, {...defaultCheckOptions,maxIssues:7});
+    await vi.runAllTimersAsync(); await run;
+    expect(Date.now() - start).toBe(250);
+    expect(peak).toBe(4);
+    expect(session.getSnapshot().scanned).toBe(100);
+    expect(session.getSnapshot().issues.map(issue => issue.fileId)).toEqual(input.slice(0,7).map(file => file.id));
+  } finally { vi.useRealTimers(); }
 });
