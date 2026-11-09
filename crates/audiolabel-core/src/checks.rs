@@ -103,10 +103,14 @@ fn check_document(
         errors: 0,
         warnings: 0,
     };
-    if options.template_format && doc.fields != document::headers(template) {
+    let schema_mismatch = options.template_format && doc.fields != document::headers(template);
+    let needs_defaults = options.template_format && doc.rows.iter().any(|row| template.fields.iter().any(|field|
+        !field.default.is_empty() && row.get(&field.key).is_none_or(String::is_empty)));
+    if schema_mismatch || needs_defaults {
         report.issue_count += 1;
         report.warnings += 1;
-        report.issues.push(Issue { row: None, severity: "warning", message: "标注文件列集合或顺序与当前模板不一致".into(), kind: Some("template-format") });
+        let message = if schema_mismatch { "标注文件列集合或顺序与当前模板不一致" } else { "标注字段存在可按当前模板默认值补齐的空值" };
+        report.issues.push(Issue { row: None, severity: "warning", message: message.into(), kind: Some("template-format") });
     }
     if options.single_record && doc.rows.len() > 1 {
         report.add(1, "warning", "标注文件包含多条记录，预期仅一条".into());
@@ -240,6 +244,30 @@ mod tests {
         assert_eq!(check_document(&doc, 2.0, &template, &enabled).warnings, 1);
         doc.fields.pop(); doc.fields.pop();
         assert_eq!(check_document(&doc, 2.0, &template, &enabled).warnings, 1);
+    }
+    #[test]
+    fn matching_headers_with_defaultable_blanks_can_be_repaired_again() {
+        let t = template();
+        let mut valid = row("0", "1");
+        for field in &t.fields { valid.insert(field.key.clone(), field.default.clone()); }
+        let mut doc = document::Document { fields: document::headers(&t), rows: vec![valid], revision: "saved".into() };
+        let enabled = Options { template_format: true, max_issues: 1, ..options() };
+        // An intentionally empty default (note) does not produce an endless repair loop.
+        assert!(check_document(&doc, 2.0, &t, &enabled).issues.is_empty());
+        for value in [Some(""), None] {
+            if let Some(value) = value { doc.rows[0].insert("machine_wake_response".into(), value.into()); }
+            else { doc.rows[0].remove("machine_wake_response"); }
+            assert!(check_document(&doc, 2.0, &t, &options()).issues.is_empty());
+            let report = check_document(&doc, 2.0, &t, &enabled);
+            assert_eq!(report.issues.len(), 1);
+            assert_eq!(report.issues[0].kind, Some("template-format"));
+            assert!(report.issues[0].message.contains("默认值"));
+            assert_eq!(doc.rows[0].get("machine_wake_response").map(String::as_str), value);
+        }
+        doc.rows[0].insert("machine_wake_response".into(), "invalid".into());
+        let report = check_document(&doc, 2.0, &t, &enabled);
+        assert_eq!(report.errors, 1);
+        assert_eq!(report.issues[0].kind, None);
     }
     #[test]
     fn reports_range_errors_and_preserves_historical_blanks_as_warnings() {

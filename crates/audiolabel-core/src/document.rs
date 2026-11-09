@@ -551,7 +551,8 @@ pub fn plan_repair(path: &Path, template: &Template) -> Result<RepairPlan> {
 }
 #[derive(Debug, Serialize)]
 pub struct Repaired { pub document: Document, pub backup: String }
-/// Explicit schema-only conversion: preserve every retained string, including invalid ranges/legacy blanks.
+/// Explicit conversion fills missing/empty template fields from their defaults.
+/// Nonempty values and time strings (including invalid historical ranges) are preserved.
 /// Lock, revision checks and a durable unique backup precede an atomic replacement.
 pub fn repair_at(path: &Path, template: &Template, expected: &str) -> Result<Repaired> {
     if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
@@ -564,7 +565,14 @@ pub fn repair_at(path: &Path, template: &Template, expected: &str) -> Result<Rep
     let current = parse_payload_with_ranges(&original, template, path, false)?;
     let fields = headers(template);
     if fields.len().saturating_mul(current.rows.len()) > MAX_CELLS { return Err(capacity_error()); }
-    let rows: Vec<Row> = current.rows.iter().map(|row| fields.iter().map(|f| (f.clone(), row.get(f).cloned().unwrap_or_default())).collect()).collect();
+    // Resolve defaults once per column; conversion stays bounded by MAX_CELLS.
+    let defaults: std::collections::HashMap<_, _> = template.fields.iter()
+        .map(|field| (field.key.as_str(), field.default.as_str())).collect();
+    let columns: Vec<_> = fields.iter().map(|key| (key, defaults.get(key.as_str()).copied().unwrap_or(""))).collect();
+    let rows: Vec<Row> = current.rows.iter().map(|row| columns.iter().map(|(key, default)| {
+        let value = row.get(*key).map(String::as_str).filter(|value| !value.is_empty()).unwrap_or(default);
+        ((*key).clone(), value.to_owned())
+    }).collect()).collect();
     validate_document(&fields, &rows, false)?;
     let mut temp = tempfile::NamedTempFile::new_in(path.parent().ok_or_else(|| AppError::new("UnsafePath", "无标注保存目录"))?)?;
     temp.as_file().set_permissions(std::fs::metadata(path)?.permissions())?;
@@ -643,7 +651,7 @@ mod tests {
         let new_path = dir.path().join("new.txt");
         assert_eq!(read_at(&new_path, &t).unwrap().fields, desired);
         let path = dir.path().join("old.txt");
-        let mut row: Row = old_fields.iter().map(|f| (f.clone(), String::new())).collect();
+        let mut row: Row = t.fields.iter().map(|f| (f.key.clone(), f.default.clone())).collect();
         row.insert("start_sec".into(), "0.000000".into()); row.insert("end_sec".into(), "1.000000".into()); row.insert("duration_sec".into(), "1.000000".into());
         let mut payload = Vec::new(); write_document(&mut payload, &Format::Txt, &old_fields, &[row]).unwrap();
         std::fs::write(&path, &payload).unwrap();
@@ -653,6 +661,72 @@ mod tests {
         let repaired = repair_at(&path, &t, &saved.revision).unwrap();
         assert_eq!(repaired.document.fields, desired);
         assert_eq!(repaired.document.rows, before.rows);
+    }
+    #[test]
+    fn repaired_missing_boolean_field_allows_editing_the_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut value: serde_json::Value = serde_json::from_str(crate::config::DEFAULT_TEMPLATE).unwrap();
+        value.as_object_mut().unwrap().remove("ui");
+        value.as_object_mut().unwrap().remove("presentation");
+        value["fields"] = serde_json::json!([
+            {"key":"machine_response", "label":"机器应答声", "kind":"boolean", "required":false, "default":"no"},
+            {"key":"note", "label":"备注", "kind":"text", "required":false, "default":""}
+        ]);
+        let t = crate::config::parse_template(&value).unwrap();
+        for format in [Format::Txt, Format::Tsv, Format::Csv, Format::Json] {
+            let path = dir.path().join(format!("legacy.{}", format.extension()));
+            let fields = ["start_sec", "end_sec", "duration_sec", "note"].map(str::to_owned).to_vec();
+            let row: Row = [("start_sec", "0.000000123"), ("end_sec", "1.000000123"), ("duration_sec", "1.000000000"), ("note", "旧备注")]
+                .into_iter().map(|(k, v)| (k.into(), v.into())).collect();
+            let mut original = Vec::new();
+            write_document(&mut original, &format, &fields, &[row]).unwrap();
+            std::fs::write(&path, &original).unwrap();
+            let plan = plan_repair(&path, &t).unwrap();
+            let repaired = repair_at(&path, &t, &plan.revision).unwrap();
+            assert_eq!(std::fs::read(&repaired.backup).unwrap(), original);
+            let reopened = read_at(&path, &t).unwrap();
+            assert_eq!(reopened.fields, headers(&t));
+            let mut edited = reopened.rows.clone();
+            edited[0].insert("note".into(), "修改备注".into());
+            let saved = save_at(&path, &t, &reopened.revision, edited, 2.0).unwrap();
+            assert_eq!(saved.rows[0]["note"], "修改备注");
+            assert_eq!(saved.rows[0]["start_sec"], "0.000000123");
+        }
+    }
+    #[test]
+    fn explicit_repair_fills_existing_blanks_but_preserves_nonempty_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut t = template();
+        t.fields.iter_mut().find(|field| field.key == "machine_wake_response").unwrap().default = "yes".into();
+        let fields = headers(&t);
+        for format in [Format::Txt, Format::Tsv, Format::Csv, Format::Json] {
+            let path = dir.path().join(format!("matching.{}", format.extension()));
+            let mut empty: Row = fields.iter().map(|key| (key.clone(), String::new())).collect();
+            empty.insert("start_sec".into(), "0.000000123".into());
+            empty.insert("end_sec".into(), "1.000000123".into());
+            let mut retained = empty.clone();
+            // Even invalid historical strings and whitespace are not silently rewritten.
+            for field in &t.fields { retained.insert(field.key.clone(), "legacy value".into()); }
+            retained.insert("machine_wake_response".into(), "yes".into());
+            retained.insert("mixed_voice".into(), "no".into());
+            retained.insert("note".into(), "  ".into());
+            let mut original = Vec::new();
+            write_document(&mut original, &format, &fields, &[empty.clone(), retained.clone()]).unwrap();
+            std::fs::write(&path, &original).unwrap();
+            let plan = plan_repair(&path, &t).unwrap();
+            assert!(plan.added_fields.is_empty());
+            let result = repair_at(&path, &t, &plan.revision).unwrap();
+            assert_eq!(std::fs::read(&result.backup).unwrap(), original);
+            let reopened = read_at(&path, &t).unwrap();
+            for field in &t.fields { assert_eq!(reopened.rows[0][&field.key], field.default); }
+            for key in ["start_sec", "end_sec", "duration_sec"] { assert_eq!(reopened.rows[0][key], empty[key]); }
+            assert_eq!(reopened.rows[1], retained);
+            let mut edited = reopened.rows.clone();
+            edited[0].insert("note".into(), "补齐后可以修改".into());
+            let saved = save_at(&path, &t, &reopened.revision, edited, 2.0).unwrap();
+            let again = repair_at(&path, &t, &saved.revision).unwrap();
+            assert_eq!(again.document.rows, saved.rows);
+        }
     }
     #[test]
     fn strict_repair_preserves_retained_strings_and_backup_in_every_format() {
@@ -675,7 +749,7 @@ mod tests {
             assert_eq!(actual.fields, headers(&t)); assert_eq!(actual.rows.len(), 1);
             assert!(!actual.rows[0].contains_key("obsolete"));
             for (key, value) in &row { if key != "obsolete" { assert_eq!(&actual.rows[0][key], value); } }
-            for key in plan.added_fields { assert_eq!(actual.rows[0][&key], ""); }
+            for key in plan.added_fields { assert_eq!(actual.rows[0][&key], t.fields.iter().find(|f| f.key == key).unwrap().default); }
             assert!(repair_at(&path, &t, &plan.revision).is_err());
         }
     }

@@ -83,8 +83,12 @@ export const checkFile: CheckFile = async (fileId, template, options) => {
   if (native) return invoke("check_annotations", { fileId, template, options });
   const doc = documents.get(fileId);
   const report: CheckReport = { revision: doc?.revision ?? "0", rows: doc?.rows.length ?? 0, issues: [], issueCount: 0, errors: 0, warnings: 0 };
-  if (options.templateFormat && doc && JSON.stringify(doc.fields) !== JSON.stringify(templateHeaders(activeTemplate)))
-    report.issues.push({ row: null, severity: "warning", kind: "template-format", message: "标注文件列集合或顺序与当前模板不一致" });
+  if (options.templateFormat && doc) {
+    const schemaMismatch = JSON.stringify(doc.fields) !== JSON.stringify(templateHeaders(activeTemplate));
+    const needsDefaults = doc.rows.some(row => activeTemplate.fields.some(field => field.default !== "" && (row[field.key] ?? "") === ""));
+    if (schemaMismatch || needsDefaults)
+      report.issues.push({ row: null, severity: "warning", kind: "template-format", message: schemaMismatch ? "标注文件列集合或顺序与当前模板不一致" : "标注字段存在可按当前模板默认值补齐的空值" });
+  }
   if (options.singleRecord && report.rows > 1)
     report.issues.push({ row: 1, severity: "warning", message: "标注文件包含多条记录，预期仅一条" });
   for (const [index, row] of (doc?.rows ?? []).entries()) {
@@ -146,7 +150,8 @@ const demo: DesktopClient = {
     const current = documents.get(fileId);
     if (!current || current.revision !== expected) throw new Error("文件已变化，请重新检查");
     const fields = templateHeaders(activeTemplate);
-    const document = { fields, rows: current.rows.map(row => Object.fromEntries(fields.map(f => [f, row[f] ?? ""]))), revision: `preview-${++previewRevision}` };
+    const defaults = new Map(activeTemplate.fields.map(field => [field.key, field.default]));
+    const document = { fields, rows: current.rows.map(row => Object.fromEntries(fields.map(f => [f, row[f] || defaults.get(f) || ""]))), revision: `preview-${++previewRevision}` };
     documents.set(fileId, document);
     return { document, activity: recordDemoActivity(fileId, "修复为模板格式", document.rows.length), warnings: ["演示模式：仅转换本页会话内容，未写入文件"], backup: "演示模式不创建磁盘备份" };
   },

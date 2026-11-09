@@ -17,6 +17,7 @@ it("requires explicit confirmation, lists removed columns, and displays actual c
   try {
     await act(async () => root.render(<AnnotationRepairDialog client={adapter} reference={reference} issue={issue} repair={repair} onClose={close} />));
     expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("将移除的列: legacy");
+    expect(document.body.textContent).toContain("新旧字段的空值按模板默认值补齐，非空值保持不变");
     expect(repair).not.toHaveBeenCalled();
     const confirm = [...document.querySelectorAll("button")].find(b => b.textContent === "确认转换并备份")!;
     await act(async () => confirm.click());

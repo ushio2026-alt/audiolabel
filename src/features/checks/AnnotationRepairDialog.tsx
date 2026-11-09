@@ -35,11 +35,11 @@ export function AnnotationRepairDialog({ issue, issues, reference, templateName,
     </>}>
     <div className="operation-summary" data-tone={completed ? "success" : undefined}>
       <p className="operation-target">{templateName ?? reference.id} · r{reference.revision}</p>
-      <p className="operation-metrics"><strong>{state.total}</strong> {t("个文件")} · <strong>{state.rows}</strong> {t("条标注")} · {t("新增空值列")} <strong>{state.added.length}</strong> · {t("将移除的列")} <strong className={state.removed.length ? "operation-danger" : undefined}>{state.removed.length}</strong></p>
+      <p className="operation-metrics"><strong>{state.total}</strong> {t("个文件")} · <strong>{state.rows}</strong> {t("条标注")} · {t("新增列")} <strong>{state.added.length}</strong> · {t("将移除的列")} <strong className={state.removed.length ? "operation-danger" : undefined}>{state.removed.length}</strong></p>
     </div>
     {state.prepared > 0 && <>
-      <p className="operation-fields"><b>{t("将移除的列")}: </b><span className={state.removed.length ? "operation-danger" : undefined}>{state.removed.join("、") || t("无")}</span>{" · "}<b>{t("新增空值列")}: </b>{state.added.join("、") || t("无")}</p>
-      <p className="operation-notice" data-tone="warning">{t("模板外的列及其值将被移除；缺失列补空值，保留列原值不变。每个文件先备份再转换。")}{targets.length > 1 && <> {t("遇错停止后续转换，已完成文件保留。")}</>}</p>
+      <p className="operation-fields"><b>{t("将移除的列")}: </b><span className={state.removed.length ? "operation-danger" : undefined}>{state.removed.join("、") || t("无")}</span>{" · "}<b>{t("新增列")}: </b>{state.added.join("、") || t("无")}</p>
+      <p className="operation-notice" data-tone="warning">{t("模板外的列及其值将被移除；新旧字段的空值按模板默认值补齐，非空值保持不变。每个文件先备份再转换。")}{targets.length > 1 && <> {t("遇错停止后续转换，已完成文件保留。")}</>}</p>
       <Collapsible className="operation-details"><CollapsibleTrigger asChild><Button variant="ghost" size="small"><ChevronDown size={14} />{t("目标列顺序与转换说明")}</Button></CollapsibleTrigger><CollapsibleContent>
         <p className="operation-fields">{state.targetFields.join(" → ")}</p>
         <p className="muted">{t("已完成文件不会因后续失败回退；可使用各文件备份恢复。转换不进入撤销历史。")}</p>
