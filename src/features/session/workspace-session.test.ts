@@ -806,3 +806,29 @@ it.each([1, 4, 16])("uses saved catalog concurrency %s for real summary requests
   expect(pending).toHaveLength(concurrency);
   f.workspace.dispose(); pending.forEach(finish => finish());
 });
+
+
+it("coalesces large catalog progress while still publishing the final summaries", async () => {
+  const f = await fixture();
+  await f.workspace.configure({ ...f.session.getSnapshot().boot!.config, performance: { catalogConcurrency: 1 } });
+  const files: FileItem[] = Array.from({ length: 5000 }, (_, i) => ({ id: `progress-${i}`, name: `${i}.wav`, path: `/${i}.wav`, sourceId: "test", summaryPending: true }));
+  vi.mocked(f.adapter.importLocal).mockResolvedValue(files);
+  let now = 10000;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  const publications: number[] = [];
+  f.adapter.readFileSummaries = vi.fn(async (_workspace: string, ids: string[]) => {
+    now += 100;
+    return ids.map(id => ({ ...files[Number(id.slice("progress-".length))], summary: { rows: 2, duration: 5, error: null } }));
+  });
+  const unsubscribe = f.workspace.subscribe(() => {
+    const progress = f.workspace.getSnapshot().summaryProgress;
+    if (progress && progress.completed !== publications.at(-1)) publications.push(progress.completed);
+  });
+  try {
+    expect(await f.workspace.openSource(["progress"], "progress")).toBe(true);
+    await vi.waitFor(() => expect(f.session.getSnapshot().counts["progress-4999"]).toBe(2));
+    expect(publications.length).toBeLessThanOrEqual(5);
+    expect(f.workspace.getSnapshot().summaryProgress).toBeUndefined();
+    expect(f.workspace.getSnapshot().tabs[0].files.every(file => !file.summaryPending)).toBe(true);
+  } finally { clock.mockRestore(); unsubscribe(); f.workspace.dispose(); }
+});

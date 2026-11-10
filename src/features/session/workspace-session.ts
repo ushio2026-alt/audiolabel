@@ -327,7 +327,9 @@ export class WorkspaceSession {
       for await (const { value: files } of readWindow(batches, ids => read(workspace, ids), active, () => ioConcurrency(this.annotations.getSnapshot().boot?.config, this.annotations.getSnapshot().boot?.ioCapabilities).catalogConcurrency)) {
         for (const file of files) updates.set(file.id, file);
         completed += files.length;
-        if (Date.now() - publishedAt >= 150 || completed === captured.length) publish();
+        // Catalog publication rebuilds O(N) snapshots; cap progress updates at
+        // two per second so a slow render cannot consume every read interval.
+        if (Date.now() - publishedAt >= 500 || completed === captured.length) publish();
       }
       if (active()) { publish(); this.patch({ summaryProgress: undefined }); }
     } catch (error) {
