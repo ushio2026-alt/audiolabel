@@ -134,6 +134,8 @@ export type AnnotationFormat = "txt" | "tsv" | "csv" | "json";
 export type AnnotationActivity = { id: number; fileId: string; fileName: string; path: string; action: string; time: string; rows: number };
 export type AnnotationDeletePlan = { path: string; name: string; exists: boolean; bytes: number; revision: string };
 export type RepairPlan = { path: string; format: AnnotationFormat; revision: string; rows: number; currentFields: string[]; targetFields: string[]; removedFields: string[]; addedFields: string[] };
+export type RepairBatchItem = { fileId: string; rows: number; document?: LabelDocument | null; backup: string; warnings: string[]; activityDelta?: AnnotationActivity | null };
+export type RepairBatchReply = { results: RepairBatchItem[]; error?: { code: string; message: string } | null; failedFileId?: string | null; stopped: boolean };
 export type SavedLabels = { document: LabelDocument; warnings: string[]; activity?: AnnotationActivity[] | null };
 export type Boot = {
   ioCapabilities?: import("./io-concurrency").IoCapabilities;
@@ -236,6 +238,7 @@ export interface DesktopClient {
   latestAnnotated?(fileIds: string[]): Promise<string | null>;
   previewAnnotationFormat?(value: Template, format: AnnotationFormat, row: Row): Promise<string>;
   planAnnotationRepair?(fileId: string, template: TemplateRef): Promise<RepairPlan>;
+  repairAnnotationBatch?(entries: readonly { fileId: string; expectedRevision: string }[], template: TemplateRef, activeFileId: string | undefined, progress: (items: RepairBatchItem[]) => void, signal: AbortSignal): Promise<RepairBatchReply>;
   repairAnnotationFormat?(fileId: string, template: TemplateRef, expectedRevision: string): Promise<SavedLabels & { backup: string; activityDelta?: AnnotationActivity | null }>;
   revealFile(fileId: string): Promise<void>;
   planAnnotationDeletion?(fileId: string): Promise<AnnotationDeletePlan>;

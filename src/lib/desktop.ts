@@ -16,6 +16,7 @@ import type { CheckFile, CheckReport } from "../features/checks/checks-session";
 import template from "../../config/templates/wake-word.json";
 import type {
   AppConfig,
+  RepairBatchItem,
   ImportProgress,
   FileItem,
   AnnotationActivity,
@@ -37,6 +38,20 @@ const nativeClient: DesktopClient = {
   latestAnnotated: fileIds => invoke("latest_annotated", { fileIds }),
   previewAnnotationFormat: (value, format, row) => invoke("preview_annotation_format", { value, format, row }),
   planAnnotationRepair: (fileId, template) => invoke("plan_annotation_repair", { fileId, template }),
+  repairAnnotationBatch: async (entries, template, activeFileId, progress, signal) => {
+    const requestId = crypto.randomUUID();
+    const cancel = () => { void invoke("cancel_annotation_repair", { requestId }).catch(() => { /* Await final durable outcome; at most this bounded chunk can finish. */ }); };
+    const onProgress = new Channel<RepairBatchItem[]>();
+    onProgress.onmessage = items => {
+      progress(items);
+      // Retry on the initial native acknowledgement if abort raced registration.
+      if (signal.aborted) cancel();
+    };
+    signal.addEventListener("abort", cancel);
+    if (signal.aborted) cancel();
+    try { return await invoke("repair_annotation_batch", { entries, template, activeFileId: activeFileId ?? null, requestId, onProgress }); }
+    finally { signal.removeEventListener("abort", cancel); onProgress.onmessage = () => {}; }
+  },
   repairAnnotationFormat: (fileId, template, expectedRevision) => invoke("repair_annotation_format", { fileId, template, expectedRevision }),
   revealFile: (fileId) => invoke("reveal_file", { fileId }),
   planAnnotationDeletion: fileId => invoke("plan_annotation_deletion", { fileId }),

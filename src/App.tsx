@@ -1659,6 +1659,7 @@ export default function App() {
                           {page.kind === "checks" ? <ChecksPane
                             key={`${tab?.id}/${templateKey(boot.template)}/${JSON.stringify(boot.config.annotation)}`}
                             client={client} repair={(fileId, reference, plan) => session.repairFormat(fileId, reference, plan)}
+                            repairBatch={(entries, reference, control) => session.repairFormats(entries, reference, control)}
                             files={tab?.files ?? []} activeId={active?.id} template={boot.template}
                             documentVersion={state.documentVersion} enabled={right && page.id === statisticsPages.activeId}
                             reloadVersion={page.reloadVersion} dirty={!!draft} onLocate={locateCheck}

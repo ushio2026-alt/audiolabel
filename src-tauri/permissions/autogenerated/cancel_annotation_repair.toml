@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cancel-annotation-repair"
+description = "Enables the cancel_annotation_repair command without any pre-configured scope."
+commands.allow = ["cancel_annotation_repair"]
+
+[[permission]]
+identifier = "deny-cancel-annotation-repair"
+description = "Denies the cancel_annotation_repair command without any pre-configured scope."
+commands.deny = ["cancel_annotation_repair"]

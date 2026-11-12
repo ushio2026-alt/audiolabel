@@ -1,3 +1,4 @@
+import type { RepairBatch } from "./repair-batch";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronDown } from "lucide-react";
 import { Button } from "../../components/ui/button";
@@ -10,15 +11,18 @@ import { t } from "../../lib/i18n";
 import type { CheckResult } from "./checks-session";
 import { RepairSession, type Repair } from "./repair-session";
 export type { Repair } from "./repair-session";
-export function AnnotationRepairDialog({ issue, issues, reference, templateName, client, repair, onClose, concurrency = 4 }: {
-  concurrency?: number; issue?: CheckResult; issues?: CheckResult[]; reference: TemplateRef; templateName?: string; client: DesktopClient; repair: Repair; onClose: (changed?: boolean) => void;
+export function AnnotationRepairDialog({ issue, issues, reference, templateName, client, repair, repairBatch, onClose, concurrency = 4 }: {
+  repairBatch?: RepairBatch; concurrency?: number; issue?: CheckResult; issues?: CheckResult[]; reference: TemplateRef; templateName?: string; client: DesktopClient; repair: Repair; onClose: (changed?: boolean) => void;
 }) {
   const targets = useMemo(() => issues ?? (issue ? [issue] : []), [issue, issues]);
   const limit = useRef(concurrency); limit.current = concurrency;
   const callback = useRef(repair); callback.current = repair;
+  const batchCallback = useRef(repairBatch); batchCallback.current = repairBatch;
+  const hasBatch = !!repairBatch;
   const session = useMemo(() => new RepairSession(targets, reference,
     (id, ref) => client.planAnnotationRepair ? client.planAnnotationRepair(id, ref) : Promise.reject(new Error("当前环境不支持格式转换")),
-    (id, ref, plan) => callback.current(id, ref, plan), () => limit.current), [targets, reference, client]);
+    (id, ref, plan) => callback.current(id, ref, plan), () => limit.current,
+    hasBatch ? (entries, ref, control) => batchCallback.current!(entries, ref, control) : undefined), [targets, reference, client, hasBatch]);
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const [page, setPage] = useState(0);
   const [filesPage, setFilesPage] = useState(0);

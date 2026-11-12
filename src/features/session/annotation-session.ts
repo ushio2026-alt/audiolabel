@@ -1,3 +1,4 @@
+import { RepairBatchError, type RepairBatchControl, type RepairEntry } from "../checks/repair-batch";
 import { errorText } from "../../lib/errors";
 import { quickAnnotationError, resolveQuickAnnotation } from "../quick-annotations/quick-annotations";
 import { parseTemplate, templateRef } from "../templates/template-model";
@@ -8,6 +9,7 @@ import type {
   AppConfig,
   AnnotationActivity,
   RepairPlan,
+  RepairBatchItem,
   Boot,
   DesktopClient,
   FileItem,
@@ -780,27 +782,94 @@ export class AnnotationSession {
     finally { this.patch({ phase: "idle" }); }
   }
   async repairFormat(fileId: string, reference: TemplateRef, plan: RepairPlan): Promise<{ backup: string }> {
+    let result!: { backup: string };
+    await this.repairFormats([{ fileId, plan }], reference, { stopped: () => false, started: () => {}, completed: (_index, value) => { result = value; } });
+    return result;
+  }
+  /** Keep the workspace locked for the batch; disk commits remain serial and individually recoverable. */
+  async repairFormats(entries: readonly RepairEntry[], reference: TemplateRef, control: RepairBatchControl): Promise<void> {
     if (!this.available()) throw new Error(this.state.error?.message ?? "请先完成当前操作");
     const { boot } = this.state;
-    if (!boot || !this.catalogIds.has(fileId) ||
+    if (!boot || entries.some(entry => !this.catalogIds.has(entry.fileId)) ||
       (boot.template.id !== reference.id || (boot.template.revision ?? 1) !== reference.revision)) throw new Error("工作区或模板已切换，请重新检查");
+    if (!entries.length || entries.length > 50000 || new Set(entries.map(entry => entry.fileId)).size !== entries.length) throw new Error("转换范围须为 1–50000 个不同文件");
     if (!this.client.repairAnnotationFormat) throw new Error("当前环境不支持格式转换");
     this.patch({ phase: "saving", error: undefined });
-    try {
-      const result = await this.client.repairAnnotationFormat(fileId, reference, plan.revision);
-      const active = this.state.active?.id === fileId;
-      if (active) { this.edits = []; this.cursor = 0; }
+    let counts: Record<string, number> = {};
+    let activity: AnnotationActivity[] = [];
+    let activityBase: AnnotationActivity[] | undefined;
+    let opened: Opened | undefined;
+    let savedIds: string[] = [];
+    let publishedAt = Date.now();
+    const warnings = new Set<string>();
+    const publish = () => {
+      if (!savedIds.length) return;
+      const recentIds = new Set(activity.map(entry => entry.id));
       this.patch({
-        activity: result.activityDelta ? [result.activityDelta, ...this.state.activity.filter(entry => entry.id !== result.activityDelta!.id)].slice(0, 1000) : result.activity ?? this.state.activity,
-        opened: active && this.state.opened?.document ? { ...this.state.opened, document: result.document } : this.state.opened,
-        counts: { ...this.state.counts, [fileId]: result.document.rows.length },
-        ...(active ? { selected: null, ...this.historyState() } : {}),
-        documentVersion: this.state.documentVersion + 1,
-        notice: result.warnings.join("；") || "标注格式已转换，原文件已备份",
+        counts: { ...this.state.counts, ...counts },
+        activity: [...activity.reverse(), ...(activityBase ?? this.state.activity).filter(entry => !recentIds.has(entry.id))].slice(0, 1000),
+        ...(opened ? { opened, selected: null, ...this.historyState() } : {}),
+        documentVersion: this.state.documentVersion + savedIds.length,
+        notice: [...warnings].join("；") || "标注格式已转换，原文件已备份",
       });
-      for (const listener of this.savedListeners) { try { listener({ fileId, added: 0 }); } catch { /* Committed write remains successful. */ } }
-      return { backup: result.backup };
-    } catch (error) { this.fail(error); throw error; }
+      // Deliver all durable-save events in the same publication turn. Workbench
+      // subscribers render once, while recency/focus bookkeeping still sees every file.
+      for (const fileId of savedIds) for (const listener of this.savedListeners) {
+        try { listener({ fileId, added: 0 }); } catch { /* Committed write remains successful. */ }
+      }
+      counts = {}; activity = []; activityBase = undefined; opened = undefined; savedIds = [];
+      publishedAt = Date.now();
+    };
+    const accept = (index: number, result: RepairBatchItem & { activity?: AnnotationActivity[] | null }) => {
+      const { fileId } = entries[index];
+      counts[fileId] = result.rows;
+      if (result.activityDelta) {
+        activity.push(result.activityDelta);
+        if (activity.length > 1000) activity.splice(0, activity.length - 1000);
+      } else if (result.activity) { activityBase = result.activity; activity = []; }
+      if (result.document && this.state.active?.id === fileId && this.state.opened?.document) {
+        this.edits = []; this.cursor = 0;
+        opened = { ...this.state.opened, document: result.document };
+      }
+      for (const warning of result.warnings) warnings.add(warning);
+      savedIds.push(fileId);
+      control.completed(index, { backup: result.backup });
+      if (Date.now() - publishedAt >= 500) publish();
+    };
+    try {
+      if (this.client.repairAnnotationBatch && entries.length > 1) {
+        for (let offset = 0; offset < entries.length && !control.stopped(); offset += 64) {
+          const chunk = entries.slice(offset, offset + 64);
+          const indices = new Map(chunk.map((entry, index) => [entry.fileId, offset + index]));
+          const seen = new Set<string>();
+          const receive = (items: RepairBatchItem[]) => {
+            for (const item of items) {
+              const index = indices.get(item.fileId);
+              if (index === undefined || seen.has(item.fileId)) continue;
+              seen.add(item.fileId); control.started(index); accept(index, item);
+            }
+          };
+          const controller = new AbortController();
+          const timer = setInterval(() => { if (control.stopped()) controller.abort(); }, 50);
+          control.started(offset);
+          try {
+            const result = await this.client.repairAnnotationBatch(chunk.map(({ fileId, plan }) => ({ fileId, expectedRevision: plan.revision })), reference, this.state.active?.id, receive, controller.signal);
+            receive(result.results);
+            if (result.error) throw new RepairBatchError(result.failedFileId ?? chunk[0].fileId, result.error.code, result.error.message);
+            if (result.stopped) break;
+            if (seen.size !== chunk.length) throw new Error("转换结果不完整，请重新检查文件状态");
+          } finally { clearInterval(timer); }
+        }
+      } else {
+        for (const [index, { fileId, plan }] of entries.entries()) {
+          if (control.stopped()) break;
+          control.started(index);
+          const result = await this.client.repairAnnotationFormat(fileId, reference, plan.revision);
+          accept(index, { ...result, fileId, rows: result.document.rows.length });
+        }
+      }
+      publish();
+    } catch (error) { publish(); this.fail(error); throw error; }
     finally { this.patch({ phase: "idle" }); }
   }
   async configure(config: AppConfig): Promise<Outcome> {

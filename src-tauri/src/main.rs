@@ -4,6 +4,7 @@ mod template_migration;
 mod log_export;
 mod playback;
 mod playback_buffer;
+mod repair_batch;
 
 use audiolabel_core::annotation_files::AnnotationFiles;
 use audiolabel_core::tasks::Priority;
@@ -52,6 +53,7 @@ struct State {
     check_tasks: audiolabel_core::tasks::TaskGroup,
     catalog_tasks: audiolabel_core::tasks::TaskGroup,
     repair_preflight_tasks: audiolabel_core::tasks::TaskGroup,
+    repair_runs: Arc<repair_batch::Registry>,
     open_generation: Arc<std::sync::atomic::AtomicU64>,
     analysis_generation: Arc<std::sync::atomic::AtomicU64>,
     _log_guard: tracing_appender::non_blocking::WorkerGuard,
@@ -101,7 +103,7 @@ async fn job<T: Send + 'static>(
         tracing::trace!("Command started");
         let start=std::time::Instant::now();
         let mut guard = runtime.lock().map_err(|_|AppError::new("Runtime","运行状态不可用，请重启应用"))?;
-        let _migration_guard = if matches!(operation,"bootstrap"|"apply_template_migration"|"recover_template_migration") { None }
+        let _migration_guard = if matches!(operation,"bootstrap"|"apply_template_migration"|"recover_template_migration"|"repair_annotation_batch") { None }
         else if matches!(operation,"save_labels"|"plan_annotation_repair"|"repair_annotation_format"|"delete_annotation_file"|"save_configuration") {
             let r = &mut *guard;
             Some(r.write_validator.write_guard(&r.config_dir, r.active_template_workspace.as_deref(), &r.template, &r.config)?)
@@ -512,18 +514,60 @@ async fn plan_annotation_repair(state: tauri::State<'_, State>, file_id: String,
 struct RepairSaved { document: Document, backup: String, warnings: Vec<String>, activity: Option<Vec<audiolabel_core::database::AnnotationActivity>>, activity_delta: Option<audiolabel_core::database::AnnotationActivity> }
 #[tauri::command]
 async fn repair_annotation_format(state: tauri::State<'_, State>, file_id: String, template: audiolabel_core::templates::TemplateRef, expected_revision: String) -> Result<RepairSaved> {
-    job(&state, "repair_annotation_format", move |r| {
-        if audiolabel_core::templates::TemplateRef::from(&r.template) != template { return Err(AppError::new("TemplateConflict", "模板已切换，请重新检查")); }
-        let result = document::repair_at(&AnnotationFiles::from_config(&r.config)?.path(&r.project.path(&file_id)?), &r.template, &expected_revision)?;
-        let mut warnings = vec![];
-        if r.database.index_document(&file_id, &result.document.revision, result.document.rows.len()).is_err() { warnings.push("标注已转换，数据库缓存更新失败".into()); }
-        let activity_delta = match r.database.record_annotation_entry(&file_id, &result.document.revision, result.document.rows.len(), "修复为模板格式") {
-            Ok(entry) => Some(entry),
-            Err(_) => { warnings.push("文件已保存，但操作历史持久化失败".into()); None }
-        };
-        Ok(RepairSaved { document: result.document, backup: result.backup, warnings, activity: None, activity_delta })
+    job(&state, "repair_annotation_format", move |r| repair_one(r, &file_id, &template, &expected_revision)).await
+}
+fn repair_one(r: &mut Runtime, file_id: &str, template: &audiolabel_core::templates::TemplateRef, expected_revision: &str) -> Result<RepairSaved> {
+    if audiolabel_core::templates::TemplateRef::from(&r.template) != *template { return Err(AppError::new("TemplateConflict", "模板已切换，请重新检查")); }
+    let result = document::repair_at(&AnnotationFiles::from_config(&r.config)?.path(&r.project.path(file_id)?), &r.template, expected_revision)?;
+    let mut warnings = vec![];
+    if r.database.index_document(file_id, &result.document.revision, result.document.rows.len()).is_err() { warnings.push("标注已转换，数据库缓存更新失败".into()); }
+    let activity_delta = match r.database.record_annotation_entry(file_id, &result.document.revision, result.document.rows.len(), "修复为模板格式") {
+        Ok(entry) => Some(entry),
+        Err(_) => { warnings.push("文件已保存，但操作历史持久化失败".into()); None }
+    };
+    Ok(RepairSaved { document: result.document, backup: result.backup, warnings, activity: None, activity_delta })
+}
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RepairInput { file_id: String, expected_revision: String }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RepairItem {
+    file_id: String, rows: usize, document: Option<Document>, backup: String,
+    warnings: Vec<String>, activity_delta: Option<audiolabel_core::database::AnnotationActivity>,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RepairReply { results: Vec<RepairItem>, error: Option<AppError>, failed_file_id: Option<String>, stopped: bool }
+#[tauri::command]
+async fn repair_annotation_batch(state: tauri::State<'_, State>, entries: Vec<RepairInput>, template: audiolabel_core::templates::TemplateRef, active_file_id: Option<String>, request_id: String, on_progress: tauri::ipc::Channel<serde_json::Value>) -> Result<RepairReply> {
+    if entries.is_empty() || entries.len() > 64 || entries.iter().map(|e| &e.file_id).collect::<std::collections::HashSet<_>>().len() != entries.len() {
+        return Err(AppError::new("RepairLimit", "每批须为 1–64 个不同文件"));
+    }
+    let run = state.repair_runs.start(request_id)?;
+    // This operation takes its write guard per file, rather than one guard for
+    // the whole chunk: externally changed template/config must stop later writes.
+    job(&state, "repair_annotation_batch", move |r| {
+        for entry in &entries { r.project.path(&entry.file_id)?; }
+        let outcome = run.execute(entries.len(), |index| {
+            let _guard = r.write_validator.write_guard(&r.config_dir, r.active_template_workspace.as_deref(), &r.template, &r.config)?;
+            let entry = &entries[index];
+            let result = repair_one(r, &entry.file_id, &template, &entry.expected_revision)?;
+            Ok(RepairItem {
+                file_id: entry.file_id.clone(), rows: result.document.rows.len(),
+                document: if active_file_id.as_deref() == Some(entry.file_id.as_str()) { Some(result.document) } else { None },
+                backup: result.backup, warnings: result.warnings, activity_delta: result.activity_delta,
+            })
+        }, |items| serde_json::to_value(items).is_ok_and(|value| on_progress.send(value).is_ok()));
+        let (failed_file_id, error) = match outcome.failure { Some((index, error)) => (Some(entries[index].file_id.clone()), Some(error)), None => (None, None) };
+        Ok(RepairReply { results: outcome.results, error, failed_file_id, stopped: outcome.stopped })
     }).await
 }
+#[tauri::command]
+fn cancel_annotation_repair(state: tauri::State<'_, State>, request_id: String) -> bool {
+    state.repair_runs.cancel(&request_id)
+}
+
 #[tauri::command]
 async fn export_logs(state: tauri::State<'_, State>, path: String) -> Result<log_export::Exported> {
     job(&state, "export_logs", move |r| {
@@ -1072,6 +1116,7 @@ fn main() {
                 check_tasks: background_tasks.group(limits.check_concurrency)?,
                 catalog_tasks: background_tasks.group(limits.catalog_concurrency)?,
                 repair_preflight_tasks: background_tasks.group(limits.repair_preflight_concurrency)?,
+                repair_runs: Arc::new(repair_batch::Registry::default()),
                 open_generation: Arc::new(AtomicU64::new(0)),
                 analysis_generation: Arc::new(AtomicU64::new(0)),
                 statistics: audiolabel_core::statistics::Statistics::new(background_tasks.clone())?,
@@ -1106,6 +1151,8 @@ fn main() {
             preview_annotation_format,
             plan_annotation_repair,
             repair_annotation_format,
+            repair_annotation_batch,
+            cancel_annotation_repair,
 
             preview_labels,
             plan_annotation_deletion,

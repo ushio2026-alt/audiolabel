@@ -1,3 +1,4 @@
+import { RepairBatchError, type RepairBatch } from "./repair-batch";
 import { readWindow } from "../../lib/read-window";
 import type { DesktopClient, RepairPlan, TemplateRef } from "../../lib/contracts";
 import { errorText } from "../../lib/desktop";
@@ -19,7 +20,7 @@ export class RepairSession {
   private stopRequested = false;
   private state: Snapshot;
   private issues: CheckResult[];
-  constructor(issues: readonly CheckResult[], private reference: TemplateRef, private plan: NonNullable<DesktopClient["planAnnotationRepair"]>, private repair: Repair, private concurrency: () => number = () => 4) {
+  constructor(issues: readonly CheckResult[], private reference: TemplateRef, private plan: NonNullable<DesktopClient["planAnnotationRepair"]>, private repair: Repair, private concurrency: () => number = () => 4, private repairBatch?: RepairBatch) {
     this.issues = [...new Map(issues.map(issue => [issue.fileId, { ...issue }])).values()];
     this.reference = { ...reference };
     this.state = { phase: "loading", total: this.issues.length, prepared: 0, completed: 0, rows: 0, added: [], removed: [], targetFields: [], current: "", error: "", results: [] };
@@ -66,19 +67,32 @@ export class RepairSession {
     let current = "", publishedAt = 0;
     const progress = () => { publishedAt = Date.now(); this.patch({ current, completed: results.length, results: [...results] }); };
     try {
-      for (const { issue, plan } of this.entries) {
-        if (this.stopRequested || generation !== this.generation) break;
-        current = issue.fileName;
-        if (Date.now() - publishedAt >= 100) progress();
-        // Native repair rechecks this exact revision under its write lock and backs up before replacing.
-        const result = await this.repair(issue.fileId, this.reference, plan);
-        if (generation !== this.generation) return;
-        results.push({ fileId: issue.fileId, name: issue.fileName, backup: result.backup });
+      const control = {
+        stopped: () => this.stopRequested || generation !== this.generation,
+        started: (index: number) => {
+          current = this.entries[index].issue.fileName;
+          if (Date.now() - publishedAt >= 100) progress();
+        },
+        completed: (index: number, result: { backup: string }) => {
+          if (generation !== this.generation) return;
+          const { issue } = this.entries[index];
+          results.push({ fileId: issue.fileId, name: issue.fileName, backup: result.backup });
+        },
+      };
+      if (this.repairBatch && this.entries.length > 1) {
+        await this.repairBatch(this.entries.map(({ issue, plan }) => ({ fileId: issue.fileId, plan })), this.reference, control);
+      } else {
+        for (const [index, { issue, plan }] of this.entries.entries()) {
+          if (control.stopped()) break;
+          control.started(index);
+          // Native repair rechecks this exact revision under its write lock and backs up before replacing.
+          control.completed(index, await this.repair(issue.fileId, this.reference, plan));
+        }
       }
       if (generation === this.generation) {
         current = ""; progress();
         this.patch({ phase: results.length === this.state.total ? "done" : "stopped" });
       }
-    } catch (error) { if (generation === this.generation) { progress(); this.patch({ phase: "error", error: `${current}：${errorText(error)}` }); } }
+    } catch (error) { if (generation === this.generation) { if (error instanceof RepairBatchError) current = this.entries.find(entry => entry.issue.fileId === error.fileId)?.issue.fileName ?? current; progress(); this.patch({ phase: "error", error: `${current}：${errorText(error)}` }); } }
   }
 }
