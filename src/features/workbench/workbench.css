@@ -202,9 +202,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.annotation-timing-actions { display: flex; align-items: center; gap: 2px; flex: none; border-left: 1px solid var(--border); padding-left: 4px; }
-.annotation-timing-status.button { color: var(--warning); }
-.annotation-timing-status.button[data-error="true"] { color: var(--error); }
+.annotation-timing-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+.annotation-timing-actions > .button { flex: none; }
+.annotation-timing-range.button { color: var(--text); margin-right: auto; max-width: 100%; }
+.annotation-timing-range.button span { overflow: hidden; text-overflow: ellipsis; }
+.annotation-timing-range.button[data-error="true"] { color: var(--error); }
 .annotation-timing-save.button { color: var(--accent); background: var(--accent-soft); }
 .annotation-timing-details.popover-content { width: max-content; min-width: 220px; max-width: min(360px, calc(100vw - 32px)); }
 .annotation-timing-details p { margin-top: 6px; }

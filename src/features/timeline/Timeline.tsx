@@ -1,3 +1,4 @@
+import { SelectionActions } from "./SelectionActions";
 import { AnnotationBounds } from "./AnnotationBounds";
 import { ChannelLayout } from "./channel-layout";
 import { Dropdown } from "../../components/ui/Dropdown";
@@ -31,6 +32,7 @@ import {
   useSyncExternalStore,
   useImperativeHandle,
   type Ref,
+  type ReactNode,
   type CSSProperties,
 } from "react";
 import {
@@ -121,6 +123,7 @@ export const Timeline = memo(function Timeline({
   onTimingChange,
   onCancelTiming,
   timingEditing = false,
+  timingActions,
   disabled,
   suspendPlayback = disabled,
   playbackPreferences = defaultPlaybackPreferences,
@@ -164,6 +167,7 @@ export const Timeline = memo(function Timeline({
   onTimingChange?: (index: number, range: Range) => void;
   onCancelTiming?: () => void;
   timingEditing?: boolean;
+  timingActions?: (range: Range) => ReactNode;
   disabled: boolean;
   suspendPlayback?: boolean;
   playbackPreferences?: PlaybackPreferences;
@@ -664,7 +668,7 @@ export const Timeline = memo(function Timeline({
           ref={plot}
           onPointerDownCapture={(e) => {
             if (!referenceState.armed || disabled || e.button !== 0 ||
-              (e.target instanceof Element && e.target.closest(".amplitude-axis,[role=separator],.channel-label,button"))) return;
+              (e.target instanceof Element && e.target.closest(".amplitude-axis,[role=separator],.channel-label,.selection-actions,button"))) return;
             const bounds = plot.current!.getBoundingClientRect();
             if (e.clientX < bounds.left || e.clientX > bounds.left + size.width) return;
             e.preventDefault();
@@ -880,6 +884,7 @@ export const Timeline = memo(function Timeline({
                 onPreview={range => { setBoundaryPreview(range); updateSelectionPreview(range); }}
                 onChange={range => onTimingChange(selected, range)} onCancel={() => onCancelTiming?.()} />
             )}
+            {timingActions && <SelectionActions range={currentSelection} view={view}>{timingActions(currentSelection)}</SelectionActions>}
             {nextCursorX !== null && nextCursorX >= 0 && nextCursorX <= 1 && (
               <div className="playhead next-playhead" aria-label={t("下次播放起点")} style={{ left: `${nextCursorX * 100}%` }} />
             )}

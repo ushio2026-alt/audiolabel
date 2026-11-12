@@ -1346,7 +1346,6 @@ export default function App() {
                         >
                           <h1 tabIndex={0}>{active.name}</h1>
                         </HoverCard>
-                        {draft?.mode === "timing" && <AnnotationTimingBar session={session} draft={draft} busy={state.phase !== "idle"} error={error} />}
                         <IconButton
                           label={
                             bottom
@@ -1489,6 +1488,7 @@ export default function App() {
                             }
                             onViewChange={onView}
                             timingEditing={draft?.mode === "timing"}
+                            timingActions={draft?.mode === "timing" ? range => <AnnotationTimingBar session={session} draft={draft} range={range} busy={state.phase !== "idle"} error={error} /> : undefined}
                             onTimingChange={editTiming}
                             onCancelTiming={() => session.cancelDraft()}
                             onSelection={selectTime}

@@ -960,3 +960,18 @@
 :root:not([data-focus-origin="pointer"]) .annotation-boundary-handle:focus-visible > span,
 :where(:root[data-focus-origin="keyboard"]) .annotation-boundary-handle:focus > span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .annotation-boundary-handle[aria-disabled="true"] { pointer-events: none; opacity: .5; }
+
+.selection-actions {
+  position: absolute;
+  top: 46px;
+  z-index: 6;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+  cursor: default;
+}

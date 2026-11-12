@@ -67,7 +67,9 @@ it("drags annotation boundaries, auditions the draft and saves without opening a
     await act(async () => edge.dispatchEvent(new KeyboardEvent("keydown", {key:" ",code:"Space",bubbles:true,cancelable:true})));
     expect(play.mock.calls.at(-1)?.slice(1,3)).toEqual([1,3]);
     const bar = host.querySelector('[aria-label="调整标注时间"]')!;
-    expect(bar.closest('.editor-heading')).toBeTruthy();
+    expect(bar.closest('.plot-overlays .selection-actions')).toBeTruthy();
+    expect(bar.textContent).toContain('1.000 – 3.000 s取消保存');
+    expect(bar.closest('.editor-heading')).toBeNull();
     await act(async () => bar.querySelector<HTMLButtonElement>('[aria-label="保存时间"]')!.click());
     expect(save).toHaveBeenCalledTimes(1);
     expect(savedRows[0].end_sec).toBe("3.000");
@@ -86,7 +88,7 @@ it("drags annotation boundaries, auditions the draft and saves without opening a
     expect(savedRows[0].end_sec).toBe("3.000");
     expect(savedEdge.getAttribute("aria-valuenow")).toBe("3.01");
     expect(document.querySelector('.annotation-timing-details [role="alert"]')?.textContent).toContain("磁盘空间不足");
-    expect(host.querySelector('.editor-heading [aria-label="时间保存失败，查看详情"]')).toBeTruthy();
+    expect(host.querySelector('.selection-actions [aria-label="时间保存失败，查看详情"]')).toBeTruthy();
     await act(async () => document.querySelector('.annotation-timing-details')!.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true})));
     expect(host.querySelector('[aria-label="调整标注时间"]')).toBeTruthy();
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="取消时间修改"]')!.click());
