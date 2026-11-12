@@ -31,6 +31,8 @@ fn main() {
             "preview_annotation_format",
             "plan_annotation_repair",
             "repair_annotation_format",
+            "plan_annotation_deletion",
+            "delete_annotation_file",
 
             "preview_labels",
             "check_annotations",

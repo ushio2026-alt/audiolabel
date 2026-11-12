@@ -35,6 +35,8 @@
     "allow-preview-annotation-format",
     "allow-plan-annotation-repair",
     "allow-repair-annotation-format",
+    "allow-plan-annotation-deletion",
+    "allow-delete-annotation-file",
 
     "allow-preview-labels",
     "allow-check-annotations",

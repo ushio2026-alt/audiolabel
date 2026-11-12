@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-delete-annotation-file"
+description = "Enables the delete_annotation_file command without any pre-configured scope."
+commands.allow = ["delete_annotation_file"]
+
+[[permission]]
+identifier = "deny-delete-annotation-file"
+description = "Denies the delete_annotation_file command without any pre-configured scope."
+commands.deny = ["delete_annotation_file"]
