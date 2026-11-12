@@ -769,7 +769,10 @@ export function Settings({
               {settingsGroups(active.id).map((group) => (
                 <div className="settings-section" key={group.id}>
                   {group.id !== "bindings" && (
-                    <h4 className="settings-subtitle">{t(group.title)}</h4>
+                    <div className="settings-section-heading">
+                      <h4 className="settings-subtitle">{t(group.title)}</h4>
+                      {group.id === "catalogConcurrency" && <Button size="small" variant="outline" onClick={() => setDraft({ ...draft, performance: {} })}>{t("使用建议值")}</Button>}
+                    </div>
                   )}
                   <div
                     className={
@@ -796,7 +799,7 @@ export function Settings({
                             {id === "catalogConcurrency" && <p className="setting-hint">{t("读取文件时长与标注摘要；目录扫描和索引登记保持单路。建议 {0}。", [capabilities.recommended.catalogConcurrency])}</p>}
                             {id === "checkConcurrency" && <p className="setting-hint">{t("并行读取并检查标注文件。建议 {0}。", [capabilities.recommended.checkConcurrency])}</p>}
                             {id === "repairPreflightConcurrency" && <p className="setting-hint">{t("并行读取转换预检；备份和实际转换逐个执行。建议 {0}。", [capabilities.recommended.repairPreflightConcurrency])}</p>}
-                            {id === "repairPreflightConcurrency" && <><p className="setting-hint">{t("检测到 {0} 个逻辑处理器，后台并发范围 1–{1}。各项共享线程池，为音频预留容量；磁盘繁忙时可降低并发。", [capabilities.logicalProcessors, capabilities.maxConcurrency])}</p><Button size="small" variant="outline" onClick={() => setDraft({ ...draft, performance: {} })}>{t("使用建议值")}</Button></>}
+                            {id === "repairPreflightConcurrency" && <p className="setting-hint">{t("检测到 {0} 个逻辑处理器，后台并发范围 1–{1}。各项共享线程池，为音频预留容量；磁盘繁忙时可降低并发。", [capabilities.logicalProcessors, capabilities.maxConcurrency])}</p>}
                             {id === "checksMaxIssues" && <p className="setting-hint">{t("默认 1000，最多 50000 项；保存后重新检查生效。数量越大，内存占用越高。")}</p>}
                             {id === "annotationDirectory" && <p className="setting-hint">{t("默认与音频同目录、同文件名。自定义目录按音频原目录分组，避免同名文件覆盖。更改后读取新位置和格式，原文件保留，不自动转换。")}</p>}
                             {id === "referenceMaxLines" && <p className="setting-hint">{t("默认保留最近 2 条，最多 20 条；达到上限时删除最旧的一条。切换文件或工作区后清空。")}</p>}
