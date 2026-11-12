@@ -283,6 +283,8 @@ export const Timeline = memo(function Timeline({
   const capturedPointer = useRef<number | undefined>(undefined);
   const selectionCommit = useRef(onSelection);
   selectionCommit.current = onSelection;
+  const [selecting, setSelecting] = useState(false);
+  const activeAnnotation = selecting ? null : selected;
   const [selectionPreview, setSelectionPreview] = useState<Range | null>(null);
   // The rendered range is also the playback snapshot; unfinished input stays in the gesture.
   const [boundaryPreview, setBoundaryPreview] = useState<Range | null>(null);
@@ -303,6 +305,7 @@ export const Timeline = memo(function Timeline({
     [transport],
   );
   const releasePointer = useCallback(() => {
+    setSelecting(false);
     const id = capturedPointer.current;
     capturedPointer.current = undefined;
     channelAnchor.current = undefined;
@@ -610,15 +613,6 @@ export const Timeline = memo(function Timeline({
               style={{ left: `${startX * 100}%`, width: `${(endX - startX) * 100}%` }}
             />
           )}
-          {cursorX >= 0 && cursorX <= 1 && (
-            <i
-              className="ruler-playhead"
-              style={{ left: `${cursorX * 100}%` }}
-            />
-          )}
-          {nextCursorX !== null && nextCursorX >= 0 && nextCursorX <= 1 && (
-            <i className="ruler-playhead next-playhead" aria-label={t("下次播放起点")} style={{ left: `${nextCursorX * 100}%` }} />
-          )}
           {ticks.map((t) => (
             <span
               key={t.time}
@@ -698,6 +692,7 @@ export const Timeline = memo(function Timeline({
             channelAnchor.current = pointerChannel(e.clientY);
             selectChannels(channelAnchor.current, channelAnchor.current);
             gesture.begin(pointerTime(e.clientX, true), e.clientX);
+            setSelecting(true);
           }}
           onPointerMove={(e) => {
             if (disabled || capturedPointer.current !== e.pointerId) return;
@@ -868,7 +863,7 @@ export const Timeline = memo(function Timeline({
                 }))}
                 view={view}
                 width={size.width}
-                selected={selected}
+                selected={activeAnnotation}
                 editableSelection={audio.channels === 1 && !!onTimingChange && !referenceState.armed}
                 disabled={disabled || timingEditing}
                 timeDisplay={timeDisplay}
@@ -877,12 +872,12 @@ export const Timeline = memo(function Timeline({
                 onDelete={onDelete}
               />
             )}
-            {selected !== null && audio.channels === 1 && onTimingChange && !referenceState.armed && (
-              <AnnotationBounds key={selected} range={currentSelection} view={view} duration={audio.duration}
+            {activeAnnotation !== null && audio.channels === 1 && onTimingChange && !referenceState.armed && (
+              <AnnotationBounds key={activeAnnotation} range={currentSelection} view={view} duration={audio.duration}
                 sampleRate={audio.sampleRate} minimumMs={template.minimumDurationMs} disabled={disabled}
                 onStart={() => transport.beginSelection()}
                 onPreview={range => { setBoundaryPreview(range); updateSelectionPreview(range); }}
-                onChange={range => onTimingChange(selected, range)} onCancel={() => onCancelTiming?.()} />
+                onChange={range => onTimingChange(activeAnnotation, range)} onCancel={() => onCancelTiming?.()} />
             )}
             {timingActions && <SelectionActions range={currentSelection} view={view}>{timingActions(currentSelection)}</SelectionActions>}
             {nextCursorX !== null && nextCursorX >= 0 && nextCursorX <= 1 && (

@@ -6,7 +6,7 @@ import App from "../../App";
 import { client } from "../../lib/desktop";
 import { defaults, makeRow } from "../../lib/annotation";
 
-it("drags annotation boundaries, auditions the draft and saves without opening a modal", async () => {
+it.each(["edit", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 300));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -55,6 +55,29 @@ it("drags annotation boundaries, auditions the draft and saves without opening a
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="定位标注 1"]')!.click());
     const edge = host.querySelector('[aria-label="拖动标注终点"]')!; expect(edge).toBeTruthy();
     expect(host.querySelector('.range-marker.selected')).toBeNull();
+    if (mode !== "edit") {
+      const plot = host.querySelector(".plot-overlays")!;
+      await act(async () => pointer(plot, "pointerdown", 400));
+      expect(host.querySelector('[aria-label="拖动标注终点"]')).toBeNull();
+      await act(async () => { pointer(plot, "pointermove", 600); draw(); });
+      expect(host.querySelector('[aria-label="拖动标注起点"]')).toBeNull();
+      expect(host.querySelector('[aria-label="调整标注时间"]')).toBeNull();
+      if (mode === "reselect") {
+        await act(async () => pointer(plot, "pointerup", 600));
+        expect(host.querySelector('[aria-label="拖动标注终点"]')).toBeNull();
+        await act(async () => { pointer(plot, "pointerdown", 400); pointer(plot, "pointermove", 700); draw(); });
+        expect(host.querySelector('[aria-label="拖动标注终点"]')).toBeNull();
+        await act(async () => pointer(plot, "pointerup", 700));
+        expect(host.querySelector<HTMLInputElement>('[aria-label="选区终点"]')!.value).toBe("7.000");
+      } else {
+        await act(async () => mode === "reselect-cancel" ? pointer(plot, "pointercancel", 600) : window.dispatchEvent(new Event("blur")));
+        expect(host.querySelector('[aria-label="拖动标注终点"]')?.getAttribute("aria-valuenow")).toBe("2");
+      }
+      expect(save).not.toHaveBeenCalled();
+      expect(savedRows[0].end_sec).toBe("2.000");
+      return;
+    }
+
     await act(async () => { pointer(edge,"pointerdown",200); pointer(edge,"pointermove",350); draw(); pointer(edge,"pointercancel",350); });
     expect(host.querySelector('[aria-label="调整标注时间"]')).toBeNull();
     expect(edge.getAttribute("aria-valuenow")).toBe("2");
