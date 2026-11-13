@@ -952,7 +952,8 @@
   border-left: 1px dashed var(--selection-boundary, var(--accent));
 }
 
-.annotation-bounds { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+/* Both grips cover the playback cursors; later floating actions remain above them. */
+.annotation-bounds { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
 .annotation-boundary-handle { position: absolute; top: 44px; bottom: 0; width: 16px; transform: translateX(-50%); cursor: ew-resize; touch-action: none; pointer-events: auto; }
 /* The selection owns the only full-height boundary. Focus belongs to the grip,
    never to its full-height transparent pointer target. */

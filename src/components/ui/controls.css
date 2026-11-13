@@ -994,5 +994,6 @@
 .operation-status .spinner { display: inline-block; vertical-align: middle; }
 .operation-path { overflow-wrap: anywhere; }
 .operation-file-list { max-height: 180px; overflow: auto; }
+.operation-file-list + .checks-actions { margin-top: 12px; }
 
 .menu-item[data-danger="true"]:not([data-disabled]) { color: var(--error); }
