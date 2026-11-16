@@ -443,7 +443,7 @@ async fn save_labels(
         let path = r.project.path(&file_id)?;
         let mut save_template = r.template.clone();
         save_template.time_precision = config::saved_time_precision(&r.config, audio.sample_rate);
-        let document = document::save_at(
+        let (document, changes) = document::save_with_activity_at(
             &AnnotationFiles::from_config(&r.config)?.path(&path),
             &save_template,
             &expected_revision,
@@ -462,13 +462,13 @@ async fn save_labels(
             );
         }
         let action = action.filter(|s| !s.trim().is_empty() && s.len() <= 128).unwrap_or_else(|| "保存标注".into());
-        let activity = record_activity(r, &file_id, &document, &action, &mut warnings);
+        let activity = record_activity(r, &file_id, &document, &action, &changes, &mut warnings);
         Ok(Saved { document, warnings, activity })
     })
     .await
 }
-fn record_activity(r: &Runtime, file_id: &str, document: &Document, action: &str, warnings: &mut Vec<String>) -> Option<Vec<audiolabel_core::database::AnnotationActivity>> {
-    match r.database.record_annotation(file_id, &document.revision, document.rows.len(), action).and_then(|_| r.database.annotation_activity()) {
+fn record_activity(r: &Runtime, file_id: &str, document: &Document, action: &str, changes: &audiolabel_core::activity::ActivityChanges, warnings: &mut Vec<String>) -> Option<Vec<audiolabel_core::database::AnnotationActivity>> {
+    match r.database.record_annotation_with_changes(file_id, &document.revision, document.rows.len(), action, changes).and_then(|_| r.database.annotation_activity()) {
         Ok(activity) => Some(activity),
         Err(_) => { warnings.push("文件已保存，但操作历史持久化失败".into()); None }
     }

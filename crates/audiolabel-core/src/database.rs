@@ -13,6 +13,7 @@ pub struct RecentSource {
 pub struct AnnotationActivity {
     pub id: i64, pub file_id: String, pub file_name: String, pub path: String,
     pub action: String, pub time: String, pub rows: usize,
+    pub changes: Option<crate::activity::ActivityChanges>,
 }
 pub struct Database {
     connection: Connection,
@@ -63,6 +64,12 @@ impl Database {
             }
             tx.commit()?;
         }
+        // Additive optional metadata: v0.0.6 can still read/write the base v4 tables.
+        // Old writers leave details absent; deleting old history also prunes details.
+        connection.execute_batch("CREATE TABLE IF NOT EXISTS annotation_activity_details (
+            sequence INTEGER PRIMARY KEY REFERENCES annotation_activity(sequence) ON DELETE CASCADE,
+            summary TEXT NOT NULL CHECK(length(CAST(summary AS BLOB)) <= 32768)
+        );")?;
         Ok(Self { connection })
     }
     pub fn register(&self, path: &Path, name: &str) -> Result<String> {
@@ -161,10 +168,19 @@ impl Database {
         self.record_annotation_id(id, revision, count, action).map(|_| ())
     }
     fn record_annotation_id(&self, id: &str, revision: &str, count: usize, action: &str) -> Result<i64> {
+        self.record_annotation_details(id, revision, count, action, None)
+    }
+    pub fn record_annotation_with_changes(&self, id: &str, revision: &str, count: usize, action: &str, changes: &crate::activity::ActivityChanges) -> Result<()> {
+        self.record_annotation_details(id, revision, count, action, Some(changes)).map(|_| ())
+    }
+    fn record_annotation_details(&self, id: &str, revision: &str, count: usize, action: &str, changes: Option<&crate::activity::ActivityChanges>) -> Result<i64> {
         if action.is_empty() || action.len() > 128 { return Err(crate::AppError::new("InvalidActivity", "操作描述无效")); }
         let tx = self.connection.unchecked_transaction()?;
         tx.execute("INSERT INTO annotation_activity(asset_id,action,revision,row_count) VALUES(?1,?2,?3,?4)", params![id,action,revision,count as i64])?;
         let sequence = tx.last_insert_rowid();
+        if let Some(changes) = changes {
+            tx.execute("INSERT INTO annotation_activity_details(sequence,summary) VALUES(?1,?2)", params![sequence, serde_json::to_string(changes)?])?;
+        }
         tx.execute("INSERT INTO annotation_recency(asset_id,sequence) VALUES(?1,?2) ON CONFLICT(asset_id) DO UPDATE SET sequence=excluded.sequence",params![id,sequence])?;
         tx.execute("DELETE FROM annotation_activity WHERE sequence NOT IN (SELECT sequence FROM annotation_activity ORDER BY sequence DESC LIMIT 1000)",[])?;
         tx.commit()?;
@@ -173,7 +189,7 @@ impl Database {
     /// A conversion returns its new audit entry, not the entire 1000-entry history per file.
     pub fn record_annotation_entry(&self, id: &str, revision: &str, count: usize, action: &str) -> Result<AnnotationActivity> {
         let sequence = self.record_annotation_id(id, revision, count, action)?;
-        Ok(self.connection.query_row("SELECT h.sequence,a.id,a.display_name,a.path,h.action,h.saved_at,h.row_count FROM annotation_activity h JOIN assets a ON a.id=h.asset_id WHERE h.sequence=?1", [sequence], |r| Ok(AnnotationActivity { id:r.get(0)?, file_id:r.get(1)?, file_name:r.get(2)?, path:r.get(3)?, action:r.get(4)?, time:r.get(5)?, rows:r.get(6)? }))?)
+        Ok(self.connection.query_row("SELECT h.sequence,a.id,a.display_name,a.path,h.action,h.saved_at,h.row_count,d.summary FROM annotation_activity h JOIN assets a ON a.id=h.asset_id LEFT JOIN annotation_activity_details d ON d.sequence=h.sequence WHERE h.sequence=?1", [sequence], |r| Ok(AnnotationActivity { id:r.get(0)?, file_id:r.get(1)?, file_name:r.get(2)?, path:r.get(3)?, action:r.get(4)?, time:r.get(5)?, rows:r.get(6)?, changes:r.get::<_,Option<String>>(7)?.and_then(|value| serde_json::from_str(&value).ok()) }))?)
     }
     /// Disk deletion already committed; a cache failure is reported as a warning by the caller.
     pub fn record_annotation_deletion(&self, id: &str, revision: &str) -> Result<()> {
@@ -186,8 +202,8 @@ impl Database {
         Ok(())
     }
     pub fn annotation_activity(&self) -> Result<Vec<AnnotationActivity>> {
-        let mut query = self.connection.prepare("SELECT h.sequence,a.id,a.display_name,a.path,h.action,h.saved_at,h.row_count FROM annotation_activity h JOIN assets a ON a.id=h.asset_id ORDER BY h.sequence DESC LIMIT 1000")?;
-        let rows = query.query_map([], |r| Ok(AnnotationActivity { id:r.get(0)?, file_id:r.get(1)?, file_name:r.get(2)?, path:r.get(3)?, action:r.get(4)?, time:r.get(5)?, rows:r.get(6)? }))?;
+        let mut query = self.connection.prepare("SELECT h.sequence,a.id,a.display_name,a.path,h.action,h.saved_at,h.row_count,d.summary FROM annotation_activity h JOIN assets a ON a.id=h.asset_id LEFT JOIN annotation_activity_details d ON d.sequence=h.sequence ORDER BY h.sequence DESC LIMIT 1000")?;
+        let rows = query.query_map([], |r| Ok(AnnotationActivity { id:r.get(0)?, file_id:r.get(1)?, file_name:r.get(2)?, path:r.get(3)?, action:r.get(4)?, time:r.get(5)?, rows:r.get(6)?, changes:r.get::<_,Option<String>>(7)?.and_then(|value| serde_json::from_str(&value).ok()) }))?;
         Ok(rows.collect::<std::result::Result<Vec<_>,_>>()?)
     }
     pub fn latest_annotated(&self, ids: &[String]) -> Result<Option<String>> {

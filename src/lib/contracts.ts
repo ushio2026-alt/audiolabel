@@ -131,7 +131,9 @@ export type AppConfig = {
   }>;
 };
 export type AnnotationFormat = "txt" | "tsv" | "csv" | "json";
-export type AnnotationActivity = { id: number; fileId: string; fileName: string; path: string; action: string; time: string; rows: number };
+export type ActivityRowPreview = { start: string; end: string; fields: { key: string; label: string; value: string }[]; truncated: boolean };
+export type ActivityChanges = { before: number; after: number; removed: { count: number; rows: ActivityRowPreview[] }; added: { count: number; rows: ActivityRowPreview[] } };
+export type AnnotationActivity = { id: number; fileId: string; fileName: string; path: string; action: string; time: string; rows: number; changes?: ActivityChanges | null };
 export type AnnotationDeletePlan = { path: string; name: string; exists: boolean; bytes: number; revision: string };
 export type RepairPlan = { path: string; format: AnnotationFormat; revision: string; rows: number; currentFields: string[]; targetFields: string[]; removedFields: string[]; addedFields: string[] };
 export type RepairBatchItem = { fileId: string; rows: number; document?: LabelDocument | null; backup: string; warnings: string[]; activityDelta?: AnnotationActivity | null };

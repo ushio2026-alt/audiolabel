@@ -368,6 +368,15 @@ pub fn save_at(
     rows: Vec<Row>,
     duration: f64,
 ) -> Result<Document> {
+    save_with_activity_at(path, template, expected, rows, duration).map(|(document, _)| document)
+}
+pub fn save_with_activity_at(
+    path: &Path,
+    template: &Template,
+    expected: &str,
+    rows: Vec<Row>,
+    duration: f64,
+) -> Result<(Document, crate::activity::ActivityChanges)> {
     let format = Format::from_path(path)?;
     if rows.len() > MAX_ROWS
         || rows.iter().map(|r| r.len()).sum::<usize>() > MAX_CELLS
@@ -502,11 +511,12 @@ pub fn save_at(
         row_count = committed.len(),
         "Annotation committed"
     );
-    Ok(Document {
+    let changes = crate::activity::ActivityChanges::between(&current.rows, &committed, template);
+    Ok((Document {
         fields,
         rows: committed,
         revision: new_revision,
-    })
+    }, changes))
 }
 
 pub fn write_document(writer: &mut impl Write, format: &Format, fields: &[String], rows: &[Row]) -> Result<()> {

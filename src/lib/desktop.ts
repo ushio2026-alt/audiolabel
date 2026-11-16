@@ -1,3 +1,4 @@
+import { previewActivity } from "../features/workbench/activity-preview";
 import { previewTemplateMigration } from "../features/templates/preview-template-migration";
 import { decodeAnalysis } from "./analysis-wire";
 import {
@@ -137,9 +138,9 @@ let activeTemplate = initialTemplate;
 const previewTemplates: Template[] = [initialTemplate];
 const templateRevisions = new Map<string, number>();
 const previewBindings = new Map<string, Template>();
-function recordDemoActivity(fileId: string, action: string, rows: number) {
+function recordDemoActivity(fileId: string, action: string, rows: number, changes?: import("./contracts").ActivityChanges) {
   const file = demoFiles.find(f => f.id === fileId);
-  activity.unshift({ id: previewRevision, fileId, fileName: file?.name ?? fileId, path: file?.path ?? fileId, time: new Date().toISOString(), action, rows });
+  activity.unshift({ id: previewRevision, fileId, fileName: file?.name ?? fileId, path: file?.path ?? fileId, time: new Date().toISOString(), action, rows, changes });
   activity.splice(1000);
   return [...activity];
 }
@@ -321,7 +322,7 @@ const demo: DesktopClient = {
       revision: `preview-${++previewRevision}`,
     };
     documents.set(fileId, document);
-    return { document, activity: recordDemoActivity(fileId, action, rows.length), warnings: ["演示模式：仅保存在本页会话中，未写入文件"] };
+    return { document, activity: recordDemoActivity(fileId, action, rows.length, previewActivity(previous?.rows ?? [], document.rows, activeTemplate)), warnings: ["演示模式：仅保存在本页会话中，未写入文件"] };
   },
   play: async () => {
     throw new Error(

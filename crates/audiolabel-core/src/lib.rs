@@ -1,4 +1,5 @@
 pub mod analysis;
+pub mod activity;
 pub mod analysis_wire;
 pub mod annotation_files;
 pub mod audio;

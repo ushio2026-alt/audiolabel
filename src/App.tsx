@@ -1285,7 +1285,7 @@ export default function App() {
                       </Tabs>
                     </div>
                     {section === "history" && (
-                      <AnnotationHistory activity={state.activity} undo={state.history} locked={locked || !!draft} onNavigate={item => workspace.openRecentFile(item.path, item.fileName)} />
+                      <AnnotationHistory currentFile={active} activity={state.activity} undo={state.history} locked={locked || !!draft} onNavigate={item => workspace.openRecentFile(item.path, item.fileName)} />
                     )}
                     {section === "remote" && (
                       <Panel title={t("远端任务")}>

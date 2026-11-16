@@ -280,3 +280,7 @@ pre,
 .operation-target { font-size: var(--font-size-heading); font-weight: var(--font-weight-semibold); }
 .operation-metrics strong { font-size: var(--font-size-title); font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
 .operation-status strong { font-size: var(--font-size-heading); font-variant-numeric: tabular-nums; }
+
+.history-record-meta, .history-filter-summary, .history-change-row, .history-change-side h4, .history-undo-file { font-size: var(--font-size-dense); line-height: var(--line-dense); }
+.history-day > h3, .history-change-side h4 { font-weight: var(--font-weight-medium); }
+.history-day > h3, .history-preview-note, .history-total { font-size: var(--font-size-caption); line-height: var(--line-caption); }

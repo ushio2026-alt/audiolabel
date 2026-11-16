@@ -368,24 +368,6 @@
 .left-sidebar > .panel {
   flex: 1;
 }
-.history-list {
-  min-height: 0;
-  overflow: auto;
-  flex: 1;
-}
-.history-item {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--border);
-}
-.history-item span {
-  flex: 1;
-}
-.history-item.undone {
-  opacity: 0.5;
-}
 .panel-footnote {
   color: var(--muted);
   padding: 8px;
@@ -759,16 +741,4 @@
   user-select: text;
 }
 
-.history-record { align-items: flex-start; }
-.history-record > div { display: grid; min-width: 0; gap: 4px; }
-.history-record strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.history-record time, .history-record span { color: var(--muted); }
-.history-undo > summary { padding: 10px; cursor: pointer; }
-.history-pagination { display: flex; align-items: center; justify-content: space-between; padding: 4px; }
 .annotation-repair-dialog .annotation-preview-source { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-
-.history-file-name { display: block; width: 100%; min-width: 0; padding: 0; background: none; border: 0; text-align: left; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
-.history-file-name:hover { color: var(--accent); }
-.history-file-card strong { display: block; overflow-wrap: anywhere; }
-.history-file-card p { color: var(--muted); margin-block: 8px; }
-.history-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
