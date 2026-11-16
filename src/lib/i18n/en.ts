@@ -1,5 +1,8 @@
 export const english: Record<string, string> = {
   "聚焦显示": "Focus range",
+  "视窗分析等待 / 毫秒": "Viewport analysis delay / ms",
+  "仅触摸板捏合缩放": "Pinch to zoom only",
+  "停止移动后等待的时间，0 为立即分析；不包含音频计算和绘制耗时。": "Wait after navigation stops; 0 starts immediately. Audio computation and rendering take additional time.",
   "滚轮缩放方式": "Mouse wheel zoom",
   "选区聚焦左右留白 / 秒": "Selection focus padding / s",
   "无选区时聚焦范围": "Focus range without a selection",
@@ -9,7 +12,7 @@ export const english: Record<string, string> = {
   "文件起始到播放头": "File start to playhead",
   "播放头居中": "Center playhead",
   "播放头到文件末尾": "Playhead to file end",
-  "以鼠标所在时间为中心缩放；支持触摸板捏合，横向滑动或 Shift + 滚轮平移。直接缩放模式下可用右侧滚动条纵向浏览通道。": "Zoom around the pointer; pinch to zoom, swipe horizontally or Shift + wheel to pan. In direct zoom mode, use the right scrollbar to scroll through channels.",
+  "以鼠标所在时间为中心缩放；触摸板捏合缩放，横向滑动平移，纵向滑动浏览通道。Shift + 滚轮平移。": "Zoom around the pointer; pinch to zoom, swipe horizontally to pan and vertically to scroll channels. Shift + wheel pans.",
   "0 表示选区铺满绘图区；大于 0 时左右各增加指定秒数，遇文件边界截断。": "0 fits the selection exactly. A positive value adds that many seconds on each side, clipped at the file boundaries.",
   "有选区时优先聚焦选区。播放头居中保留当前视图时长，靠近文件边界时保持范围在文件内。": "The selection takes priority. Centering the playhead preserves the current view duration and keeps the range within the file.",
 

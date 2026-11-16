@@ -4,10 +4,11 @@ import type {
   DesktopClient,
 } from "../../lib/contracts";
 import { LatestRequest, type Range } from "./model";
-type Request = { view: Range; spectral: boolean; fftSize: number; zeroPadding?: number; pixels?: number };
+type Request = { view: Range; spectral: boolean; fftSize: number; zeroPadding?: number; pixels?: number; debounceMs?: number };
 type Work = () => Promise<Analysis>;
 // One running analysis across file remounts; pending work is replaced, never accumulated.
 const queue = new LatestRequest<Work, Analysis>((run) => run());
+let cancellation: Promise<unknown> | undefined;
 export function overviewAnalysis(audio: AudioSnapshot): Analysis {
   return {
     start: 0,
@@ -25,6 +26,7 @@ export function overviewAnalysis(audio: AudioSnapshot): Analysis {
 /** Owns debounce, exact-range reuse, stale replies and a bounded numeric-payload cache. */
 export class ViewportAnalysis {
   private running = false;
+  private epoch = 0;
   private requested = false;
   private timer?: ReturnType<typeof setTimeout>;
   private cache = new Map<string, Analysis>();
@@ -35,8 +37,9 @@ export class ViewportAnalysis {
   ) {}
   request(request: Request, receive: (value: Analysis | Error) => void) {
     this.cancel();
+    const epoch = this.epoch;
     const { view, spectral, fftSize, zeroPadding = 1 } = request;
-    const pixels = spectral ? Math.max(128, Math.min(1024, Math.ceil((request.pixels ?? 1024) / 128) * 128)) : 1024;
+    const pixels = spectral ? Math.max(128, Math.min(4096, Math.ceil((request.pixels ?? 1024) / 128) * 128)) : 1024;
     if (!spectral && view[0] === 0 && view[1] === this.audio.duration) {
       receive(overviewAnalysis(this.audio));
       return;
@@ -50,7 +53,10 @@ export class ViewportAnalysis {
       return;
     }
     const run = () => queue.request(
-          () => {
+          async () => {
+            // A delayed cancel IPC must never cancel the replacement analysis, even across files.
+            if (cancellation) await cancellation;
+            if (epoch !== this.epoch) throw new Error("Obsolete viewport");
             this.running = true;
             return this.client.analyze(this.fileId, ...view, pixels, spectral, fftSize, zeroPadding)
               .finally(() => { this.running = false; });
@@ -63,7 +69,7 @@ export class ViewportAnalysis {
                   (n, v) => n + analysisBytes(v),
                   0,
                 );
-              while (this.cache.size > 4 || bytes() > 16 * 1024 * 1024)
+              while (this.cache.size > 4 || bytes() > 64 * 1024 * 1024)
                 this.cache.delete(this.cache.keys().next().value!);
             }
             receive(value);
@@ -74,15 +80,21 @@ export class ViewportAnalysis {
       this.requested = true;
       run();
     } else {
-      this.timer = setTimeout(run, 160);
+      this.timer = setTimeout(run, Math.max(0, Math.min(1000, request.debounceMs ?? 40)));
     }
   }
   cancel() {
+    this.epoch++;
     clearTimeout(this.timer);
     queue.cancel();
     if (this.running) {
       this.running = false;
-      void this.client.cancelAnalysis?.().catch(() => {});
+      const pending = this.client.cancelAnalysis?.().catch(() => {});
+      if (pending) {
+        const barrier = cancellation ? Promise.all([cancellation, pending]) : pending;
+        cancellation = barrier;
+        void barrier.finally(() => { if (cancellation === barrier) cancellation = undefined; });
+      }
     }
   }
   dispose() {

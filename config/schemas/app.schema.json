@@ -500,7 +500,8 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "wheelZoom": { "enum": ["direct", "modifier"] },
+            "wheelZoom": { "enum": ["direct", "modifier", "pinch"] },
+            "analysisDelayMs": { "type": "integer", "minimum": 0, "maximum": 1000 },
             "selectionPadding": { "type": "number", "minimum": 0, "maximum": 3600 },
             "playheadFocus": { "enum": ["start", "center", "end"] }
           }

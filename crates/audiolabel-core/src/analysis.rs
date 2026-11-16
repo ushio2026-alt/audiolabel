@@ -8,8 +8,8 @@ use std::{
 };
 
 const DEFAULT_FFT_SIZE: usize = 4096;
-const MAX_MAGNITUDES: usize = 4 * 1024 * 1024;
-const CACHE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_MAGNITUDES: usize = 32 * 1024 * 1024;
+const CACHE_BYTES: usize = 64 * 1024 * 1024;
 const FLOOR_DB: f32 = -160.0;
 
 #[derive(Serialize)]
@@ -73,6 +73,7 @@ pub struct Analyzer {
     columns: BTreeMap<usize, Arc<Vec<u8>>>,
     lru: VecDeque<usize>,
     bytes: usize,
+    peaks: crate::peak_cache::PeakCache,
 }
 impl Analyzer {
     pub fn new(audio: AudioData) -> Self {
@@ -82,6 +83,7 @@ impl Analyzer {
             columns: BTreeMap::new(),
             lru: VecDeque::new(),
             bytes: 0,
+            peaks: Default::default(),
         }
     }
     pub fn analyze(
@@ -121,8 +123,9 @@ impl Analyzer {
         // Opening a reader checks streamed-file identity even on an all-cache-hit request.
         let mut reader = self.audio.reader()?;
         let count = last - first;
-        let width = pixels.clamp(32, 1024);
-        let peaks = reader.peaks(first, last, width.min(count), check)?;
+        let width = pixels.clamp(32, 4096);
+        let tracks = if self.audio.channels > 1 { self.audio.channels as usize + 1 } else { 1 };
+        let peaks = self.peaks.peaks(&mut reader, first..last, width.min(count), self.audio.frame_count(), tracks, check)?;
         let mut result = peaks
             .into_iter()
             .map(|peaks| Analysis {
@@ -141,7 +144,11 @@ impl Analyzer {
             let tracks = self.audio.channels as usize;
             let max_columns = width.min(MAX_MAGNITUDES / tracks / bins).max(4);
             // Anchor to a sample lattice so overlapping pans reuse identical frames.
-            let hop = count.div_ceil(max_columns - 2).max(1);
+            // Use the view span, not outward-rounded endpoints: a fractional pan
+            // must not switch the entire FFT lattice by a single sample. Three
+            // guard columns cover rounding and both outside viewport edges.
+            let span_frames = ((end - start) * self.audio.sample_rate as f64).round().max(1.0) as usize;
+            let hop = span_frames.div_ceil(max_columns - 3).max(1);
             let first_center = first / hop * hop;
             let last_center = last.div_ceil(hop) * hop;
             let columns = (last_center - first_center) / hop + 1;
@@ -310,6 +317,30 @@ mod tests {
         }
     }
     #[test]
+    fn fractional_pan_keeps_the_same_fft_lattice() {
+        let mut analyzer = Analyzer::new(signal(vec![0.0; 16000 * 5]));
+        let span = 1022.0 * 17.0 / 16000.0;
+        let request = AnalysisRequest { start: 0.0, end: span, pixels: 1024, spectral: true, window_size: 4096, zero_padding: 2 };
+        let first = analyzer.analyze(request, &|| Ok(())).unwrap();
+        let start = 0.1000001;
+        let next = analyzer.analyze(AnalysisRequest { start, end: start + span, ..request }, &|| Ok(())).unwrap();
+        assert_eq!(first.spectrum.as_ref().unwrap().frame_step, next.spectrum.as_ref().unwrap().frame_step);
+        assert!(next.work.reused_columns > next.work.computed_columns * 8);
+    }
+    #[test]
+    fn four_channel_spectrum_retains_requested_time_detail() {
+        let mut audio = signal(vec![0.0; 16000 * 10]);
+        audio.channels = 4;
+        audio.source_samples = (0..4).map(|_| audio.samples.clone()).collect();
+        let result = Analyzer::new(audio).analyze(AnalysisRequest {
+            start: 0.0, end: 10.0, pixels: 1024, spectral: true,
+            window_size: 4096, zero_padding: 2,
+        }, &|| Ok(())).unwrap();
+        let columns = result.channel_analyses[0].spectrum.as_ref().unwrap().columns;
+        assert!(columns >= 1000, "1024px view received only {columns} time columns");
+    }
+
+    #[test]
     fn all_source_spectra_remain_distinct_with_a_shared_budget() {
         let mut audio = signal(vec![0.0; 16000]);
         audio.channels = 8;
@@ -385,7 +416,7 @@ mod tests {
         assert!(short.spectrum.unwrap().magnitudes.iter().all(|&v| v == 0));
         let long = signal(vec![0.0; 160000]);
         let result = analyze(&long, 0.0, 10.0, usize::MAX, true, Some(1024)).unwrap();
-        assert_eq!(result.peaks.len(), 1024);
+        assert_eq!(result.peaks.len(), 4096);
         let spectrum = result.spectrum.unwrap();
         assert!(spectrum.magnitudes.len() <= MAX_MAGNITUDES);
         assert!(!spectrum.sampled_overview);
@@ -618,6 +649,36 @@ mod audacity_alignment_tests {
                 .unwrap()
                 .resolution_limited));
             assert!(r.work.cache_bytes <= CACHE_BYTES);
+        }
+    }
+}
+
+#[cfg(test)]
+mod peak_cache_tests {
+    use super::*;
+    #[test]
+    fn cached_waveforms_match_exact_reads_across_channels_boundaries_and_revisits() {
+        let path = tempfile::NamedTempFile::new().unwrap();
+        let mut wav = hound::WavWriter::create(path.path(), hound::WavSpec {
+            channels: 4, sample_rate: 16000, bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        }).unwrap();
+        for frame in 0..50001usize {
+            for channel in 0..4usize {
+                wav.write_sample(((frame * 7919 + channel * 1237) % 65536) as i16).unwrap();
+            }
+        }
+        wav.finalize().unwrap();
+        let audio = crate::audio::load(path.path(), 0).unwrap();
+        let mut analyzer = Analyzer::new(audio.clone());
+        for (first, last, pixels) in [(0,50001,1024), (137,49989,4096), (255,257,32), (256,1024,32), (1023,49999,512), (0,50001,1024)] {
+            let result = analyzer.analyze(AnalysisRequest { start: first as f64 / 16000.0,
+                end: last as f64 / 16000.0, pixels, spectral: false, window_size:4096, zero_padding:1 }, &|| Ok(())).unwrap();
+            // Match the actual outward-rounded sample interval returned by the interface.
+            let expected = audio.reader().unwrap().peaks((result.start*16000.0).round() as usize,
+                (result.end*16000.0).round() as usize, result.peaks.len(), &|| Ok(())).unwrap();
+            assert_eq!(result.peaks, expected[0]);
+            for (channel, data) in result.channel_analyses.iter().enumerate() { assert_eq!(data.peaks, expected[channel+1]); }
         }
     }
 }

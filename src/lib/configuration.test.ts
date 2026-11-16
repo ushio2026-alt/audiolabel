@@ -6,7 +6,7 @@ it("validates optional viewport preferences without rejecting legacy configurati
   for (const playheadFocus of ["start", "center", "end"]) {
     expect(validate({ ...defaults, editor: { viewport: { playheadFocus, selectionPadding: 0.25, wheelZoom: "modifier" } } })).toBe(true);
   }
-  for (const viewport of [{ selectionPadding: -1 }, { selectionPadding: 3601 }, { selectionPadding: "1" }, { playheadFocus: "unknown" }, { wheelZoom: true }]) {
+  for (const viewport of [{ selectionPadding: -1 }, { selectionPadding: 3601 }, { selectionPadding: "1" }, { playheadFocus: "unknown" }, { wheelZoom: true }, { analysisDelayMs: -1 }, { analysisDelayMs: 1001 }, { analysisDelayMs: 0.5 }]) {
     expect(validate({ ...defaults, editor: { viewport } })).toBe(false);
   }
 });

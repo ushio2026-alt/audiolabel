@@ -50,8 +50,8 @@ it("removes the unused extension editor from navigation and search", () => { exp
 
 it("fills legacy viewport preferences and finds the focus settings as one group", () => {
   const legacy = { ...config, editor: undefined } as AppConfig;
-  expect(editorDefaults(legacy).viewport).toEqual({ wheelZoom: "direct", selectionPadding: 0, playheadFocus: "end" });
+  expect(editorDefaults(legacy).viewport).toEqual({ wheelZoom: "direct", analysisDelayMs: 40, selectionPadding: 0, playheadFocus: "end" });
   expect(editorDefaults({ ...legacy, editor: { viewport: { selectionPadding: 0.5 } } }).viewport)
-    .toEqual({ wheelZoom: "direct", selectionPadding: 0.5, playheadFocus: "end" });
-  expect(searchSettings("视图缩放与聚焦").map(item => item[0])).toEqual(["wheelZoom", "selectionPadding", "playheadFocus"]);
+    .toEqual({ wheelZoom: "direct", analysisDelayMs: 40, selectionPadding: 0.5, playheadFocus: "end" });
+  expect(searchSettings("视图缩放与聚焦").map(item => item[0])).toEqual(["wheelZoom", "analysisDelayMs", "selectionPadding", "playheadFocus"]);
 });

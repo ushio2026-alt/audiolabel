@@ -828,7 +828,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("app.json");
         let mut value = load_config(&path).unwrap();
-        value["editor"]["viewport"] = serde_json::json!({"wheelZoom":"modifier", "selectionPadding":0.75, "playheadFocus":"center"});
+        value["editor"]["viewport"] = serde_json::json!({"wheelZoom":"pinch", "analysisDelayMs":40, "selectionPadding":0.75, "playheadFocus":"center"});
         validate_config(&value).unwrap();
         atomic_json(&path, &value).unwrap();
         assert_eq!(load_config(&path).unwrap(), value);

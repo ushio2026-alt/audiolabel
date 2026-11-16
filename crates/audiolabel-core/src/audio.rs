@@ -115,10 +115,9 @@ impl FrameReader<'_> {
         let count = count.min(self.audio.frame_count() - start);
         if let Some(reader) = &mut self.wav {
             let source = self.audio.stream.as_ref().unwrap();
-            reader.seek(SeekFrom::Start(
-                source.data_start
-                    + start as u64 * self.audio.channels as u64 * source.sample_bytes as u64,
-            ))?;
+            let target = source.data_start + start as u64 * self.audio.channels as u64 * source.sample_bytes as u64;
+            let current = reader.stream_position()?;
+            reader.seek_relative(target as i64 - current as i64)?;
             decode(reader, source.spec, source.sample_bytes, count, &|| Ok(()))
         } else {
             Ok(AudioData {

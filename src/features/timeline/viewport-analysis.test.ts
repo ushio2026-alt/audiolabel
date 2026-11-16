@@ -116,3 +116,54 @@ it("reuses a width bucket but invalidates spectra for new density and padding", 
   expect(analyze).toHaveBeenCalledTimes(3);
   module.dispose();
 });
+
+it("dispatches viewport changes without an extra wait when configured delay is zero", async () => {
+  vi.useFakeTimers();
+  const analyze = vi.fn(async (): Promise<Analysis> => ({ start: 1, end: 2, peaks: [], spectrum: null }));
+  const module = new ViewportAnalysis({ analyze }, "delay", audio);
+  const request = { view: [1, 2] as [number, number], spectral: true, fftSize: 4096, debounceMs: 0 };
+  module.request(request, () => {});
+  await vi.advanceTimersByTimeAsync(0);
+  module.request({ ...request, view: [2, 3] }, () => {});
+  await vi.advanceTimersByTimeAsync(0);
+  expect(analyze).toHaveBeenCalledTimes(2);
+  module.dispose();
+});
+
+it.each([0, 40, 160, 500, 1000])("waits exactly the configured %ims after the last navigation event", async (debounceMs) => {
+  vi.useFakeTimers();
+  const analyze = vi.fn(async (): Promise<Analysis> => ({ start: 1, end: 2, peaks: [], spectrum: null }));
+  const module = new ViewportAnalysis({ analyze }, "timing", audio);
+  const request = { view: [1, 2] as [number, number], spectral: true, fftSize: 4096, debounceMs };
+  module.request(request, () => {}); await vi.advanceTimersByTimeAsync(0);
+  module.request({ ...request, view: [2, 3] }, () => {});
+  await vi.advanceTimersByTimeAsync(10);
+  module.request({ ...request, view: [3, 4] }, () => {});
+  const before = analyze.mock.calls.length;
+  if (debounceMs > 0) {
+    await vi.advanceTimersByTimeAsync(debounceMs - 1);
+    expect(analyze).toHaveBeenCalledTimes(before);
+  }
+  await vi.advanceTimersByTimeAsync(debounceMs > 0 ? 1 : 0);
+  expect(analyze).toHaveBeenCalledTimes(before + 1);
+  expect(analyze).toHaveBeenLastCalledWith("timing", 3, 4, 1024, true, 4096, 1);
+  module.dispose();
+});
+
+it("waits for delayed native cancellation before starting the next file's analysis", async () => {
+  vi.useFakeTimers();
+  let finish!: (result: Analysis) => void, cancelled!: () => void;
+  const first = new ViewportAnalysis({ analyze: () => new Promise(resolve => { finish = resolve; }),
+    cancelAnalysis: () => new Promise(resolve => { cancelled = resolve; }) }, "old", audio);
+  first.request({ view: [1, 2], spectral: true, fftSize: 4096 }, () => {});
+  first.dispose();
+  const result: Analysis = { start: 2, end: 3, peaks: [], spectrum: null };
+  const analyze = vi.fn(async () => result), receive = vi.fn();
+  const second = new ViewportAnalysis({ analyze }, "new", audio);
+  second.request({ view: [2, 3], spectral: true, fftSize: 4096 }, receive);
+  finish(result); await vi.advanceTimersByTimeAsync(0);
+  expect(analyze).not.toHaveBeenCalled();
+  cancelled(); await vi.advanceTimersByTimeAsync(0);
+  expect(analyze).toHaveBeenCalledTimes(1); expect(receive).toHaveBeenCalledWith(result);
+  second.dispose();
+});

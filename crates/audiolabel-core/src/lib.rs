@@ -1,3 +1,4 @@
+mod peak_cache;
 pub mod analysis;
 pub mod activity;
 pub mod analysis_wire;

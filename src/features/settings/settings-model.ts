@@ -53,6 +53,7 @@ export const settingItems = [
   ["tickStep", "audio", "刻度间隔"],
   ["rulerSelection", "audio", "时间刻度轴显示选区"],
   ["wheelZoom", "audio", "滚轮缩放方式"],
+  ["analysisDelayMs", "audio", "视窗分析等待 / 毫秒"],
   ["selectionPadding", "audio", "选区聚焦左右留白 / 秒"],
   ["playheadFocus", "audio", "无选区时聚焦范围"],
   ["pauseOnSelectionChange", "audio", "调整选区或播放头时暂停"],

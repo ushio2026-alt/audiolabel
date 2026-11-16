@@ -78,7 +78,7 @@ export const AudioCanvas = memo(function AudioCanvas({
       const s = analysis.spectrum;
       const rasterHeight = Math.min(
         rasterMaxHeight,
-        Math.max(64, Math.ceil((height - spectralTop) / 64) * 64),
+        Math.max(64, Math.ceil((height - spectralTop) * dpr / 64) * 64),
       );
       const key = `${rasterHeight}/${theme}/${display.palette}/${display.dynamicRange}/${display.frequencyScale}/${display.minFrequency}/${display.maxFrequency}/${display.spectrumGain}/${display.frequencyGain}/${sampleRate}`;
       if (raster.current?.spectrum !== s || raster.current.key !== key) {

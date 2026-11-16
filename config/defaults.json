@@ -48,6 +48,7 @@
     "rulerSelection": true,
     "viewport": {
       "wheelZoom": "direct",
+      "analysisDelayMs": 40,
       "selectionPadding": 0,
       "playheadFocus": "end"
     }

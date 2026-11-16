@@ -117,3 +117,22 @@ it('keeps resized heights, selected sources and canvases attached to channels th
     expect(!!lane.querySelector('.time-selection')).toBe(index !== 1);
   }
 });
+
+it('rasterizes all four source channels at Retina height instead of stretching a quarter-height bitmap', () => {
+  vi.stubGlobal('devicePixelRatio', 2);
+  const bitmaps: HTMLCanvasElement[] = [];
+  const create = document.createElement.bind(document);
+  vi.spyOn(document, 'createElement').mockImplementation((tag, options) => {
+    const element = create(tag, options);
+    if (tag === 'canvas') bitmaps.push(element as HTMLCanvasElement);
+    return element;
+  });
+  const track: Analysis = { ...analysis, spectrum: { columns: 1024, bins: 3, fftSize: 4,
+    firstCenter: 0, frameStep: 1, floorDb: -160, ceilingDb: 0, magnitudes: new Uint8Array(3072), sampledOverview: false } };
+  act(() => root.render(<AudioTracks {...shared} analysis={{ ...analysis, channelAnalyses: [track, track, track, track] }}
+    channels={4} mode="spectrum" selectedChannels={[]} selection={[0, 0]} controls={() => null} viewportHeight={720} onHeightChange={() => {}} />));
+  const offscreen = bitmaps.filter(bitmap => !bitmap.isConnected);
+  expect(offscreen).toHaveLength(4);
+  expect(offscreen.every(bitmap => bitmap.height >= 360)).toBe(true);
+  expect(offscreen.reduce((bytes, bitmap) => bytes + bitmap.width * bitmap.height * 4, 0)).toBeLessThanOrEqual(32 * 1024 * 1024);
+});

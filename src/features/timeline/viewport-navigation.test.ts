@@ -26,7 +26,7 @@ it("prioritizes selections, clips padding independently and handles all cursor m
   expect(focus([0, 0], 0, { playheadFocus: "start" })).toEqual([0, 0.01]);
 });
 
-function harness(mode: "direct" | "modifier" = "direct") {
+function harness(mode: "direct" | "modifier" | "pinch" = "direct") {
   const element = document.createElement("div"); document.body.append(element);
   const frames = new Map<number, FrameRequestCallback>(); let id = 0;
   vi.stubGlobal("requestAnimationFrame", (fn: FrameRequestCallback) => { frames.set(++id, fn); return id; });
@@ -50,7 +50,7 @@ function harness(mode: "direct" | "modifier" = "direct") {
 it("coalesces wheel bursts into one frame, preserves the pointed time and pans horizontally", () => {
   const h = harness();
   try {
-    for (let i = 0; i < 10; i++) expect(h.wheel({ deltaY: -10 }).defaultPrevented).toBe(true);
+    for (let i = 0; i < 10; i++) expect(h.wheel({ deltaY: -0.625, deltaMode: 1 }).defaultPrevented).toBe(true);
     expect(h.frames.size).toBe(1); expect(h.write).not.toHaveBeenCalled();
     h.draw(); expect(h.write).toHaveBeenCalledTimes(1);
     expect(h.view[0] + (h.view[1] - h.view[0]) * 0.25).toBeCloseTo(30);
@@ -101,4 +101,44 @@ it("cleans up scheduled work, listeners and pinch state on disposal or window bl
   h.wheel(); window.dispatchEvent(new Event("blur")); h.draw(); expect(h.write).not.toHaveBeenCalled();
   h.wheel(); h.close(); h.draw(); expect(h.write).not.toHaveBeenCalled();
   expect(h.wheel().defaultPrevented).toBe(false);
+});
+
+it("keeps precision touchpad vertical scrolling available in direct wheel mode", () => {
+  const h = harness();
+  try {
+    for (const deltaY of [2.5, 8, 19.25, 100, 120, 7, 1.25]) {
+      expect(h.wheel({ deltaY, deltaMode: 0 }).defaultPrevented).toBe(false);
+      h.draw();
+    }
+    expect(h.view).toEqual([20, 60]);
+  } finally { h.close(); }
+});
+
+it("supports direct detents and accelerated mouse input while keeping pinch-only mode separate", () => {
+  const h = harness();
+  try {
+    expect(h.wheel({ deltaY: 3, deltaMode: 1 }).defaultPrevented).toBe(true); h.draw();
+    const event = new WheelEvent("wheel", { deltaY: -17, bubbles: true, cancelable: true });
+    Object.defineProperty(event, "wheelDeltaY", { value: 120 });
+    h.element.dispatchEvent(event); expect(event.defaultPrevented).toBe(true);
+  } finally { h.close(); }
+  const pinch = harness("pinch");
+  try {
+    expect(pinch.wheel().defaultPrevented).toBe(false);
+    expect(pinch.wheel({ metaKey: true }).defaultPrevented).toBe(false);
+    expect(pinch.wheel({ ctrlKey: true, deltaY: -2.5 }).defaultPrevented).toBe(true);
+    pinch.draw(); expect(pinch.view[1] - pinch.view[0]).toBeLessThan(40);
+  } finally { pinch.close(); }
+});
+
+it("trusts precision wheel metadata even when the first touchpad movement is a large integer", () => {
+  const h = harness();
+  try {
+    for (const deltaY of [120, 100, 240]) {
+      const event = new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true });
+      Object.defineProperty(event, "wheelDeltaY", { value: -3 * deltaY });
+      h.element.dispatchEvent(event); expect(event.defaultPrevented).toBe(false);
+    }
+    h.draw(); expect(h.view).toEqual([20, 60]);
+  } finally { h.close(); }
 });

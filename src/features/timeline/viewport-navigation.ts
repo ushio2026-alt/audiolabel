@@ -1,12 +1,13 @@
 import { constrainView, type Range } from "./model";
 
 export type ViewportPreferences = {
-  wheelZoom: "direct" | "modifier";
+  wheelZoom: "direct" | "modifier" | "pinch";
+  analysisDelayMs: number;
   selectionPadding: number;
   playheadFocus: "start" | "center" | "end";
 };
 export const defaultViewportPreferences: ViewportPreferences = {
-  wheelZoom: "direct", selectionPadding: 0, playheadFocus: "end",
+  wheelZoom: "direct", analysisDelayMs: 40, selectionPadding: 0, playheadFocus: "end",
 };
 
 /** Keep the time under the pointer fixed, except where file boundaries constrain it. */
@@ -48,6 +49,7 @@ export function bindViewportGestures(element: HTMLElement, options: NavigationOp
   let frame: number | undefined;
   let pinch: { scale: number; anchor: number } | undefined;
   let pointerActive = false;
+  let precisionUntil = 0;
   const cancel = () => {
     if (frame !== undefined) cancelAnimationFrame(frame);
     frame = undefined;
@@ -78,9 +80,24 @@ export function bindViewportGestures(element: HTMLElement, options: NavigationOp
     const unit = mode === 1 ? 16 : mode === 2 ? Math.max(1, options.bounds().width) : 1;
     const dx = event.deltaX * unit, dy = event.deltaY * unit;
     if (![dx, dy].every(Number.isFinite) || (dx === 0 && dy === 0)) return;
+    // WheelEvent has no device identity. Preserve precision scrolling; recognize
+    // line/page units, conventional detents and accelerated legacy mouse wheels.
+    const legacy = event as WheelEvent & { wheelDeltaY?: number };
+    const wheelDelta = Number.isFinite(legacy.wheelDeltaY) && legacy.wheelDeltaY !== 0 ? legacy.wheelDeltaY : undefined;
+    const now = performance.now();
+    const detent = mode !== 0 || (dx === 0 && (
+      (wheelDelta !== undefined && Math.abs(wheelDelta + event.deltaY * 3) > 1)
+      || (wheelDelta === undefined && Math.abs(event.deltaY) >= 100 && event.deltaY % 100 === 0)
+      || (wheelDelta === undefined && Math.abs(event.deltaY) >= 120 && event.deltaY % 120 === 0)
+    ));
+    const mouse = mode !== 0 || (detent && now >= precisionUntil);
+    if (!detent && !event.ctrlKey && !event.metaKey) precisionUntil = now + 180;
     const modified = event.ctrlKey || event.metaKey;
+    const pinchWheel = event.ctrlKey && !mouse;
     const horizontal = !modified && (event.shiftKey || Math.abs(dx) > Math.abs(dy));
-    if (!horizontal && !modified && options.wheelZoom !== "direct") return;
+    if (!horizontal && !pinchWheel && (
+      options.wheelZoom === "pinch" || (!modified && (options.wheelZoom !== "direct" || !mouse))
+    )) return;
     event.preventDefault();
     // WebKit may send both gesture and wheel events for the same pinch.
     if (pinch) return;

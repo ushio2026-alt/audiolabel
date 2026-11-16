@@ -385,14 +385,14 @@ export const Timeline = memo(function Timeline({
     };
     return observeSettledSize([element, surface, ...(element.parentElement ? [element.parentElement] : [])], measure);
   }, []);
-  const analysisPixels = size.width <= 0 ? 0 : !needsSpectrum ? 1024 : Math.max(128, Math.min(1024, Math.ceil(size.width / 128) * 128));
+  const analysisPixels = size.width <= 0 ? 0 : !needsSpectrum ? 1024 : Math.max(128, Math.min(4096, Math.ceil(size.width * Math.min(window.devicePixelRatio || 1, 2) / 128) * 128));
   useEffect(() => {
     if (analysisPixels === 0) return;
     setAnalysisError("");
     setAnalysisPending(false);
     const pendingTimer = setTimeout(() => setAnalysisPending(true), 240);
     analysisSession.request(
-      { view, spectral: needsSpectrum, fftSize: display.fftSize, zeroPadding: display.zeroPadding, pixels: analysisPixels },
+      { view, spectral: needsSpectrum, fftSize: display.fftSize, zeroPadding: display.zeroPadding, pixels: analysisPixels, debounceMs: viewportPreferences.analysisDelayMs },
       (result) => {
         clearTimeout(pendingTimer);
         setAnalysisPending(false);
@@ -401,7 +401,7 @@ export const Timeline = memo(function Timeline({
       },
     );
     return () => { clearTimeout(pendingTimer); analysisSession.cancel(); };
-  }, [view, needsSpectrum, display.fftSize, display.zeroPadding, analysisPixels, analysisSession, retry]);
+  }, [view, needsSpectrum, display.fftSize, display.zeroPadding, analysisPixels, analysisSession, retry, viewportPreferences.analysisDelayMs]);
   useLayoutEffect(() => {
     transport.activate();
     return () => transport.dispose();
