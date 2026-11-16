@@ -744,6 +744,12 @@ export default function App() {
           disabled: !active || selection[1] <= selection[0],
         },
         {
+          id: "focusView",
+          label: t("聚焦显示"),
+          action: () => timeline.current?.focusView(),
+          disabled: !opened || timelineLocked,
+        },
+        {
           id: "timeSettings",
           label: t("时间格式与刻度…"),
           action: () => timeline.current?.openTimeSettings(),
@@ -1478,6 +1484,7 @@ export default function App() {
                             timeDisplay={timeDisplay}
                             onTimeDisplay={time => timePreferences.change({ time })}
                             playbackPreferences={playbackPreferences}
+                            viewportPreferences={editorDefaults(boot.config).viewport}
                             suspendPlayback={
                               state.phase === "loading" || work.busy || !!work.reloadingId || picking ||
                               settings || search || deleteConfirm ||

@@ -541,3 +541,15 @@ Chromium 合成 125 条记录检查深浅主题 × 900×640／1280×720、180px 
 首轮标签流水线 43835403033 在 Windows 工具准备阶段失败：NSIS ZIP 与插件下载及 SHA-256 校验均成功，但 `powershell.exe` 的 `Expand-Archive` 调用了 .NET Framework 不提供的三参数 `ExtractToDirectory`。改用显式加载 System.IO.Compression.FileSystem 后的双参数接口，绕开继承的 Archive 模块解析；保留校验、暂存目录清理及失败中止行为。
 
 新增 Windows 原生回归先注入不兼容 Archive 模块并确认原调用失败，再验证新入口解压包含空格、引号和方括号的路径，且无效 ZIP 仍失败。Windows 工作流在工具准备之前执行该测试。本机 `npm run check:packaging` 通过：45 项通过、1 项 Windows 专属测试跳过；当前 macOS 环境不能代替 Windows 原生验证。未修改应用业务代码，四目标原生测试、Release 编译、安装器及发布结果由修复后的 CI 确认。
+
+### 时间轴滚轮缩放与聚焦显示（2026-11-16）
+
+基于已发布 v0.0.7 及其发布验证记录，从最新 main 建立 `feature/codex-timeline-focus-zoom`。绘图区增加以鼠标时间为锚点的滚轮缩放，以及 Ctrl-wheel 形式的触摸板捏合和 WebKit gesturestart/change/end 累积缩放接口；横向滚动或 Shift + 滚轮平移。默认直接滚轮缩放，可改为 Ctrl/Cmd 修饰键模式以保留普通纵向通道滚动。非被动原生监听器只阻止已接受的绘图区手势，不截获轴栏、表单、通道工具或分隔条；拖选、边界编辑和指针平移期间不接受缩放。沿用 10ms 最小视窗（短于此值的文件显示全长）。手势模型依据 [wheel 事件与修饰键说明](https://developer.mozilla.org/en-US/docs/Web/API/Element/wheel_event)及 [Apple GestureEvent 说明](https://developer.apple.com/library/archive/documentation/AppleApplications/Reference/SafariWebContent/HandlingEvents/HandlingEvents.html)。
+
+播放栏新增“聚焦显示”图标按钮，视图菜单、全局命令和默认 V 快捷键共用同一动作。有选区时适配当前绘制选区，`editor.viewport.selectionPadding` 默认 0，可配置两侧各 0–3600 秒，边缘分别截断；无选区时 `playheadFocus` 默认 end（播放头到末尾），另支持 start 和 center；center 保留当前视窗时长，靠近边缘时向内移动范围。播放中已预选下次位置时优先该位置。聚焦只改视窗，不改选区、标注、播放状态或音频文件。原缩放到选区 Z 保持；选择工具默认改为 Shift+V。Rust 加载旧配置时保留显式快捷键和快捷标注序列，若与 V／Shift+V 新默认冲突，只停用冲突的隐式默认，不改用户绑定和源配置文件；显式冲突仍报错。旧配置缺少 viewport 时使用默认值，写入新字段后的配置不保证旧版可读取。
+
+每次事件计算 O(1)，最多一份待绘制视窗和一个 requestAnimationFrame；失焦、取消、换文件与卸载清理监听器和待执行帧。其他导航操作会取消先前待执行手势，防止滚轮帧覆盖随后执行的聚焦或全长显示。视窗仍交给现有分析模块，保留 160ms 防抖、一个活动分析、过期响应丢弃及最多四项／16MiB 缓存，不增加并发 FFT 或音频解码。播放进度仍局部订阅。
+
+验证：`npm run check:common` 通过（732 项前端测试、45 项打包脚本测试及 1 项 Windows 专属跳过、TypeScript/schema 与三平台快捷键生产构建）；补充设置默认值及播放不中断断言后再次运行全量前端，88 个文件／733 项测试通过。`npm run check:native` 通过（209 项 Rust 测试、2 项既有忽略项、Clippy 与文档测试）；进一步补充旧快捷标注序列兼容夹具后，原生配置回归通过。模块行为覆盖锚点、边界／极短文件、三种聚焦范围、帧合并、鼠标／Ctrl-wheel／WebKit 累积缩放、控件隔离、拖动阻断、失焦／卸载和旧配置。真实 App 回归验证 V 与按钮一致、输入框与组合输入不抢键、待执行滚轮不能覆盖聚焦、保持选区和播放不被重启／停止。
+
+Chromium 合成四通道音频检查真实滚轮投递、按钮与 V、留白保存重开、三种播放头模式、修饰键模式保留普通滚动、设置保存失败保留草稿和上一有效设置；深浅主题 × 900×640／1280×720、长文件名、英文标签、无选区与空工作区入口通过，截图目视检查。验证脚本、日志与截图只保留在本地专用忽略目录。浏览器使用演示适配器，不能代表 Tauri 磁盘或真实设备交互；Rust 临时文件测试单独验证配置写入重读及升级兼容。当前分支已通过共享 Rust 工具链原生编译并由 `npm run desktop` 启动。WebKit 测试运行时因下载速度过慢未取得，真实 macOS 触摸板捏合、系统输入法和 Windows/Linux 实机交互未验收；合成 gesture 事件测试不冒充实机结果。未推送或发布新版本。

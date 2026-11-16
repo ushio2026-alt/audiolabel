@@ -6,6 +6,13 @@ import {
   shortcutError,
 } from "./shortcuts";
 import { targetPlatform } from "../../../scripts/target-platform.mjs";
+it("binds focus to V and keeps the selection tool on Shift+V with conflict detection", () => {
+  expect(resolveBindings().focusView).toBe("KeyV");
+  expect(resolveBindings().selectTool).toBe("Shift+KeyV");
+  expect(shortcutError({})).toBeNull();
+  expect(shortcutError({ play: "KeyV" })).toContain("冲突");
+  expect(shortcutError({ focusView: "", play: "KeyV" })).toBeNull();
+});
 it("merges legacy overrides, supports clearing, and detects conflicts with platform defaults", () => {
   expect(resolveBindings({ play: "KeyP" }).play).toBe("KeyP");
   expect(resolveBindings({ play: "" }).play).toBe("");

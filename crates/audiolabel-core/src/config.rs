@@ -709,6 +709,23 @@ pub(crate) fn normalize_loaded_config(mut value: Value) -> Result<Value> {
     if let Some(shortcuts) = value.get_mut("shortcuts").and_then(Value::as_object_mut) {
         shortcuts.remove("export");
     }
+    // v0.0.7 used V for the selection tool. Preserve explicit user bindings,
+    // including quick-annotation sequences, when introducing V / Shift+V defaults.
+    // Only implicit defaults are disabled; intentional conflicts still fail validation.
+    let platform: Value = serde_json::from_str(SHORTCUT_DEFAULTS)?;
+    for action in ["focusView", "selectTool"] {
+        if value["shortcuts"].get(action).is_some() { continue; }
+        let binding = normalize_shortcut(platform["bindings"][action].as_str().unwrap()).unwrap();
+        let conflict = value["shortcuts"].as_object().into_iter().flat_map(|map| map.values())
+            .chain(value["quickAnnotations"].as_array().into_iter().flatten().map(|preset| &preset["binding"]))
+            .filter_map(|v| v.as_str().and_then(normalize_shortcut))
+            .any(|v| !v.is_empty() && shortcut_conflict(&binding, &v));
+        if conflict {
+            if let Some(shortcuts) = value.get_mut("shortcuts").and_then(Value::as_object_mut) {
+                shortcuts.insert(action.into(), Value::String(String::new()));
+            }
+        }
+    }
     validate_config(&value)?;
     Ok(value)
 }
@@ -804,6 +821,42 @@ mod tests {
         let error = validate_config(&value).unwrap_err();
         assert!(error.message.contains("/workspace/leftWidth"));
         assert!(!error.message.contains("PRIVATE_VALUE_MUST_NOT_APPEAR"));
+    }
+
+    #[test]
+    fn viewport_preferences_round_trip_and_legacy_shortcuts_remain_valid() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.json");
+        let mut value = load_config(&path).unwrap();
+        value["editor"]["viewport"] = serde_json::json!({"wheelZoom":"modifier", "selectionPadding":0.75, "playheadFocus":"center"});
+        validate_config(&value).unwrap();
+        atomic_json(&path, &value).unwrap();
+        assert_eq!(load_config(&path).unwrap(), value);
+        for invalid in [serde_json::json!(-1), serde_json::json!(3601), serde_json::json!("1"), Value::Null] {
+            value["editor"]["viewport"]["selectionPadding"] = invalid;
+            assert!(validate_config(&value).is_err());
+        }
+        value["editor"].as_object_mut().unwrap().remove("viewport");
+        value["shortcuts"]["selectTool"] = "KeyV".into();
+        atomic_json(&path, &value).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let loaded = load_config(&path).unwrap();
+        assert_eq!(loaded["shortcuts"]["selectTool"], "KeyV");
+        assert_eq!(loaded["shortcuts"]["focusView"], "");
+        assert_eq!(normalize_loaded_config(loaded.clone()).unwrap(), loaded);
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        value["shortcuts"] = serde_json::json!({"play":"Shift+KeyV KeyA"});
+        let loaded = normalize_loaded_config(value.clone()).unwrap();
+        assert_eq!(loaded["shortcuts"]["selectTool"], "");
+        assert_eq!(loaded["shortcuts"]["play"], "Shift+KeyV KeyA");
+        value["shortcuts"] = serde_json::json!({"selectTool":""});
+        value["quickAnnotations"] = serde_json::json!([{"id":"legacy", "name":"Legacy preset", "templateId":"wake-word", "binding":"KeyV KeyA", "values":{}}]);
+        let loaded = normalize_loaded_config(value.clone()).unwrap();
+        assert_eq!(loaded["shortcuts"]["focusView"], "");
+        assert_eq!(loaded["quickAnnotations"], value["quickAnnotations"]);
+        value["quickAnnotations"] = serde_json::json!([]);
+        value["shortcuts"] = serde_json::json!({"selectTool":"", "focusView":"KeyV", "play":"KeyV"});
+        assert!(normalize_loaded_config(value).is_err());
     }
 
     #[test]

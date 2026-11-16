@@ -51,7 +51,7 @@
     "amplitudeDown": "Shift+Minus",
     "selectionStart": "Control+Home",
     "selectionEnd": "Control+End",
-    "selectTool": "KeyV",
+    "selectTool": "Shift+KeyV",
     "panTool": "KeyH",
     "drawingSettings": "Meta+Shift+KeyD",
     "audioSettings": "Meta+Alt+KeyA",
@@ -77,7 +77,8 @@
     "clearDividers": "Shift+KeyD",
     "newChecks": "Meta+Alt+KeyC",
     "auditionStart": "BracketLeft",
-    "auditionEnd": "BracketRight"
+    "auditionEnd": "BracketRight",
+    "focusView": "KeyV"
   },
   "native": {
     "quit": "Cmd+Q"

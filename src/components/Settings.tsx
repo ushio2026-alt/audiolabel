@@ -581,6 +581,14 @@ export function Settings({
     tickStep: select("刻度间隔", editor.time.tickStep ?? 0,
       timeTickSteps.map(value => [value, value === 0 ? "自动" : `${value} s`]),
       value => changeEditor({ time: { ...editor.time, tickStep: Number(value) } })),
+    wheelZoom: select("滚轮缩放方式", editor.viewport.wheelZoom,
+      [["direct", "直接滚轮缩放"], ["modifier", "Ctrl/Cmd + 滚轮缩放"]],
+      value => changeEditor({ viewport: { ...editor.viewport, wheelZoom: value as typeof editor.viewport.wheelZoom } })),
+    selectionPadding: <Input aria-label={t("选区聚焦左右留白 / 秒")} type="number" min={0} max={3600} step={0.1}
+      value={editor.viewport.selectionPadding} onChange={e => changeEditor({ viewport: { ...editor.viewport, selectionPadding: Number(e.target.value) } })} />,
+    playheadFocus: select("无选区时聚焦范围", editor.viewport.playheadFocus,
+      [["start", "文件起始到播放头"], ["center", "播放头居中"], ["end", "播放头到文件末尾"]],
+      value => changeEditor({ viewport: { ...editor.viewport, playheadFocus: value as typeof editor.viewport.playheadFocus } })),
     pauseOnSelectionChange: <Checkbox label={t("调整选区或播放头时暂停")} checked={playback.pauseOnSelectionChange}
       onChange={pauseOnSelectionChange => setDraft({ ...draft, playback: { ...playback, pauseOnSelectionChange } })} />,
     pauseOnAnnotationDialog: <Checkbox label={t("打开新增标注窗口时暂停")} checked={playback.pauseOnAnnotationDialog}
@@ -802,6 +810,9 @@ export function Settings({
                         {id !== "bindings" && id !== "theme" && id !== "appInfo" && (
                           <div className="settings-field-label">
                             {t(label)}
+                            {id === "wheelZoom" && <p className="setting-hint">{t("以鼠标所在时间为中心缩放；支持触摸板捏合，横向滑动或 Shift + 滚轮平移。直接缩放模式下可用右侧滚动条纵向浏览通道。")}</p>}
+                            {id === "selectionPadding" && <p className="setting-hint">{t("0 表示选区铺满绘图区；大于 0 时左右各增加指定秒数，遇文件边界截断。")}</p>}
+                            {id === "playheadFocus" && <p className="setting-hint">{t("有选区时优先聚焦选区。播放头居中保留当前视图时长，靠近文件边界时保持范围在文件内。")}</p>}
                             {id === "selectionChannel" && <p className="setting-hint">{t("多通道选区包含此通道时才能新增标注；单通道文件始终使用 CH1。标注仍按文件保存，不写入通道列。")}</p>}
                             {id === "fileStatusIconSize" && <p className="setting-hint">{t("默认 16px，可设置 12–24px；上限保留文件行内留白。")}</p>}
                             {id === "pauseOnSelectionChange" && <p className="setting-hint">{t("关闭时，当前播放继续；新选区或位置将在暂停、停止或播放结束后用于下次播放。")}</p>}

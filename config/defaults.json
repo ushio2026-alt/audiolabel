@@ -45,7 +45,12 @@
   },
   "quickAnnotations": [],
   "editor": {
-    "rulerSelection": true
+    "rulerSelection": true,
+    "viewport": {
+      "wheelZoom": "direct",
+      "selectionPadding": 0,
+      "playheadFocus": "end"
+    }
   },
   "performance": {}
 }

@@ -1,4 +1,18 @@
 export const english: Record<string, string> = {
+  "聚焦显示": "Focus range",
+  "滚轮缩放方式": "Mouse wheel zoom",
+  "选区聚焦左右留白 / 秒": "Selection focus padding / s",
+  "无选区时聚焦范围": "Focus range without a selection",
+  "视图缩放与聚焦": "Viewport zoom and focus",
+  "直接滚轮缩放": "Zoom with the wheel",
+  "Ctrl/Cmd + 滚轮缩放": "Ctrl/Cmd + wheel to zoom",
+  "文件起始到播放头": "File start to playhead",
+  "播放头居中": "Center playhead",
+  "播放头到文件末尾": "Playhead to file end",
+  "以鼠标所在时间为中心缩放；支持触摸板捏合，横向滑动或 Shift + 滚轮平移。直接缩放模式下可用右侧滚动条纵向浏览通道。": "Zoom around the pointer; pinch to zoom, swipe horizontally or Shift + wheel to pan. In direct zoom mode, use the right scrollbar to scroll through channels.",
+  "0 表示选区铺满绘图区；大于 0 时左右各增加指定秒数，遇文件边界截断。": "0 fits the selection exactly. A positive value adds that many seconds on each side, clipped at the file boundaries.",
+  "有选区时优先聚焦选区。播放头居中保留当前视图时长，靠近文件边界时保持范围在文件内。": "The selection takes priority. Centering the playhead preserves the current view duration and keeps the range within the file.",
+
   "并发数须为 1–{0} 的整数。": "Concurrency must be an integer from 1 to {0}.",
   "读取并发数必须为正整数": "Read concurrency must be a positive integer.",
   "读取文件时长与标注摘要；目录扫描和索引登记保持单路。建议 {0}。": "Reads duration and annotation summaries; scanning and indexing remain sequential. Recommended: {0}.",

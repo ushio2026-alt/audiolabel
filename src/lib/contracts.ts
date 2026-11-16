@@ -106,6 +106,7 @@ export type AppConfig = {
     snap?: boolean;
     markers?: boolean;
     rulerSelection?: boolean;
+    viewport?: Partial<import("../features/timeline/viewport-navigation").ViewportPreferences>;
     display?: Partial<
       import("../features/timeline/display-model").DisplaySettings
     >;

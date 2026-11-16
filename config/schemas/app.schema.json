@@ -169,6 +169,10 @@
           "type": "string",
           "maxLength": 256
         },
+        "focusView": {
+          "type": "string",
+          "maxLength": 256
+        },
         "zoomSelection": {
           "type": "string",
           "maxLength": 256
@@ -491,6 +495,15 @@
         },
         "markers": {
           "type": "boolean"
+        },
+        "viewport": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "wheelZoom": { "enum": ["direct", "modifier"] },
+            "selectionPadding": { "type": "number", "minimum": 0, "maximum": 3600 },
+            "playheadFocus": { "enum": ["start", "center", "end"] }
+          }
         },
         "rulerSelection": {
           "type": "boolean"

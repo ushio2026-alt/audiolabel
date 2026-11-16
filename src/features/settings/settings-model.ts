@@ -1,3 +1,4 @@
+import { defaultViewportPreferences } from "../timeline/viewport-navigation";
 import { defaultReferences } from "../timeline/reference-lines";
 import type { AppConfig } from "../../lib/contracts";
 import { defaultDisplay, defaultTimeDisplay } from "../timeline/display-model";
@@ -51,6 +52,9 @@ export const settingItems = [
   ["precision", "audio", "时间小数位"],
   ["tickStep", "audio", "刻度间隔"],
   ["rulerSelection", "audio", "时间刻度轴显示选区"],
+  ["wheelZoom", "audio", "滚轮缩放方式"],
+  ["selectionPadding", "audio", "选区聚焦左右留白 / 秒"],
+  ["playheadFocus", "audio", "无选区时聚焦范围"],
   ["pauseOnSelectionChange", "audio", "调整选区或播放头时暂停"],
   ["pauseOnAnnotationDialog", "audio", "打开新增标注窗口时暂停"],
   ["playheadColor", "audio", "播放头颜色"],
@@ -103,6 +107,7 @@ export function editorDefaults(config: AppConfig) {
     markers: true,
     rulerSelection: true,
     ...config.editor,
+    viewport: { ...defaultViewportPreferences, ...config.editor?.viewport },
     references: { ...defaultReferences, ...config.editor?.references },
     display: { ...defaultDisplay, ...config.editor?.display },
     time: { ...defaultTimeDisplay, ...config.editor?.time },
@@ -129,6 +134,7 @@ export const settingGroupStarts: Partial<Record<SettingId, string>> = {
   frequencyScale: "频谱",
   fftSize: "分析参数",
   format: "时间显示",
+  wheelZoom: "视图缩放与聚焦",
   pauseOnSelectionChange: "播放行为",
   playheadColor: "播放头与选区",
   referenceLineColor: "分隔线",

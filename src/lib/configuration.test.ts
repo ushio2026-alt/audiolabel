@@ -1,6 +1,15 @@
 import { expect, it } from "vitest";
 import validate from "./generated/config-validator.js";
 import defaults from "../../config/defaults.json";
+it("validates optional viewport preferences without rejecting legacy configurations", () => {
+  expect(validate({ ...defaults, editor: {} })).toBe(true);
+  for (const playheadFocus of ["start", "center", "end"]) {
+    expect(validate({ ...defaults, editor: { viewport: { playheadFocus, selectionPadding: 0.25, wheelZoom: "modifier" } } })).toBe(true);
+  }
+  for (const viewport of [{ selectionPadding: -1 }, { selectionPadding: 3601 }, { selectionPadding: "1" }, { playheadFocus: "unknown" }, { wheelZoom: true }]) {
+    expect(validate({ ...defaults, editor: { viewport } })).toBe(false);
+  }
+});
 it("accepts both quick save modes and legacy omission, but rejects unsupported modes", () => {
   expect(defaults.annotation.quickSaveMode).toBe("direct");
   const { quickSaveMode: _mode, ...legacy } = defaults.annotation;

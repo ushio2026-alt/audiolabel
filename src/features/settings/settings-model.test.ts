@@ -47,3 +47,11 @@ it("exposes all disk read limits together in advanced settings search", () => {
 });
 
 it("removes the unused extension editor from navigation and search", () => { expect(searchSettings("扩展配置")).toEqual([]); });
+
+it("fills legacy viewport preferences and finds the focus settings as one group", () => {
+  const legacy = { ...config, editor: undefined } as AppConfig;
+  expect(editorDefaults(legacy).viewport).toEqual({ wheelZoom: "direct", selectionPadding: 0, playheadFocus: "end" });
+  expect(editorDefaults({ ...legacy, editor: { viewport: { selectionPadding: 0.5 } } }).viewport)
+    .toEqual({ wheelZoom: "direct", selectionPadding: 0.5, playheadFocus: "end" });
+  expect(searchSettings("视图缩放与聚焦").map(item => item[0])).toEqual(["wheelZoom", "selectionPadding", "playheadFocus"]);
+});

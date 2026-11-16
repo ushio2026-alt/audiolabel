@@ -1,4 +1,5 @@
 export const actions = [
+  { id: "focusView", label: "聚焦显示", category: "视图" },
   { id: "newChecks", label: "新建标注检查", category: "窗口" },
   { id: "auditionStart", label: "试听选区起点", category: "播放" },
   { id: "auditionEnd", label: "试听选区终点", category: "播放" },

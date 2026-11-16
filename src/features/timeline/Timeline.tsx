@@ -1,3 +1,4 @@
+import { bindViewportGestures, defaultViewportPreferences, focusView, type ViewportPreferences } from "./viewport-navigation";
 import { SelectionActions } from "./SelectionActions";
 import { AnnotationBounds } from "./AnnotationBounds";
 import { ChannelLayout } from "./channel-layout";
@@ -36,6 +37,7 @@ import {
   type Ref,
   type ReactNode,
   type CSSProperties,
+  type SetStateAction,
 } from "react";
 import {
   Maximize,
@@ -45,6 +47,7 @@ import {
   ZoomIn,
   ZoomOut,
   ScanSearch,
+  Focus,
   Pause,
   SkipBack,
   SkipForward,
@@ -100,6 +103,7 @@ export type TimelineHandle = {
   stop: () => void;
   fit: () => void;
   zoomSelection: () => void;
+  focusView: () => void;
   seek: (position: number) => void;
   seekRelative: (direction: number) => void;
   zoom: (factor: number) => void;
@@ -132,6 +136,7 @@ export const Timeline = memo(function Timeline({
   disabled,
   suspendPlayback = disabled,
   playbackPreferences = defaultPlaybackPreferences,
+  viewportPreferences = defaultViewportPreferences,
   tool,
   snap,
   snapReferences = true,
@@ -179,6 +184,7 @@ export const Timeline = memo(function Timeline({
   disabled: boolean;
   suspendPlayback?: boolean;
   playbackPreferences?: PlaybackPreferences;
+  viewportPreferences?: ViewportPreferences;
 }) {
   useLocale();
   const references = useMemo(() => new ReferenceLines(), [fileId]);
@@ -190,7 +196,20 @@ export const Timeline = memo(function Timeline({
   const clockText = (v: number) => formatTime(v, timeDisplay);
   const tickStep = timeDisplay.tickStep ?? 0;
   const [amplitudeZoom, setAmplitudeZoom] = useState(1);
-  const [view, setView] = useState<Range>(initialView ?? [0, audio.duration]);
+  const [view, renderView] = useState<Range>(() => constrainView(...(initialView ?? [0, audio.duration]), audio.duration));
+  const viewRef = useRef(view);
+  const navigation = useRef<ReturnType<typeof bindViewportGestures> | null>(null);
+  const applyView = useCallback((value: SetStateAction<Range>) => {
+    const next = typeof value === "function" ? value(viewRef.current) : value;
+    const bounded = constrainView(...next, audio.duration);
+    if (bounded[0] === viewRef.current[0] && bounded[1] === viewRef.current[1]) return;
+    viewRef.current = bounded;
+    renderView(bounded);
+  }, [audio.duration]);
+  const setView = useCallback((value: SetStateAction<Range>) => {
+    navigation.current?.cancel();
+    applyView(value);
+  }, [applyView]);
   useEffect(() => onViewChange(view), [view, onViewChange]);
   const panAnchor = useRef<
     | {
@@ -407,6 +426,23 @@ export const Timeline = memo(function Timeline({
     else void transport.play(currentSelection, channelSelection);
   }, [disabled, transport, currentSelection, channelSelection]);
   const seek = useCallback((next: number) => transport.seek(next), [transport]);
+  const focusCurrentView = useCallback(() => {
+    if (disabled || capturedPointer.current !== undefined || navigation.current?.isInteracting()) return;
+    const cursor = transport.getSnapshot();
+    setView(v => focusView(v, currentSelection, cursor.nextPosition ?? cursor.position, audio.duration, viewportPreferences));
+  }, [disabled, currentSelection, transport, audio.duration, viewportPreferences, setView]);
+  useLayoutEffect(() => {
+    const element = plot.current;
+    if (!element || disabled) return;
+    const binding = bindViewportGestures(element, {
+      duration: audio.duration, read: () => viewRef.current, write: applyView,
+      allowed: () => capturedPointer.current === undefined,
+      bounds: () => element.querySelector<HTMLElement>(".plot-overlays")!.getBoundingClientRect(),
+      wheelZoom: viewportPreferences.wheelZoom,
+    });
+    navigation.current = binding;
+    return () => { binding.dispose(); navigation.current = null; };
+  }, [audio.duration, disabled, applyView, viewportPreferences.wheelZoom]);
   const resetCanvas = useCallback(() => {
     cancelInteraction();
     setView([...openingView.current]);
@@ -418,7 +454,7 @@ export const Timeline = memo(function Timeline({
       top: 0,
       behavior: "instant",
     });
-  }, [cancelInteraction, channelLayout]);
+  }, [cancelInteraction, channelLayout, setView]);
   useImperativeHandle(
     ref,
     () => ({
@@ -439,6 +475,7 @@ export const Timeline = memo(function Timeline({
       },
       fit: () => setView([0, audio.duration]),
       zoomSelection: () => setView(constrainView(...selection, audio.duration)),
+      focusView: focusCurrentView,
       seek,
       seekRelative: (direction) =>
         seek(position + (direction * (view[1] - view[0])) / 10),
@@ -448,7 +485,7 @@ export const Timeline = memo(function Timeline({
           setAmplitudeZoom((v) => Math.max(0.25, Math.min(8, v * factor)));
       },
     }),
-    [play, transport, selection, audio.duration, seek, position, view, hasWaveform, resetCanvas, references, disabled, boundaryPadding],
+    [play, transport, selection, audio.duration, seek, position, view, hasWaveform, resetCanvas, references, disabled, boundaryPadding, focusCurrentView, setView],
   );
   const pointerTime = (x: number, selection = false) => {
     const bounds = plot.current!.getBoundingClientRect();
@@ -1051,6 +1088,9 @@ export const Timeline = memo(function Timeline({
             onClick={() => setView(constrainView(...selection, audio.duration))}
           >
             <ScanSearch size={15} />
+          </IconButton>
+          <IconButton label={t("聚焦显示")} shortcutId="focusView" disabled={disabled} onClick={focusCurrentView}>
+            <Focus size={15} />
           </IconButton>
           <IconButton
             label={t("重置画布布局")}
