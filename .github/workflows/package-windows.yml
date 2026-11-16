@@ -40,6 +40,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: packaging-x86_64-pc-windows-msvc
+      - name: Verify Windows archive extraction
+        run: node --test packaging/tests/windows-archive.test.mjs
       - name: Prepare verified packaging tools
         env:
           GH_TOKEN: ${{ github.token }}

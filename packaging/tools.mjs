@@ -3,8 +3,8 @@ import { readFileSync, writeFileSync, existsSync, statSync, mkdirSync, mkdtempSy
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { setTimeout } from "node:timers/promises";
-import { root, run } from "./lib.mjs";
-import { toolchainEnv } from "../scripts/toolchain.mjs";
+import { root } from "./lib.mjs";
+import { extractWindowsZip } from "./windows-archive.mjs";
 
 const pins = JSON.parse(readFileSync(new URL("./tools.json", import.meta.url), "utf8"));
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -85,9 +85,7 @@ export async function prepareTools(platform) {
     if (process.platform !== "win32") throw new Error("Extract NSIS tools on Windows.");
     const stage = mkdtempSync(join(toolsDir, "nsis-stage-"));
     try {
-      run("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath $env:AUDIOLABEL_TOOL_ZIP -DestinationPath $env:AUDIOLABEL_TOOL_STAGE -Force"], {
-        env: { ...toolchainEnv(), AUDIOLABEL_TOOL_ZIP: join(downloads, "nsis-3.11.zip"), AUDIOLABEL_TOOL_STAGE: stage },
-      });
+      extractWindowsZip(join(downloads, "nsis-3.11.zip"), stage);
       const extracted = join(stage, "nsis-3.11");
       if (!existsSync(join(extracted, "makensis.exe"))) throw new Error("Invalid NSIS tool archive layout.");
       const plugins = join(extracted, "Plugins/x86-unicode/additional");

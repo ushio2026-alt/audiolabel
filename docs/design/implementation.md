@@ -535,3 +535,9 @@ Chromium 合成 125 条记录检查深浅主题 × 900×640／1280×720、180px 
 ### v0.0.7 发布准备（2026-11-16）
 
 同步 package.json、package-lock.json、Cargo.toml 与 Cargo.lock 至 0.0.7，补齐本版中英文发行说明及新设置的降级兼容说明。发布版本再次通过 `check:common`（719 项前端、45 项打包脚本测试及三平台快捷键构建）和 `check:native`（208 项 Rust 测试、Clippy、文档测试；2 项既有忽略测试）。待推送历史已检查，不含本地验证资料、用户配置或录音。标签发布继续使用现有四目标流水线，各平台原生 Release 编译、安装器生成与最终资产核验由 CI 执行。
+
+### v0.0.7 Windows 打包解压兼容修复（2026-11-16）
+
+首轮标签流水线 43835403033 在 Windows 工具准备阶段失败：NSIS ZIP 与插件下载及 SHA-256 校验均成功，但 `powershell.exe` 的 `Expand-Archive` 调用了 .NET Framework 不提供的三参数 `ExtractToDirectory`。改用显式加载 System.IO.Compression.FileSystem 后的双参数接口，绕开继承的 Archive 模块解析；保留校验、暂存目录清理及失败中止行为。
+
+新增 Windows 原生回归先注入不兼容 Archive 模块并确认原调用失败，再验证新入口解压包含空格、引号和方括号的路径，且无效 ZIP 仍失败。Windows 工作流在工具准备之前执行该测试。本机 `npm run check:packaging` 通过：45 项通过、1 项 Windows 专属测试跳过；当前 macOS 环境不能代替 Windows 原生验证。未修改应用业务代码，四目标原生测试、Release 编译、安装器及发布结果由修复后的 CI 确认。

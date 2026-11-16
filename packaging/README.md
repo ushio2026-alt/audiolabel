@@ -145,6 +145,8 @@ Windows NSIS 与插件、Linux AppRun 与 linuxdeploy 的官方资产 ID、大�
 CI 在原生编译前单独准备工具，仅该步骤获得用于下载的 GitHub 令牌；令牌只用于官方 API，不随重定向传给下载 CDN，也不传给后续 npm/Rust 构建步骤。本地入口调用相同准备逻辑，无令牌也可下载公开资产。下载最多尝试 4 次，每次请求和正文合计限时 120 秒，等待总计 21 秒；只重试临时 HTTP/传输失败，大小/哈希错误立即停止。文件验证成功后才替换下载缓存，单资产最多 32 MiB。升级 CLI 时需同时核对并更新工具清单，不能静默使用不匹配的工具。
 
 
+Windows ZIP 解压使用 Windows PowerShell 的 .NET `ZipFile.ExtractToDirectory` 双参数接口，避免继承 PowerShell 7 的 `PSModulePath` 时加载与 .NET Framework 不兼容的 Archive 模块。路径通过环境变量传入，解压仅写入空暂存目录，失败仍中止打包。Windows CI 在准备工具前实际运行回归测试，覆盖不兼容模块、带空格／引号／方括号的路径和无效 ZIP；其它平台跳过这项原生测试。
+
 ### Windows 安装范围与权限
 
 使用 Tauri 的标准 NSIS `both` 模式，由 MultiUser 安装向导管理权限与注册表位置，不通过修改目录 ACL 绕过系统保护。旧 `currentUser` 安装重装时选择“仅当前用户”并保留旧目录；改用“所有用户”应先卸载旧范围的安装（不要勾选清除用户数据），再安装到 `Program Files` 或其他目标目录。配置、模板和日志仍按应用的用户数据路径保存，不跟随程序安装目录。
