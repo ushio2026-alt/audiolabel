@@ -37,6 +37,7 @@
     "maxIssues": 1000
   },
   "annotation": {
+    "selectionChannel": 1,
     "quickSaveMode": "direct",
     "timePrecision": "milliseconds",
     "format": "txt",

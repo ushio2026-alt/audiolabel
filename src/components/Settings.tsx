@@ -216,6 +216,8 @@ export function Settings({
     changeEditor({ display: { ...editor.display, ...patch } });
   const color = (
     key:
+      | "channelDividerColor"
+      | "viewDividerColor"
       | "playheadColor"
       | "selectionBoundaryColor"
       | "referenceLineColor"
@@ -395,6 +397,13 @@ export function Settings({
         }
       />
     ),
+    selectionChannel: select("选区标注通道", draft.annotation?.selectionChannel ?? 1,
+        Array.from({ length: 32 }, (_, i) => [i + 1, `CH${i + 1}`] as const),
+        value => setDraft({ ...draft, annotation: { timePrecision: "milliseconds", ...draft.annotation, selectionChannel: Number(value) } })),
+    channelDividerColor: color("channelDividerColor", "通道分割线颜色"),
+    viewDividerColor: color("viewDividerColor", "视图分割线颜色"),
+    channelDividerWidth: number("通道分割线粗细 / px", editor.display.channelDividerWidth, 1, 6, value => updateDisplay({ channelDividerWidth: value })),
+    viewDividerWidth: number("视图分割线粗细 / px", editor.display.viewDividerWidth, 1, 6, value => updateDisplay({ viewDividerWidth: value })),
     quickSaveMode: select(
       "快捷标注保存方式", draft.annotation?.quickSaveMode ?? "direct",
       [["direct", "直接保存（默认）"], ["confirm", "弹窗手动确认保存"]],
@@ -793,6 +802,7 @@ export function Settings({
                         {id !== "bindings" && id !== "theme" && id !== "appInfo" && (
                           <div className="settings-field-label">
                             {t(label)}
+                            {id === "selectionChannel" && <p className="setting-hint">{t("多通道选区包含此通道时才能新增标注；单通道文件始终使用 CH1。标注仍按文件保存，不写入通道列。")}</p>}
                             {id === "fileStatusIconSize" && <p className="setting-hint">{t("默认 16px，可设置 12–24px；上限保留文件行内留白。")}</p>}
                             {id === "pauseOnSelectionChange" && <p className="setting-hint">{t("关闭时，当前播放继续；新选区或位置将在暂停、停止或播放结束后用于下次播放。")}</p>}
                             {id === "pauseOnAnnotationDialog" && <p className="setting-hint">{t("关闭时，新增标注窗口保留当前播放；编辑已有标注仍暂停。")}</p>}

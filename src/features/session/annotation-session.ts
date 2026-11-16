@@ -1,5 +1,6 @@
 import { RepairBatchError, type RepairBatchControl, type RepairEntry } from "../checks/repair-batch";
 import { errorText } from "../../lib/errors";
+import { t } from "../../lib/i18n";
 import { quickAnnotationError, resolveQuickAnnotation } from "../quick-annotations/quick-annotations";
 import { parseTemplate, templateRef } from "../templates/template-model";
 import { shortcutError } from "../shortcuts/shortcuts";
@@ -55,6 +56,7 @@ export type SessionSnapshot = {
   canUndo: boolean;
   canRedo: boolean;
   documentVersion: number;
+  audioVersion: number;
 };
 type Edit = { before: Row[]; after: Row[]; label: string; bytes: number };
 const MAX_HISTORY_BYTES = 4 * 1024 * 1024;
@@ -88,6 +90,7 @@ export class AnnotationSession {
     canUndo: false,
     canRedo: false,
     documentVersion: 0,
+    audioVersion: 0,
   };
   private listeners = new Set<() => void>();
   private savedListeners = new Set<
@@ -99,6 +102,7 @@ export class AnnotationSession {
       this.savedListeners.delete(fn);
     };
   };
+  private selectionChannels: number[] = [];
   private edits: Edit[] = [];
   private cursor = 0;
   private configBusy = false;
@@ -406,10 +410,12 @@ export class AnnotationSession {
     }, 200);
     try {
       const opened = await this.client.openAudio(file.id);
+      this.selectionChannels = [];
       this.edits = [];
       this.cursor = 0;
       this.patch({
         opened,
+        audioVersion: this.state.audioVersion + 1,
         opening: undefined,
         active: file,
         phase: "idle",
@@ -455,6 +461,28 @@ export class AnnotationSession {
       selected: index,
       selection: [Number(row.start_sec), Number(row.end_sec)],
     });
+  }
+  /** Empty means all source channels. Stale views must not change the current file. */
+  setSelectionChannels(channels: number[], fileId = this.state.active?.id, audioVersion = this.state.audioVersion) {
+    if (audioVersion !== this.state.audioVersion || fileId !== this.state.active?.id || this.state.draft || this.state.phase !== "idle") return;
+    const count = this.state.opened?.audio.channels ?? 0;
+    if (channels.some(channel => !Number.isInteger(channel) || channel < 0 || channel >= count)) return;
+    this.selectionChannels = [...new Set(channels)];
+  }
+  private canCreateInSelection(): boolean {
+    const count = this.state.opened?.audio.channels;
+    if (!count) return false;
+    // The preference only applies to multichannel files; mono always uses CH1.
+    const channel = count === 1 ? 1 : (this.state.boot?.config.annotation?.selectionChannel ?? 1);
+    if (channel > count) {
+      this.fail({ code: "AnnotationChannelUnavailable", message: t("当前文件没有 CH{0}，请在设置中更改选区标注通道。", [channel]) });
+      return false;
+    }
+    if (this.selectionChannels.length && !this.selectionChannels.includes(channel - 1)) {
+      this.fail({ code: "AnnotationChannelNotSelected", message: t("选区必须包含 CH{0} 才能新增标注；请扩展通道选区。", [channel]) });
+      return false;
+    }
+    return true;
   }
   setSelection(value: [number, number]) {
     const duration = this.state.opened?.audio.duration;
@@ -518,14 +546,9 @@ export class AnnotationSession {
   private createDraft(index: number | null, preset?: Row): Draft | undefined {
     if (index === null && !(this.state.selection[1] > this.state.selection[0]))
       return;
-    if (this.state.opened && this.state.opened.audio.channels !== 1) {
-      this.fail(
-        new Error("多通道文件仅支持查看和试听；标注仅支持单通道文件。"),
-      );
-      return;
-    }
     if (!this.available() || !this.state.opened?.document || !this.state.boot)
       return;
+    if (index === null && !this.canCreateInSelection()) return;
     const row =
       index === null
         ? { ...defaults(this.state.boot.template), ...preset }
@@ -679,10 +702,6 @@ export class AnnotationSession {
     historyDirection: -1 | 0 | 1 = 0,
   ): Promise<Outcome> {
     const { active, opened } = this.state;
-    if (opened && opened.audio.channels !== 1)
-      return this.fail(
-        new Error("多通道文件仅支持查看和试听；标注仅支持单通道文件。"),
-      );
     if (!active || !opened?.document)
       return this.fail(new Error("当前文档不可写"));
     this.patch({ phase: "saving", error: undefined });

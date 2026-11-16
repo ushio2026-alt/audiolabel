@@ -276,6 +276,7 @@ export default function App() {
   const [pickerError, setPickerError] = useState(""),
     [picking, setPicking] = useState(false);
   const [hasWaveform, setHasWaveform] = useState(true);
+  const [channelControlsHost, setChannelControlsHost] = useState<HTMLDivElement | null>(null);
   const [mode, setMode] = useState<ViewMode>("waveform"),
     [tool, setTool] = useState<"select" | "pan">("select");
   const [snap, setSnap] = useState(true),
@@ -303,7 +304,7 @@ export default function App() {
       state.configuring ||
       !!draft,
     ready = !!opened?.document && !locked,
-    canAnnotate = ready && opened?.audio.channels === 1,
+    canAnnotate = ready,
     canAddAnnotation = canAnnotate && selection[1] > selection[0];
   const rows = opened?.document?.rows ?? emptyRows;
   const statuses = useMemo(
@@ -321,6 +322,7 @@ export default function App() {
   const edit = useCallback((i: number) => session.beginEdit(i), [session]);
   const editTiming = useCallback((index: number, range: Range) => session.editTiming(index, range), [session]);
   const add = useCallback(() => session.beginEdit(), [session]);
+  const selectChannels = useCallback((channels: number[], fileId: string) => session.setSelectionChannels(channels, fileId, state.audioVersion), [session, state.audioVersion]);
   const selectTime = useCallback(
     (v: Range) => session.setSelection(v),
     [session],
@@ -468,7 +470,7 @@ export default function App() {
     },
     [workspace, session],
   );
-  useNotice(error?.message, "error", "session-error", error);
+  useNotice(error?.message, error?.code.startsWith("AnnotationChannel") ? "warning" : "error", "session-error", error);
   useNotice(pickerError, "error", "picker-error");
   useNotice(opened?.audio.source?.warning, "warning", "audio-header-warning", active?.id);
   useNotice(work.error, "error", "workspace-error");
@@ -1306,7 +1308,7 @@ export default function App() {
                   )}
                   {active && opened ? (
                     <>
-                      <header className="editor-heading">
+                      <header className={`editor-heading${opened.audio.channels > 1 ? " has-channel-controls" : ""}`}>
                         <FileAudio2 size={17} />
                         <HoverCard
                           content={
@@ -1346,6 +1348,7 @@ export default function App() {
                         >
                           <h1 tabIndex={0}>{active.name}</h1>
                         </HoverCard>
+                        {opened.audio.channels > 1 && <div className="channel-controls-host" ref={setChannelControlsHost} />}
                         <IconButton
                           label={
                             bottom
@@ -1456,10 +1459,13 @@ export default function App() {
                       >
                         <ResizablePanel id="audio" minSize={160}>
                           <Timeline
-                            key={`${tab?.id}/${active.id}`}
+                            key={`${tab?.id}/${active.id}/${state.audioVersion}`}
                             ref={timeline}
                             onWaveformVisibilityChange={setHasWaveform}
                             fileId={active.id}
+                            channelControlsHost={channelControlsHost}
+                            onChannelsChange={selectChannels}
+                            annotationChannel={boot.config.annotation?.selectionChannel ?? 1}
                             listening={listening}
                             referenceSettings={editorDefaults(boot.config).references}
                             template={boot.template}
@@ -1516,13 +1522,6 @@ export default function App() {
                             onResize={(size) => { if (size.inPixels > 0) sizes.current.table = size.inPixels; }}
                           >
                             <div className="annotation-dock">
-                              {opened.audio.channels > 1 && (
-                                <p className="multichannel-notice">
-                                  {t(
-                                    "多通道文件仅支持查看和试听；标注仅支持单通道文件。",
-                                  )}
-                                </p>
-                              )}
                               <AnnotationTable
                                 fileId={active?.id}
                                 onPreview={() => setPreviewOpen(true)}

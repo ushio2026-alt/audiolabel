@@ -91,7 +91,7 @@ export type AppConfig = {
   statistics?: { maxFiles: number; maxGroupFields?: number };
   annotationChecks?: { maxIssues: number };
   performance?: Partial<import("./io-concurrency").IoConcurrency>;
-  annotation?: { timePrecision: "milliseconds" | "samples"; format?: "txt" | "tsv" | "csv" | "json"; directory?: string | null; quickSaveMode?: "direct" | "confirm" };
+  annotation?: { selectionChannel?: number; timePrecision: "milliseconds" | "samples"; format?: "txt" | "tsv" | "csv" | "json"; directory?: string | null; quickSaveMode?: "direct" | "confirm" };
   audio: { maxDecodedMiB: number; waveformBins: number };
   workspace: {
     theme: import("../features/settings/appearance").ThemeMode;

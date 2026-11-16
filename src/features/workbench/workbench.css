@@ -211,6 +211,56 @@
 .annotation-timing-details.popover-content { width: max-content; min-width: 220px; max-width: min(360px, calc(100vw - 32px)); }
 .annotation-timing-details p { margin-top: 6px; }
 .annotation-timing-range { font-variant-numeric: tabular-nums; }
+.editor-column {
+  container-type: inline-size;
+}
+.editor-heading > svg,
+.editor-heading > button {
+  flex-shrink: 0;
+}
+.editor-heading.has-channel-controls h1 {
+  flex: 0 1 200px;
+}
+.channel-controls-host {
+  flex: 1 0 270px;
+  min-width: 0;
+}
+.channel-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.channel-actions .button {
+  flex-shrink: 0;
+  min-height: 22px;
+  height: 22px;
+  padding-inline: 4px;
+}
+.channel-summary {
+  min-width: 24px;
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.annotation-channel, .channel-help {
+  flex-shrink: 0;
+}
+.channel-hint, .channel-all-compact { display: none; }
+.channel-help { display: flex; align-items: center; }
+@container (min-width: 950px) {
+  .channel-hint { display: inline; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+}
+@container (max-width: 560px) {
+  .channel-all-full { display: none; }
+  .channel-all-compact { display: inline; }
+  .editor-heading.has-channel-controls { gap: 4px; }
+  .editor-heading.has-channel-controls > svg { display: none; }
+  .channel-actions { gap: 4px; }
+  .channel-controls-host { flex-basis: 196px; }
+}
 .panel-heading h2 {
   flex: 1;
   min-width: 0;
@@ -635,12 +685,6 @@
   transition:
     background-color var(--motion-fast) ease,
     border-color var(--motion-fast) ease;
-}
-
-.multichannel-notice {
-  padding: 6px 12px;
-  color: var(--muted);
-  border-bottom: 1px solid var(--border);
 }
 
 .sidebar-tab-list::-webkit-scrollbar {

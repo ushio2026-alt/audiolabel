@@ -758,6 +758,19 @@ export const english: Record<string, string> = {
   位深: "Bit depth",
   演示数据: "Demo data",
 
+  全部: "All",
+  通道选择: "Channel selection",
+  "标注 CH{0}": "Annotate CH{0}",
+  选区标注通道: "Annotation channel",
+  多通道标注: "Multichannel annotation",
+  通道与视图分割线: "Channel and view dividers",
+  通道分割线颜色: "Channel divider color",
+  "通道分割线粗细 / px": "Channel divider width / px",
+  视图分割线颜色: "View divider color",
+  "视图分割线粗细 / px": "View divider width / px",
+  "当前文件没有 CH{0}，请在设置中更改选区标注通道。": "This file has no CH{0}. Change the annotation channel in Settings.",
+  "选区必须包含 CH{0} 才能新增标注；请扩展通道选区。": "Include CH{0} in the selection to add an annotation. Extend the channel selection.",
+  "多通道选区包含此通道时才能新增标注；单通道文件始终使用 CH1。标注仍按文件保存，不写入通道列。": "Multichannel selections must include this channel to add annotations. Mono files always use CH1. Annotations remain file-level, without a channel column.",
   选择全部通道: "Select all channels",
   全部通道: "All channels",
   "拖选跨通道；Shift 点击通道名扩展选择":
@@ -769,8 +782,6 @@ export const english: Record<string, string> = {
   采样率: "Sample rate",
   通道数: "Channels",
   采样帧数: "Sample frames",
-  "多通道文件仅支持查看和试听；标注仅支持单通道文件。":
-    "Multichannel files support viewing and listening. Annotation requires a mono file.",
   "{0} 波形": "{0} waveform",
   音频设置: "Audio settings",
   播放设备: "Playback device",

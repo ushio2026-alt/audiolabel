@@ -80,3 +80,15 @@ it("accepts the ruler-selection preference and legacy omission, rejecting non-bo
   for (const rulerSelection of [true, false]) expect(validate({ ...defaults, editor: { rulerSelection } })).toBe(true);
   for (const rulerSelection of ["false", 0, null]) expect(validate({ ...defaults, editor: { rulerSelection } })).toBe(false);
 });
+
+it("validates annotation channels and independent divider styles while accepting legacy omissions", () => {
+  const { selectionChannel: _channel, ...legacy } = defaults.annotation;
+  expect(validate({ ...defaults, annotation: legacy })).toBe(true);
+  for (const selectionChannel of [1, 32]) expect(validate({ ...defaults, annotation: { ...legacy, selectionChannel } })).toBe(true);
+  for (const selectionChannel of [0, 33, 1.5, null, "2"]) expect(validate({ ...defaults, annotation: { ...legacy, selectionChannel } })).toBe(false);
+  expect(validate({ ...defaults, editor: { display: { channelDividerColor: "#aabbcc", viewDividerColor: null, channelDividerWidth: 6, viewDividerWidth: 1 } } })).toBe(true);
+  for (const key of ["channelDividerWidth", "viewDividerWidth"]) {
+    for (const value of [0, 7, 1.5, null]) expect(validate({ ...defaults, editor: { display: { [key]: value } } })).toBe(false);
+  }
+  for (const key of ["channelDividerColor", "viewDividerColor"]) expect(validate({ ...defaults, editor: { display: { [key]: "red" } } })).toBe(false);
+});

@@ -3,6 +3,8 @@ import { AnnotationBounds } from "./AnnotationBounds";
 import { ChannelLayout } from "./channel-layout";
 import { Dropdown } from "../../components/ui/Dropdown";
 import { ChevronDown, AudioWaveform, ChartNoAxesColumn, Rows2 } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ChannelSelectionControls } from "./ChannelSelectionControls";
 import { ReferenceLines, defaultReferences, type ReferenceSettings } from "./reference-lines";
 import { ReferenceOverlay } from "./ReferenceOverlay";
 import { observeSettledSize } from "../../components/ui/panel-motion";
@@ -105,6 +107,9 @@ export type TimelineHandle = {
 };
 export const Timeline = memo(function Timeline({
   fileId,
+  channelControlsHost,
+  onChannelsChange,
+  annotationChannel = 1,
   referenceSettings = defaultReferences,
   template,
   listening,
@@ -138,6 +143,9 @@ export const Timeline = memo(function Timeline({
   onDelete,
   ref,
 }: {
+  channelControlsHost?: HTMLElement | null;
+  onChannelsChange?: (channels: number[], fileId: string) => void;
+  annotationChannel?: number;
   template: Template;
   referenceSettings?: ReferenceSettings;
   initialView?: Range;
@@ -233,6 +241,7 @@ export const Timeline = memo(function Timeline({
   const hasWaveform = channelViews.modes.some(view => view !== "spectrum");
   useLayoutEffect(() => { onWaveformVisibilityChange?.(hasWaveform); }, [hasWaveform, onWaveformVisibilityChange]);
   const [channelSelection, setChannelSelection] = useState<number[]>([]);
+  useLayoutEffect(() => { onChannelsChange?.(channelSelection, fileId); }, [channelSelection, fileId, onChannelsChange]);
   const channelAnchor = useRef<number | undefined>(undefined);
   const previousChannels = useRef<number[]>([]);
   const channelSelectionRef = useRef(channelSelection);
@@ -479,32 +488,22 @@ export const Timeline = memo(function Timeline({
   const nextCursorX = nextPosition === null ? null : fractionAt(nextPosition, view);
   return (
     <div className="timeline" style={{
+      "--channel-divider-color": display.channelDividerColor ?? "var(--audio-channel-divider)",
+      "--view-divider-color": display.viewDividerColor ?? "var(--audio-view-divider)",
+      "--channel-divider-width": `${display.channelDividerWidth}px`,
+      "--view-divider-width": `${display.viewDividerWidth}px`,
       "--playhead": display.playheadColor ?? "var(--default-playhead)",
       "--selection-boundary": display.selectionBoundaryColor ?? "var(--accent)",
       "--selection": "color-mix(in srgb, var(--selection-boundary) 16%, transparent)",
       "--reference-line": display.referenceLineColor ?? "var(--default-reference-line)",
     } as CSSProperties}>
-      {audio.channels > 1 && (
-        <div className="channel-actions">
-          <Button
-            size="small"
-            variant="ghost"
-            disabled={disabled}
-            onClick={() => {
-              void transport.stop(false);
-              channelSelectionRef.current = [];
-              setChannelSelection([]);
-            }}
-          >
-            {t("选择全部通道")}
-          </Button>
-          <span>
-            {channelSelection.length
-              ? channelSelection.map((i) => `CH${i + 1}`).join(", ")
-              : t("全部通道")}
-          </span>
-          <span>{t("拖选跨通道；Shift 点击通道名扩展选择")}</span>
-        </div>
+      {audio.channels > 1 && channelControlsHost && createPortal(
+        <ChannelSelectionControls channels={channelSelection} annotationChannel={annotationChannel} disabled={disabled} onSelectAll={() => {
+          void transport.stop(false);
+          channelSelectionRef.current = [];
+          setChannelSelection([]);
+        }} />,
+        channelControlsHost,
       )}
       <Overview
         audio={audio}
@@ -864,7 +863,7 @@ export const Timeline = memo(function Timeline({
                 view={view}
                 width={size.width}
                 selected={activeAnnotation}
-                editableSelection={audio.channels === 1 && !!onTimingChange && !referenceState.armed}
+                editableSelection={!!onTimingChange && !referenceState.armed}
                 disabled={disabled || timingEditing}
                 timeDisplay={timeDisplay}
                 onSelect={onSelect}
@@ -872,7 +871,7 @@ export const Timeline = memo(function Timeline({
                 onDelete={onDelete}
               />
             )}
-            {activeAnnotation !== null && audio.channels === 1 && onTimingChange && !referenceState.armed && (
+            {activeAnnotation !== null && onTimingChange && !referenceState.armed && (
               <AnnotationBounds key={activeAnnotation} range={currentSelection} view={view} duration={audio.duration}
                 sampleRate={audio.sampleRate} minimumMs={template.minimumDurationMs} disabled={disabled}
                 onStart={() => transport.beginSelection()}

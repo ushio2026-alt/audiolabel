@@ -761,6 +761,33 @@ mod tests {
         }
     }
     #[test]
+    fn multichannel_annotation_and_dividers_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.json");
+        let mut value = load_config(&path).unwrap();
+        assert_eq!(value["annotation"]["selectionChannel"], 1);
+        value["annotation"]["selectionChannel"] = 32.into();
+        value["editor"] = serde_json::json!({"display": {
+            "channelDividerColor": "#123456", "viewDividerColor": null,
+            "channelDividerWidth": 6, "viewDividerWidth": 2
+        }});
+        validate_config(&value).unwrap();
+        atomic_json(&path, &value).unwrap();
+        assert_eq!(load_config(&path).unwrap(), value);
+        for channel in [0, 33] {
+            value["annotation"]["selectionChannel"] = channel.into();
+            assert!(validate_config(&value).is_err());
+        }
+        value["annotation"].as_object_mut().unwrap().remove("selectionChannel");
+        validate_config(&value).unwrap();
+        atomic_json(&path, &value).unwrap();
+        for width in [0, 7] {
+            value["editor"]["display"]["viewDividerWidth"] = width.into();
+            assert!(validate_config(&value).is_err());
+        }
+    }
+
+    #[test]
     fn playback_and_time_preferences_round_trip_and_validate() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("settings.json");

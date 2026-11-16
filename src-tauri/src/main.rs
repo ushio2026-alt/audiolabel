@@ -440,12 +440,6 @@ async fn save_labels(
             .as_ref()
             .filter(|(id, _)| *id == file_id)
             .ok_or_else(|| AppError::new("StaleSession", "请重新打开要保存的音频"))?;
-        if audio.channels != 1 {
-            return Err(AppError::new(
-                "MultichannelReadOnly",
-                "多通道文件仅支持查看和试听；标注仅支持单通道文件。",
-            ));
-        }
         let path = r.project.path(&file_id)?;
         let mut save_template = r.template.clone();
         save_template.time_precision = config::saved_time_precision(&r.config, audio.sample_rate);

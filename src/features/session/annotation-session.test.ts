@@ -199,14 +199,107 @@ it("exposes pending settings, rejects duplicate writes and clears loading after 
   expect(f.session.getSnapshot().error?.message).toBe("write unavailable");
 });
 
-it("multichannel files remain viewable but cannot create annotation drafts", async () => {
+it("requires the configured source channel for new drafts and quick annotation, but allows mixed selections", async () => {
   const f = await fixture(8);
   f.session.setSelection([1, 2]);
-  expect(f.session.getSnapshot().selection).toEqual([1, 2]);
+  f.session.setSelectionChannels([1, 2]);
   f.session.beginEdit();
   expect(f.session.getSnapshot().draft).toBeUndefined();
-  expect(f.session.getSnapshot().error?.message).toContain("单通道");
+  expect(f.session.getSnapshot().error?.code).toBe("AnnotationChannelNotSelected");
+  const preset = { id: "test", name: "test", templateId: f.session.getSnapshot().boot!.template.id, binding: "", values: {} };
+  expect((await f.session.beginQuickAnnotation(preset)).ok).toBe(false);
   expect(f.adapter.saveLabels).not.toHaveBeenCalled();
+  f.session.setSelectionChannels([0, 1, 2]);
+  f.session.beginEdit();
+  expect(f.session.getSnapshot().draft?.start).toBe(1);
+  f.setFail(true);
+  expect((await f.session.submit()).ok).toBe(false);
+  expect(f.session.getSnapshot().draft).toBeDefined();
+  expect(f.session.getSnapshot().canUndo).toBe(false);
+  f.setFail(false);
+  expect((await f.session.submit()).ok).toBe(true);
+  f.session.setSelectionChannels([7]);
+  f.session.select(0);
+  f.session.beginEdit(0);
+  f.session.updateDraft({ field: "legacy", value: "保留" });
+  expect((await f.session.submit()).ok).toBe(true);
+  expect((await f.session.undo()).ok).toBe(true);
+  expect((await f.session.redo()).ok).toBe(true);
+  expect(f.saved().rows[0].legacy).toBe("保留");
+  f.session.select(0);
+  expect((await f.session.removeSelected()).ok).toBe(true);
+  expect(f.saved().rows).toHaveLength(0);
+});
+
+it("supports all channels, custom channels, missing targets and mono compatibility", async () => {
+  const f = await fixture(4);
+  const config = f.session.getSnapshot().boot!.config;
+  f.adapter.saveConfig = vi.fn(async () => {});
+  await f.session.configure({ ...config, annotation: { timePrecision: "milliseconds", selectionChannel: 3 } });
+  f.session.setSelection([1, 2]);
+  f.session.setSelectionChannels([0, 1]);
+  f.session.beginEdit();
+  expect(f.session.getSnapshot().error?.code).toBe("AnnotationChannelNotSelected");
+  f.session.setSelectionChannels([2, 3]);
+  f.session.beginEdit();
+  expect(f.session.getSnapshot().draft).toBeDefined();
+  f.session.cancelDraft();
+  f.session.setSelectionChannels([]);
+  f.session.beginEdit();
+  expect(f.session.getSnapshot().draft).toBeDefined();
+  f.session.cancelDraft();
+  await f.session.configure({ ...config, annotation: { timePrecision: "milliseconds", selectionChannel: 5 } });
+  f.session.beginEdit();
+  expect(f.session.getSnapshot().draft).toBeUndefined();
+  expect(f.session.getSnapshot().error?.code).toBe("AnnotationChannelUnavailable");
+  const mono = await fixture();
+  mono.adapter.saveConfig = vi.fn(async () => {});
+  await mono.session.configure({ ...mono.session.getSnapshot().boot!.config, annotation: { timePrecision: "milliseconds", selectionChannel: 5 } });
+  mono.session.setSelection([1, 2]);
+  mono.session.beginEdit();
+  expect(mono.session.getSnapshot().draft).toBeDefined();
+});
+
+it.each(["direct", "confirm"] as const)("uses the same channel gate for quick save mode %s", async mode => {
+  const f = await fixture(32, mode);
+  f.adapter.saveConfig = vi.fn(async () => {});
+  const config = f.session.getSnapshot().boot!.config;
+  await f.session.configure({ ...config, annotation: { ...config.annotation!, selectionChannel: 32 } });
+  const preset = { id: "q", name: "快捷", templateId: f.session.getSnapshot().boot!.template.id, binding: "", values: {} };
+  f.session.setSelection([1, 2]);
+  f.session.setSelectionChannels([0, 30]);
+  expect((await f.session.beginQuickAnnotation(preset)).ok).toBe(false);
+  expect(f.adapter.saveLabels).not.toHaveBeenCalled();
+  expect(f.session.getSnapshot().draft).toBeUndefined();
+  f.session.setSelectionChannels([30, 31]);
+  expect((await f.session.beginQuickAnnotation(preset)).ok).toBe(true);
+  if (mode === "confirm") {
+    expect(f.adapter.saveLabels).not.toHaveBeenCalled();
+    expect((await f.session.submit()).ok).toBe(true);
+  }
+  expect(f.saved().rows).toHaveLength(1);
+});
+
+it("creates a new audio session on same-file reload and rejects its old channel updates", async () => {
+  const f = await fixture(4);
+  const version = f.session.getSnapshot().audioVersion;
+  f.session.setSelectionChannels([3]);
+  await f.session.open(f.session.getSnapshot().active!);
+  expect(f.session.getSnapshot().audioVersion).toBe(version + 1);
+  f.session.setSelectionChannels([3], "a", version);
+  f.session.setSelection([1, 2]);
+  f.session.beginEdit();
+  expect(f.session.getSnapshot().draft).toBeDefined();
+});
+
+it("resets channels on file changes and ignores stale views", async () => {
+  const f = await fixture(4);
+  f.session.setSelectionChannels([3]);
+  await f.session.open({ id: "b", name: "b.wav", path: "/b.wav", sourceId: "test" });
+  f.session.setSelectionChannels([3], "a");
+  f.session.setSelection([1, 2]);
+  f.session.beginEdit();
+  expect(f.session.getSnapshot().draft).toBeDefined();
 });
 
 it("preserves saved settings on persistence failure and rejects shortcut conflicts before writing", async () => {
@@ -437,7 +530,7 @@ it("retains the quick draft on failed direct save and retries through the normal
   expect(f.session.getSnapshot().draft).toBeUndefined();
 });
 
-it("shows incomplete quick drafts for correction and refuses empty ranges and multichannel files", async () => {
+it("shows incomplete quick drafts for correction and refuses empty ranges and excluded annotation channels", async () => {
   const f = await fixture();
   const template = f.session.getSnapshot().boot!.template;
   const preset = { id: "q", name: "快捷", templateId: template.id, binding: "", values: {} };
@@ -450,6 +543,7 @@ it("shows incomplete quick drafts for correction and refuses empty ranges and mu
   expect(f.adapter.saveLabels).not.toHaveBeenCalled();
   const multi = await fixture(2);
   multi.session.setSelection([1, 2]);
+  multi.session.setSelectionChannels([1]);
   expect((await multi.session.beginQuickAnnotation(preset)).ok).toBe(false);
   expect(multi.session.getSnapshot().draft).toBeUndefined();
   expect(multi.adapter.saveLabels).not.toHaveBeenCalled();

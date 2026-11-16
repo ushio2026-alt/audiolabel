@@ -739,19 +739,6 @@
 .plot-row .level-gutter > span {
   top: 0;
 }
-.channel-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 24px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow-x: auto;
-}
-.channel-actions .button {
-  min-height: 22px;
-  height: 22px;
-}
 .channel-label .button:first-child {
   width: auto;
   padding-inline: 3px;
@@ -839,7 +826,7 @@
 .channel-label {
   z-index: 2;
 }
-/* One-pixel visual line; the transparent hit area does not consume track height. */
+/* Configurable visual line; the transparent hit area does not consume track height. */
 .audio-divider-anchor {
   position: absolute;
   left: 0;
@@ -860,11 +847,12 @@
   position: absolute;
   top: 4px;
   inset-inline: 0;
-  height: 1px;
-  background: var(--audio-view-divider);
+  height: var(--view-divider-width, 1px);
+  background: var(--view-divider-color, var(--audio-view-divider));
 }
 .audio-channel-divider::before {
-  background: var(--audio-channel-divider);
+  height: var(--channel-divider-width, 1px);
+  background: var(--channel-divider-color, var(--audio-channel-divider));
 }
 .audio-divider::after {
   content: "";

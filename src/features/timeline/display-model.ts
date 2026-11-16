@@ -1,6 +1,10 @@
 import { axisDivisions, axisTickGap } from "./axis-ticks";
 import { fractionAt, type Range } from "./model";
 export type DisplaySettings = {
+  channelDividerColor: string | null;
+  viewDividerColor: string | null;
+  channelDividerWidth: number;
+  viewDividerWidth: number;
   playheadColor: string | null;
   selectionBoundaryColor: string | null;
   referenceLineColor: string | null;
@@ -24,6 +28,8 @@ export type DisplaySettings = {
 };
 // null keeps the curated default; explicit user colors always take precedence.
 export const canvasColorTokens = {
+  channelDividerColor: "--audio-channel-divider",
+  viewDividerColor: "--audio-view-divider",
   playheadColor: "--playhead",
   selectionBoundaryColor: "--accent",
   referenceLineColor: "--reference-line",
@@ -33,6 +39,10 @@ export const canvasColorTokens = {
   spectrumGridColor: "--spectrum-grid",
 } as const;
 export const defaultDisplay: DisplaySettings = {
+  channelDividerColor: null,
+  viewDividerColor: null,
+  channelDividerWidth: 1,
+  viewDividerWidth: 1,
   playheadColor: null,
   selectionBoundaryColor: null,
   referenceLineColor: null,
