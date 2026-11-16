@@ -832,3 +832,21 @@ it("coalesces large catalog progress while still publishing the final summaries"
     expect(f.workspace.getSnapshot().tabs[0].files.every(file => !file.summaryPending)).toBe(true);
   } finally { clock.mockRestore(); unsubscribe(); f.workspace.dispose(); }
 });
+
+it("preserves native configuration error text through template migration planning and retry", async () => {
+  const f = await fixture();
+  await f.workspace.openSource(["a"], "target");
+  const template = f.session.getSnapshot().boot!.template;
+  const error = { code: "InvalidConfiguration", message: "配置不符合 schema：/unexpected (additionalProperties)" };
+  f.adapter.planTemplateMigration = vi.fn().mockRejectedValueOnce(error).mockResolvedValueOnce({
+    id: "retry-plan", renames: [], files: 0, backupBytes: 0, stagedBytes: 0,
+    unmappedOld: [], unmappedNew: [], template,
+  });
+  const request = { candidate: template, expectedRevision: 1 };
+  const before = f.workspace.getSnapshot().tabs;
+  await expect(f.workspace.planTemplateMigration(request)).rejects.toEqual(error);
+  expect(f.workspace.getSnapshot()).toMatchObject({ busy: false, error: error.message, tabs: before });
+  expect(f.session.getSnapshot().error?.message).toBe(error.message);
+  expect((await f.workspace.planTemplateMigration(request)).id).toBe("retry-plan");
+  expect(f.workspace.getSnapshot().error).toBe("");
+});

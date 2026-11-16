@@ -110,6 +110,26 @@ impl Fixture {
     }
 }
 #[test]
+fn compatible_performance_preferences_survive_template_migration() {
+    for performance in [serde_json::json!({}), serde_json::json!({"catalogConcurrency": 8})] {
+        let mut f = Fixture::new();
+        f.config["performance"] = performance.clone();
+        config::atomic_json(&f.root.join("settings.json"), &f.config).unwrap();
+        let before = fs::read(f.root.join("settings.json")).unwrap();
+        let plan = f.plan();
+        assert_eq!(fs::read(f.root.join("settings.json")).unwrap(), before);
+        let (template, saved) = migration::execute(plan, |_| Ok(())).unwrap();
+        assert_eq!(saved["performance"], performance);
+        assert_eq!(config::load_config(&f.root.join("settings.json")).unwrap(), saved);
+        for path in &f.paths {
+            let doc = document::read_at(path, &template).unwrap();
+            assert_eq!(doc.rows[0]["word"], "");
+            assert_eq!(doc.rows[0]["start_sec"], "0.000000123");
+        }
+    }
+}
+
+#[test]
 fn preserves_unknown_values_historical_empties_times_and_updates_only_on_commit() {
     let f = Fixture::new();
     let plan = f.plan();

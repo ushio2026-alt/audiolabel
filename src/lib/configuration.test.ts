@@ -92,3 +92,14 @@ it("validates annotation channels and independent divider styles while accepting
   }
   for (const key of ["channelDividerColor", "viewDividerColor"]) expect(validate({ ...defaults, editor: { display: { [key]: "red" } } })).toBe(false);
 });
+
+it("preserves known performance preferences from other builds without accepting arbitrary extensions", () => {
+  for (const performance of [{}, { catalogConcurrency: 8, checkConcurrency: 4, repairPreflightConcurrency: 2 }]) {
+    const config = { ...defaults, performance };
+    expect(validate(config)).toBe(true);
+    expect(config.performance).toEqual(performance);
+  }
+  for (const performance of [null, [], { catalogConcurrency: 0 }, { checkConcurrency: 1.5 }, { unknown: 1 }]) {
+    expect(validate({ ...defaults, performance })).toBe(false);
+  }
+});

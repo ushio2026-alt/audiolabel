@@ -6,7 +6,7 @@ import App from "../../App";
 import { client } from "../../lib/desktop";
 import { defaults, makeRow } from "../../lib/annotation";
 
-it.each(["edit", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
+it.each(["edit", "multichannel-edit", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 300));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -43,7 +43,7 @@ it.each(["edit", "reselect", "reselect-cancel", "reselect-blur"])("handles annot
   let savedRows = [makeRow(boot.template, defaults(boot.template), 1, 2, 8, 16000)];
   vi.spyOn(client, "openAudio").mockImplementation(async id => {
     const opened = await baseOpen(id);
-    return {...opened, document:{...opened.document!,rows:structuredClone(savedRows)}};
+    return {...opened, audio: {...opened.audio, ...(mode === "multichannel-edit" ? {channels: 4, channelPeaks: Array.from({length: 4}, () => opened.audio.peaks)} : {})}, document:{...opened.document!,rows:structuredClone(savedRows)}};
   });
   const save = vi.spyOn(client, "saveLabels").mockImplementation(async (_id, _revision, rows) => {
     savedRows = structuredClone(rows);
@@ -55,7 +55,7 @@ it.each(["edit", "reselect", "reselect-cancel", "reselect-blur"])("handles annot
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="定位标注 1"]')!.click());
     const edge = host.querySelector('[aria-label="拖动标注终点"]')!; expect(edge).toBeTruthy();
     expect(host.querySelector('.range-marker.selected')).toBeNull();
-    if (mode !== "edit") {
+    if (mode !== "edit" && mode !== "multichannel-edit") {
       const plot = host.querySelector(".plot-overlays")!;
       await act(async () => pointer(plot, "pointerdown", 400));
       expect(host.querySelector('[aria-label="拖动标注终点"]')).toBeNull();

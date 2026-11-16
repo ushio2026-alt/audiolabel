@@ -717,13 +717,14 @@ it("merges only the committed conversion history delta without losing earlier ac
   expect(f.session.getSnapshot().activity.filter(item => item.id===entry.id)).toHaveLength(1);
 });
 
-it("edits time on the canvas as one draft, preserving fields, cancellation, failures and undo", async () => {
-  const f = await fixture();
+it.each([1, 4])("edits time on a %i-channel canvas, preserving fields, cancellation, failures and undo", async channels => {
+  const f = await fixture(channels);
   f.session.setSelection([1, 2]); f.session.beginEdit();
   f.session.updateDraft({ field: "legacy", value: "preserve" });
   expect((await f.session.submit()).ok).toBe(true);
   const original = structuredClone(f.saved().rows[0]);
   f.session.select(0);
+  if (channels > 1) f.session.setSelectionChannels([1]);
   f.session.editTiming(0, [.5, 2.5]);
   f.session.editTiming(0, [.4, 2.6]);
   expect(f.session.getSnapshot()).toMatchObject({draft:{mode:"timing",start:.4,end:2.6},selection:[.4,2.6],selected:0});

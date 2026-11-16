@@ -212,7 +212,21 @@ fn validate(schema_text: &str, value: &Value) -> Result<()> {
     // Report paths, not raw user values: configuration may refer to private endpoints.
     let errors: Vec<_> = validator
         .iter_errors(value)
-        .map(|e| e.instance_path.to_string())
+        .take(20)
+        .map(|e| {
+            let path = e.instance_path.to_string();
+            let schema_path = e.schema_path.to_string();
+            let rule = schema_path.rsplit('/').next().unwrap_or("schema");
+            let location = match &e.kind {
+                jsonschema::error::ValidationErrorKind::AdditionalProperties { unexpected } =>
+                    unexpected.iter().take(10).map(|key| {
+                        format!("{}/{}", path, key.replace('~', "~0").replace('/', "~1"))
+                    }).collect::<Vec<_>>().join(", "),
+                _ if path.is_empty() => "/".into(),
+                _ => path,
+            };
+            format!("{location} ({rule})")
+        })
         .collect();
     if !errors.is_empty() {
         return Err(AppError::new(
@@ -760,6 +774,38 @@ mod tests {
             assert!(parse_template(&value).is_err());
         }
     }
+    #[test]
+    fn compatible_performance_preferences_load_without_rewriting_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        for performance in [serde_json::json!({}), serde_json::json!({
+            "catalogConcurrency": 8, "checkConcurrency": 4, "repairPreflightConcurrency": 2
+        })] {
+            let mut value: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+            value["performance"] = performance;
+            atomic_json(&path, &value).unwrap();
+            let before = std::fs::read(&path).unwrap();
+            assert_eq!(load_config(&path).unwrap(), value);
+            assert_eq!(normalize_loaded_config(value.clone()).unwrap(), value);
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn root_schema_errors_name_the_field_without_echoing_private_values() {
+        let mut value: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+        value["unexpected"] = "PRIVATE_VALUE_MUST_NOT_APPEAR".into();
+        let error = validate_config(&value).unwrap_err();
+        assert!(error.message.contains("/unexpected"), "{}", error.message);
+        assert!(error.message.contains("additionalProperties"));
+        assert!(!error.message.contains("PRIVATE_VALUE_MUST_NOT_APPEAR"));
+        value.as_object_mut().unwrap().remove("unexpected");
+        value["workspace"]["leftWidth"] = "PRIVATE_VALUE_MUST_NOT_APPEAR".into();
+        let error = validate_config(&value).unwrap_err();
+        assert!(error.message.contains("/workspace/leftWidth"));
+        assert!(!error.message.contains("PRIVATE_VALUE_MUST_NOT_APPEAR"));
+    }
+
     #[test]
     fn multichannel_annotation_and_dividers_round_trip() {
         let dir = tempfile::tempdir().unwrap();
