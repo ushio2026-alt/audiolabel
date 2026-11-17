@@ -23,6 +23,7 @@ type Shared = {
   sampleRate: number;
   display: DisplaySettings;
   rasterMaxHeight: number;
+  rasterCacheBytes?: number;
 };
 /** One measured surface owns the coordinates used by both pixels and DOM labels. */
 const AudioPane = memo(function AudioPane({
@@ -260,6 +261,7 @@ export const AudioTracks = memo(function AudioTracks({
                     mode="spectrum"
                     height={mode === "both" ? height - waveHeight : height}
                     error={analysisError}
+                    rasterCacheBytes={64 * 1024 * 1024 / channels}
                     rasterMaxHeight={Math.max(64, Math.min(2048, Math.floor(32 * 1024 * 1024 / (channels * (track.spectrum?.columns ?? 4096) * 4))))}
                     channelLabel={channels > 1 ? `CH${index + 1}` : undefined}
                   />

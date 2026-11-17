@@ -2,7 +2,7 @@ import type { AxisTick } from "./axis-ticks";
 import { roseus } from "./roseus";
 import { spectrumRaster } from "./spectrum-raster";
 import { t, useLocale } from "../../lib/i18n";
-import { memo, useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { memo, useCallback, useLayoutEffect, useRef } from "react";
 import type { Analysis } from "../../lib/contracts";
 import { fractionAt, type Range, type TimeTick } from "./model";
 import {
@@ -24,10 +24,12 @@ export const AudioCanvas = memo(function AudioCanvas({
   display,
   channelLabel,
   rasterMaxHeight = 1024,
+  rasterCacheBytes = 64 * 1024 * 1024,
   yTicks,
 }: {
   channelLabel?: string;
   rasterMaxHeight?: number;
+  rasterCacheBytes?: number;
   analysis: Analysis;
   mode: Exclude<ViewMode, "both">;
   yTicks: AxisTick[];
@@ -42,20 +44,20 @@ export const AudioCanvas = memo(function AudioCanvas({
 }) {
   useLocale();
   const canvas = useRef<HTMLCanvasElement>(null);
-  // One bounded raster. Horizontal resize/pan reuses colors instead of rebuilding every pixel.
-  const raster = useRef<{
-    spectrum: NonNullable<Analysis["spectrum"]>;
+  // Two recent color rasters share a byte budget. Weak references do not pin analysis payloads.
+  const rasters = useRef<{
+    spectrum: WeakRef<NonNullable<Analysis["spectrum"]>>;
     key: string;
     bitmap: HTMLCanvasElement;
     pixels: ImageData;
-  } | null>(null);
+  }[]>([]);
   const draw = useCallback(() => {
     const element = canvas.current,
       ctx = element?.getContext("2d");
     if (!element || !ctx || width <= 0 || height <= 0) return;
-    if ((mode === "waveform" || !analysis.spectrum) && raster.current) {
-      raster.current.bitmap.width = raster.current.bitmap.height = 0;
-      raster.current = null;
+    if (mode === "waveform" || !analysis.spectrum) {
+      for (const cached of rasters.current) cached.bitmap.width = cached.bitmap.height = 0;
+      rasters.current = [];
     }
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const pixelWidth = Math.round(width * dpr), pixelHeight = Math.round(height * dpr);
@@ -78,16 +80,27 @@ export const AudioCanvas = memo(function AudioCanvas({
       const s = analysis.spectrum;
       const rasterHeight = Math.min(
         rasterMaxHeight,
+        Math.max(1, Math.floor(rasterCacheBytes / (s.columns * 8))),
         Math.max(64, Math.ceil((height - spectralTop) * dpr / 64) * 64),
       );
       const key = `${rasterHeight}/${theme}/${display.palette}/${display.dynamicRange}/${display.frequencyScale}/${display.minFrequency}/${display.maxFrequency}/${display.spectrumGain}/${display.frequencyGain}/${sampleRate}`;
-      if (raster.current?.spectrum !== s || raster.current.key !== key) {
-        const bitmap = raster.current?.bitmap ?? document.createElement("canvas");
+      const index = rasters.current.findIndex(cached => cached.spectrum.deref() === s && cached.key === key);
+      let raster = index < 0 ? undefined : rasters.current.splice(index, 1)[0];
+      let reusable: typeof raster;
+      const bytes = s.columns * rasterHeight * 8; // Bitmap plus CPU ImageData.
+      while (rasters.current.length && (rasters.current.length >= 2 ||
+        bytes + rasters.current.reduce((sum, cached) => sum + cached.pixels.data.byteLength * 2, 0) > rasterCacheBytes)) {
+        const victim = rasters.current.shift()!;
+        if (!raster && !reusable) reusable = victim;
+        else victim.bitmap.width = victim.bitmap.height = 0;
+      }
+      if (!raster) {
+        const bitmap = reusable?.bitmap ?? document.createElement("canvas");
         if (bitmap.width !== s.columns) bitmap.width = s.columns;
         if (bitmap.height !== rasterHeight) bitmap.height = rasterHeight;
         const target = bitmap.getContext("2d");
         if (!target) return;
-        const previous = raster.current?.pixels;
+        const previous = reusable?.pixels;
         const pixels = previous?.width === bitmap.width && previous.height === bitmap.height
           ? previous : target.createImageData(bitmap.width, bitmap.height);
         const stops =
@@ -110,9 +123,10 @@ export const AudioCanvas = memo(function AudioCanvas({
                   );
         spectrumRaster(s, bitmap.height, sampleRate, display, stops, pixels.data);
         target.putImageData(pixels, 0, 0);
-        raster.current = { spectrum: s, key, bitmap, pixels };
+        raster = { spectrum: new WeakRef(s), key, bitmap, pixels };
       }
-      const bitmap = raster.current.bitmap;
+      rasters.current.push(raster);
+      const bitmap = raster.bitmap;
       ctx.imageSmoothingEnabled = false;
       const extent = spectrumExtent(
         s.firstCenter,
@@ -209,20 +223,20 @@ export const AudioCanvas = memo(function AudioCanvas({
     sampleRate,
     display,
     rasterMaxHeight,
+    rasterCacheBytes,
     yTicks,
   ]);
   useLayoutEffect(() => {
     const element = canvas.current;
     return () => {
-      if (raster.current) raster.current.bitmap.width = raster.current.bitmap.height = 0;
-      raster.current = null;
+      for (const cached of rasters.current) cached.bitmap.width = cached.bitmap.height = 0;
+      rasters.current = [];
       if (element) element.width = element.height = 0;
     };
   }, []);
-  // Overview peaks are already available. Paint them before exposing the new file.
-  useLayoutEffect(() => { if (mode === "waveform") draw(); }, [draw, mode]);
-  // Color rasterization stays out of the synchronous layout effect.
-  useEffect(() => { if (mode === "spectrum") draw(); }, [draw, mode]);
+  // Every pane commits the same time coordinates before paint. Cached navigation
+  // only blits the raster; new data is colored once and becomes visible atomically.
+  useLayoutEffect(draw, [draw]);
   return (
     <canvas
       ref={canvas}

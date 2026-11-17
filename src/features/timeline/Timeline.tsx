@@ -386,6 +386,8 @@ export const Timeline = memo(function Timeline({
     return observeSettledSize([element, surface, ...(element.parentElement ? [element.parentElement] : [])], measure);
   }, []);
   const analysisPixels = size.width <= 0 ? 0 : !needsSpectrum ? 1024 : Math.max(128, Math.min(4096, Math.ceil(size.width * Math.min(window.devicePixelRatio || 1, 2) / 128) * 128));
+  const presentedAnalysis = analysisSession.preview({ view, spectral: needsSpectrum, fftSize: display.fftSize,
+    zeroPadding: display.zeroPadding, pixels: analysisPixels }) ?? analysis;
   useEffect(() => {
     if (analysisPixels === 0) return;
     setAnalysisError("");
@@ -520,7 +522,7 @@ export const Timeline = memo(function Timeline({
       Math.min(1, fractionAt(currentSelection[1], view)),
     );
   const spectrum =
-    analysis?.spectrum ?? analysis?.channelAnalyses?.[0]?.spectrum;
+    presentedAnalysis?.spectrum ?? presentedAnalysis?.channelAnalyses?.[0]?.spectrum;
   const cursorX = fractionAt(playing || starting ? position : selectionPreview?.[0] ?? position, view);
   const nextCursorX = nextPosition === null ? null : fractionAt(nextPosition, view);
   return (
@@ -769,10 +771,10 @@ export const Timeline = memo(function Timeline({
               cancelInteraction();
           }}
         >
-          {analysis ? (
+          {presentedAnalysis ? (
             <AudioTracks
               key={layoutVersion}
-              analysis={analysis}
+              analysis={presentedAnalysis}
               channels={audio.channels}
               viewportHeight={size.viewportHeight}
               onHeightChange={setTracksHeight}

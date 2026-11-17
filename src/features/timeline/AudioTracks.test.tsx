@@ -12,16 +12,17 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let draws: { width: number; height: number }[];
 let imageAllocations: number;
+let colorings: number;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 600, 180));
-  draws = []; imageAllocations = 0;
+  draws = []; imageAllocations = 0; colorings = 0;
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function(this: HTMLCanvasElement) {
     return { scale() {}, setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {},
       fillRect: () => draws.push({ width: this.width, height: this.height }),
       createImageData: (width: number, height: number) => { imageAllocations++; return { width, height, data: new Uint8ClampedArray(width * height * 4) }; },
-      putImageData() {}, drawImage() {},
+      putImageData() { colorings++; }, drawImage() {},
     } as unknown as CanvasRenderingContext2D;
   });
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
@@ -62,7 +63,7 @@ it('paints a ready waveform before the parent layout phase completes', () => {
   expect(paintedBeforeLayout).toBe(true);
 });
 
-it('keeps expensive spectrum paint out of the layout phase and shows a static pending state', () => {
+it('shows a static pending state before spectrum data arrives', () => {
   let drawsInLayout = -1;
   function Parent() {
     useLayoutEffect(() => { drawsInLayout = draws.length; }, []);
@@ -74,7 +75,7 @@ it('keeps expensive spectrum paint out of the layout phase and shows a static pe
   expect(host.querySelector('.spectrum-placeholder .spinner')).toBeNull();
 });
 
-it('keeps one colour bitmap through 400 analyses and releases canvas backing stores on unmount', () => {
+it('keeps at most two colour bitmaps through 400 analyses and releases canvas backing stores on unmount', () => {
   const bitmaps: HTMLCanvasElement[] = [];
   const create = document.createElement.bind(document);
   vi.spyOn(document, 'createElement').mockImplementation((tag, options) => {
@@ -88,8 +89,8 @@ it('keeps one colour bitmap through 400 analyses and releases canvas backing sto
     act(()=>root.render(<AudioCanvas {...shared} display={{...defaultDisplay,palette:'gray'}} analysis={{...analysis,spectrum}}
       mode="spectrum" width={600} height={180} yTicks={[]} />));
   }
-  expect(bitmaps).toHaveLength(2); // The visible canvas and one reusable bitmap.
-  expect(imageAllocations).toBe(1);
+  expect(bitmaps).toHaveLength(3); // The visible canvas and two reusable bitmaps.
+  expect(imageAllocations).toBe(2);
   const visible=host.querySelector('canvas')!;
   act(()=>root.unmount());
   expect(visible.width).toBe(0);expect(visible.height).toBe(0);
@@ -135,4 +136,26 @@ it('rasterizes all four source channels at Retina height instead of stretching a
   expect(offscreen).toHaveLength(4);
   expect(offscreen.every(bitmap => bitmap.height >= 360)).toBe(true);
   expect(offscreen.reduce((bytes, bitmap) => bytes + bitmap.width * bitmap.height * 4, 0)).toBeLessThanOrEqual(32 * 1024 * 1024);
+});
+
+
+it.each([1024, 2048])('reuses recent colored views within the %i byte budget', (rasterCacheBytes) => {
+  const bitmaps: HTMLCanvasElement[] = [];
+  const create = document.createElement.bind(document);
+  vi.spyOn(document, 'createElement').mockImplementation((tag, options) => {
+    const element = create(tag, options);
+    if (tag === 'canvas') bitmaps.push(element as HTMLCanvasElement);
+    return element;
+  });
+  const a: Analysis = { ...analysis, spectrum: { columns: 2, bins: 3, fftSize: 4,
+    firstCenter: 0, frameStep: 4, floorDb: -160, ceilingDb: 0,
+    magnitudes: new Uint8Array(6), sampledOverview: false } };
+  const b: Analysis = { ...a, spectrum: { ...a.spectrum!, magnitudes: new Uint8Array(6).fill(128) } };
+  for (const data of [a, b, a]) act(() => root.render(<AudioCanvas {...shared} analysis={data}
+    mode="spectrum" width={600} height={64} yTicks={[]} rasterCacheBytes={rasterCacheBytes} />));
+  expect(colorings).toBe(rasterCacheBytes === 1024 ? 3 : 2);
+  expect(bitmaps.filter(bitmap => !bitmap.isConnected).reduce((sum, bitmap) => sum + bitmap.width * bitmap.height * 8, 0)).toBeLessThanOrEqual(rasterCacheBytes);
+  act(() => root.render(<AudioCanvas {...shared} analysis={a} mode="spectrum" width={600} height={64}
+    yTicks={[]} rasterCacheBytes={rasterCacheBytes} display={{ ...defaultDisplay, spectrumGain: 30 }} />));
+  expect(colorings).toBe(rasterCacheBytes === 1024 ? 4 : 3);
 });

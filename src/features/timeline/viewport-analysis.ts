@@ -23,18 +23,42 @@ export function overviewAnalysis(audio: AudioSnapshot): Analysis {
     })),
   };
 }
-/** Owns debounce, exact-range reuse, stale replies and a bounded numeric-payload cache. */
+/** Owns debounce, covering-range reuse, stale replies and a bounded numeric-payload cache. */
 export class ViewportAnalysis {
   private running = false;
   private epoch = 0;
   private requested = false;
   private timer?: ReturnType<typeof setTimeout>;
-  private cache = new Map<string, Analysis>();
+  private cache = new Map<string, { request: Request; value: Analysis }>();
   constructor(
     private client: Pick<DesktopClient, "analyze" | "cancelAnalysis">,
     private fileId: string,
     private audio: AudioSnapshot,
   ) {}
+  /** Read-only render lookup: a loaded wider view can follow navigation immediately. */
+  preview(request: Request): Analysis | undefined {
+    return this.covering(request, false)?.[1].value;
+  }
+  private covering(request: Request, adequate: boolean) {
+    const pixels = request.spectral ? Math.max(128, Math.min(4096, Math.ceil((request.pixels ?? 1024) / 128) * 128)) : 1024;
+    const span = request.view[1] - request.view[0], sample = 1 / this.audio.sampleRate;
+    const bins = request.fftSize * (request.zeroPadding ?? 1) / 2 + 1;
+    const columns = Math.max(4, Math.min(pixels, Math.floor(32 * 1024 * 1024 / this.audio.channels / bins)));
+    // Match the native column budget and sample-aligned hop without reducing requested detail.
+    const step = Math.max(1, Math.ceil(Math.round(span * this.audio.sampleRate) / (columns - 3))) * sample;
+    return [...this.cache.entries()].filter(([, entry]) => {
+      const { value, request: source } = entry;
+      if (value.start > request.view[0] + sample / 2 || value.end < request.view[1] - sample / 2) return false;
+      const tracks = value.channelAnalyses?.length ? value.channelAnalyses : [value];
+      if (request.spectral && (!source.spectral || source.fftSize !== request.fftSize || (source.zeroPadding ?? 1) !== (request.zeroPadding ?? 1) || tracks.some(track => !track.spectrum))) return false;
+      if (!adequate) return true;
+      return tracks.every(track => track.peaks.length > 0 && (track.end - track.start) / track.peaks.length <= span / pixels + sample &&
+        (!request.spectral || track.spectrum!.frameStep <= step + sample / 2));
+    }).sort(([, a], [, b]) => {
+      const spacing = (value: Analysis) => request.spectral ? (value.spectrum ?? value.channelAnalyses?.[0]?.spectrum)?.frameStep ?? Infinity : (value.end - value.start) / value.peaks.length;
+      return spacing(a.value) - spacing(b.value);
+    })[0];
+  }
   request(request: Request, receive: (value: Analysis | Error) => void) {
     this.cancel();
     const epoch = this.epoch;
@@ -45,11 +69,12 @@ export class ViewportAnalysis {
       return;
     }
     const key = `${view[0]}/${view[1]}/${spectral}/${fftSize}/${zeroPadding}/${pixels}`;
-    const cached = this.cache.get(key);
-    if (cached) {
-      this.cache.delete(key);
-      this.cache.set(key, cached);
-      receive(cached);
+    const hit = this.cache.has(key) ? [key, this.cache.get(key)!] as const : this.covering(request, true);
+    if (hit) {
+      const [cachedKey, cached] = hit;
+      this.cache.delete(cachedKey);
+      this.cache.set(cachedKey, cached);
+      receive(cached.value);
       return;
     }
     const run = () => queue.request(
@@ -63,14 +88,18 @@ export class ViewportAnalysis {
           },
           (value) => {
             if (!(value instanceof Error)) {
-              this.cache.set(key, value);
+              this.cache.set(key, { request, value });
               const bytes = () =>
                 [...this.cache.values()].reduce(
-                  (n, v) => n + analysisBytes(v),
+                  (n, v) => n + analysisBytes(v.value),
                   0,
                 );
-              while (this.cache.size > 4 || bytes() > 64 * 1024 * 1024)
-                this.cache.delete(this.cache.keys().next().value!);
+              while (this.cache.size > 4 || bytes() > 64 * 1024 * 1024) {
+                // Keep a loaded full-file spectrum as a navigation fallback while the budget permits.
+                const victim = [...this.cache].find(([candidate, entry]) => candidate !== key &&
+                  !(entry.request.spectral && entry.value.start === 0 && entry.value.end >= this.audio.duration));
+                this.cache.delete(victim?.[0] ?? this.cache.keys().next().value!);
+              }
             }
             receive(value);
           },

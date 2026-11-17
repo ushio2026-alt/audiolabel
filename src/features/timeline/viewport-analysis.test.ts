@@ -167,3 +167,53 @@ it("waits for delayed native cancellation before starting the next file's analys
   expect(analyze).toHaveBeenCalledTimes(1); expect(receive).toHaveBeenCalledWith(result);
   second.dispose();
 });
+
+it("immediately reuses a covering spectrum at sufficient density without another IPC", async () => {
+  vi.useFakeTimers();
+  const result: Analysis = { start: 0, end: 8, peaks: Array.from({length:2048},()=>[-1,1]), spectrum: {
+    columns:2048, bins:3, fftSize:4096, windowSize:4096, zeroPadding:1, firstCenter:0, frameStep:8/2045, floorDb:-160, ceilingDb:0,
+    magnitudes:new Uint8Array(6144), sampledOverview:true,
+  }};
+  const analyze=vi.fn(async()=>result), receive=vi.fn();
+  const module=new ViewportAnalysis({analyze},"covered",audio);
+  module.request({view:[0,8],spectral:true,fftSize:4096,pixels:2048},receive);
+  await vi.advanceTimersByTimeAsync(0);receive.mockClear();
+  module.request({view:[2,6],spectral:true,fftSize:4096,pixels:512,debounceMs:1000},receive);
+  expect(receive).toHaveBeenCalledWith(result);
+  await vi.advanceTimersByTimeAsync(1000);expect(analyze).toHaveBeenCalledTimes(1);
+  module.dispose();
+});
+
+it("previews a loaded overview during refinement and keeps it across narrow views", async () => {
+  vi.useFakeTimers();
+  const analyze = vi.fn(async (_id: string, start: number, end: number): Promise<Analysis> => ({
+    start, end, peaks: Array.from({ length: 128 }, () => [-1, 1]), spectrum: null,
+    channelAnalyses: Array.from({ length: 4 }, () => ({ start, end,
+      peaks: Array.from({ length: 128 }, () => [-1, 1]), spectrum: {
+        columns: 128, bins: 3, fftSize: 4096, firstCenter: start, frameStep: (end - start) / 125,
+        floorDb: -160, ceilingDb: 0, magnitudes: new Uint8Array(384), sampledOverview: true,
+      },
+    })),
+  }));
+  const module = new ViewportAnalysis({ analyze }, "preview", { ...audio, channels: 4 });
+  const request = { view: [0, 8] as [number, number], spectral: true, fftSize: 4096, pixels: 128, debounceMs: 100 };
+  const receive = vi.fn();
+  module.request(request, receive); await vi.advanceTimersByTimeAsync(0);
+  const overview = receive.mock.calls[0][0];
+  const narrow = { ...request, view: [2, 3] as [number, number] };
+  expect(module.preview(narrow)).toBe(overview);
+  receive.mockClear(); module.request(narrow, receive);
+  expect(receive).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(99); expect(analyze).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1); expect(analyze).toHaveBeenCalledTimes(2);
+  expect(module.preview(narrow)).toBe(receive.mock.calls[0][0]);
+  for (let start = 3; start < 7; start++) {
+    module.request({ ...request, view: [start, start + 1] }, () => {});
+    await vi.advanceTimersByTimeAsync(100);
+  }
+  expect(module.preview({ ...request, view: [0, 1] })).toBe(overview);
+  expect(module.preview({ ...request, fftSize: 2048 })).toBeUndefined();
+  expect(module.preview({ ...request, zeroPadding: 2 })).toBeUndefined();
+  expect(module.preview({ ...request, view: [0, 9] })).toBeUndefined();
+  module.dispose(); expect(module.preview(request)).toBeUndefined();
+});
