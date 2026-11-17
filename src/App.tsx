@@ -304,7 +304,7 @@ export default function App() {
       state.configuring ||
       !!draft,
     ready = !!opened?.document && !locked,
-    canAnnotate = ready,
+    canAnnotate = ready && boot?.templateBound !== false,
     canAddAnnotation = canAnnotate && selection[1] > selection[0];
   const rows = opened?.document?.rows ?? emptyRows;
   const statuses = useMemo(
@@ -1475,6 +1475,7 @@ export default function App() {
                             listening={listening}
                             referenceSettings={editorDefaults(boot.config).references}
                             template={boot.template}
+                            templateBound={boot.templateBound}
                             audio={opened.audio}
                             rows={rows}
                             selection={selection}
@@ -1530,6 +1531,7 @@ export default function App() {
                           >
                             <div className="annotation-dock">
                               <AnnotationTable
+                                onChooseTemplate={boot.templateBound === false ? () => setTemplatesOpen(true) : undefined}
                                 fileId={active?.id}
                                 onPreview={() => setPreviewOpen(true)}
                                 statisticsConditions={
@@ -1783,7 +1785,7 @@ export default function App() {
           <AppearanceRoot config={boot.config} theme={theme} />
           {previewOpen && active && <AnnotationFilePreview key={active.id} fileId={active.id} onClose={() => setPreviewOpen(false)} />}
           {boot.migrationRecovery && !templatesOpen && <MigrationRecoveryDialog source={boot.template} error={boot.migrationRecovery} onRecover={()=>session.recoverTemplateMigration()} status={()=>client.templateMigrationStatus?.() ?? Promise.resolve(null)}/>}
-          {templatesOpen && <TemplateManager format={boot.config.annotation?.format ?? "txt"} active={boot.template} client={client} workspace={tab?.name} fileName={active?.name} onApply={ref=>workspace.applyTemplate(ref)} migration={{plan: request=>workspace.planTemplateMigration(request),apply: id=>workspace.applyTemplateMigration(id),status: ()=>client.templateMigrationStatus?.() ?? Promise.resolve(null),recover: ()=>session.recoverTemplateMigration(),refresh:()=>workspace.refreshTemplateWorkspace()}} onClose={()=>setTemplatesOpen(false)}/>}
+          {templatesOpen && <TemplateManager templateBound={boot.templateBound} format={boot.config.annotation?.format ?? "txt"} active={boot.template} client={client} workspace={tab?.name} fileName={active?.name} onApply={ref=>workspace.applyTemplate(ref)} migration={{plan: request=>workspace.planTemplateMigration(request),apply: id=>workspace.applyTemplateMigration(id),status: ()=>client.templateMigrationStatus?.() ?? Promise.resolve(null),recover: ()=>session.recoverTemplateMigration(),refresh:()=>workspace.refreshTemplateWorkspace()}} onClose={()=>setTemplatesOpen(false)}/>}
           {quickOpen && <QuickAnnotations
             config={boot.config} template={boot.template} canUse={!!canAddAnnotation}
             onSave={(value) => workspace.configure(value)}

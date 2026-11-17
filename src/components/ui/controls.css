@@ -724,12 +724,12 @@
   gap: 10px;
   padding-top: 8px;
 }
-.tabs > .tab-list {
+.tabs .tab-list {
   display: flex;
   gap: 4px;
   border-bottom: 1px solid var(--border);
 }
-.tabs > .tab-list > .tab-trigger {
+.tabs .tab-list > .tab-trigger {
   min-height: 30px;
   padding: 4px 12px;
   color: var(--muted);
@@ -739,16 +739,16 @@
     background-color var(--motion-fast),
     color var(--motion-fast);
 }
-.tabs > .tab-list > .tab-trigger:hover {
+.tabs .tab-list > .tab-trigger:hover {
   background: var(--hover);
   color: var(--text);
 }
-.tabs > .tab-list > .tab-trigger[data-state="active"] {
+.tabs .tab-list > .tab-trigger[data-state="active"] {
   color: var(--accent);
   background: var(--accent-soft);
   border-bottom-color: var(--accent);
 }
-:root[data-focus-origin="keyboard"] .tabs > .tab-list > .tab-trigger:focus {
+:root[data-focus-origin="keyboard"] .tabs .tab-list > .tab-trigger:focus {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }

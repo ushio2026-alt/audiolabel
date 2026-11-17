@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import raw from "../../../config/templates/wake-word.json";
 import { client } from "../../lib/desktop";
 import { TooltipProvider } from "../../components/ui/controls";
 import { TemplateManager } from "./TemplateManager";
 import { parseTemplate } from "./template-model";
+import { notify } from "../notifications/notifications";
+vi.mock("../notifications/notifications", async (original) => ({ ...await original<object>(), notify: vi.fn(), useNotice: (message: string) => { if (message) notify("error", message, "template-migration-error"); } }));
+beforeEach(() => vi.clearAllMocks());
 const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.endsWith(name))!;
 
 it("saves edited layout before applying the persisted revision and reuses it after an apply failure", async () => {
@@ -23,7 +26,7 @@ it("saves edited layout before applying the persisted revision and reuses it aft
     expect(save).toHaveBeenCalledTimes(1);
     expect(save.mock.calls[0][0].ui!.groups[0].items[0].showLabel).toBe(false);
     expect(apply).toHaveBeenCalledWith({ id: active.id, revision: 2 });
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain("应用未完成");
+    expect(notify).toHaveBeenCalledWith("error", expect.stringContaining("应用未完成"), "template-manager-error");
     await act(async () => button("应用到工作区").click());
     expect(save).toHaveBeenCalledTimes(1);
     expect(apply).toHaveBeenCalledTimes(2);
@@ -39,7 +42,8 @@ it("retains the layout draft and does not apply when saving fails", async () => 
     await act(async () => root.render(<TooltipProvider><TemplateManager active={active} client={{ ...client, listTemplates: async () => [active], saveTemplate: save }} workspace="fixture" onApply={apply} onClose={() => {}} /></TooltipProvider>));
     await act(async () => document.querySelector<HTMLButtonElement>(".template-property-section .checkbox")!.click());
     await act(async () => button("应用到工作区").click());
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Fixture save conflict");
+    expect(notify).toHaveBeenCalledWith("error", "Fixture save conflict", "template-manager-error");
+    expect(document.querySelector(".template-manager [role=alert]")).toBeNull();
     expect(document.querySelector(".template-property-section .checkbox")?.getAttribute("aria-checked")).toBe("false");
     expect(apply).not.toHaveBeenCalled();
   } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
@@ -80,9 +84,63 @@ it('keeps a renamed key draft until atomic apply succeeds, requires confirmation
   expect(plan.mock.calls[0][0].candidate?.fields[0]).toMatchObject({key:'word',identity:'wake_word'});
   expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('400');
   await act(async()=>button('确认备份并同步').click());
-  expect(document.querySelector('[role="alert"]')?.textContent).toContain('已回退');
+  expect(notify).toHaveBeenCalledWith("error", expect.stringContaining("已回退"), "template-migration-error");
   expect([...document.querySelectorAll<HTMLInputElement>('input')].some(i=>i.value==='word')).toBe(true);
   await act(async()=>button('重新检查并重试').click());expect(plan).toHaveBeenCalledTimes(2);expect(apply).toHaveBeenCalledTimes(1);
   await act(async()=>button('确认备份并同步').click());expect(apply).toHaveBeenCalledTimes(2);expect(save).not.toHaveBeenCalled();
  } finally {await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();}
+});
+
+it("updates the live form when a field default changes", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  const active = parseTemplate(raw);
+  try {
+    await act(async () => root.render(<TooltipProvider><TemplateManager active={active} client={{ ...client, listTemplates: async () => [active] }} onApply={async () => true} onClose={() => {}} /></TooltipProvider>));
+    const input = host.querySelector<HTMLInputElement>(".template-default input") ?? document.querySelector<HTMLInputElement>(".template-default input")!;
+    expect(input).toBeTruthy();
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "updated default");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(document.querySelector<HTMLInputElement>('.template-live-preview input[aria-label="标注词"]')?.value).toBe("updated default");
+  } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});
+
+it("opens the saved library instead of resurrecting a deleted unbound fallback", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  const active = parseTemplate(raw), saved = { ...active, revision: 7, presentation: { primaryField: "speaker_type" } };
+  try {
+    await act(async () => root.render(<TooltipProvider><TemplateManager active={active} templateBound={false}
+      client={{ ...client, listTemplates: async () => [saved] }} onApply={async () => true} onClose={() => {}} /></TooltipProvider>));
+    expect(document.querySelector('[aria-label="模板修订"]')?.textContent).toContain("r7");
+    await act(async () => button("模板设置").click());
+    expect(document.querySelector('[aria-label="绘图区标签字段"]')?.textContent).toContain("说话人");
+    expect(document.querySelector('.template-manager .dialog-heading')?.textContent).toContain("未打开工作区");
+    expect(button("应用到工作区").disabled).toBe(true);
+  } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});
+
+it("keeps the template inspector and label choice after saving without binding the workspace", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  const active = parseTemplate(raw), apply = vi.fn(async () => true);
+  const save = vi.fn(async (template: typeof active) => ({ ...template, revision: 2 }));
+  try {
+    await act(async () => root.render(<TooltipProvider><TemplateManager active={active} templateBound={false}
+      client={{ ...client, listTemplates: async () => [active], saveTemplate: save }} workspace="new workspace" onApply={apply} onClose={() => {}} /></TooltipProvider>));
+    await act(async () => button("模板设置").click());
+    const name = document.querySelector<HTMLInputElement>('.template-field-properties input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Renamed template");
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("保存新修订").click());
+    expect(document.querySelector('.template-settings-select')?.getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelector<HTMLInputElement>('.template-field-properties input')?.value).toBe('Renamed template');
+    expect(document.querySelector('[aria-label="绘图区标签字段"]')).not.toBeNull();
+    expect(document.querySelector('.dialog-heading')?.textContent).toContain('未选择模板');
+    expect(apply).not.toHaveBeenCalled();
+  } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
 });

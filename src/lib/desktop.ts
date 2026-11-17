@@ -135,6 +135,7 @@ const makeDemoFiles = () =>
 let demoFiles = makeDemoFiles();
 const initialTemplate = parseTemplate(template);
 let activeTemplate = initialTemplate;
+let activeTemplateWorkspace: string | undefined;
 const previewTemplates: Template[] = [initialTemplate];
 const templateRevisions = new Map<string, number>();
 const previewBindings = new Map<string, Template>();
@@ -221,7 +222,7 @@ const demo: DesktopClient = {
     if (index < 0) throw new Error("模板修订不存在，请重新加载模板库");
     const target = previewTemplates[index];
     if (
-      [initialTemplate, activeTemplate, ...previewBindings.values()].some(
+      [...previewBindings.values()].some(
         (t) => templateKey(t) === templateKey(target),
       ) ||
       previewTemplates.length <= 1
@@ -243,13 +244,18 @@ const demo: DesktopClient = {
     if (!next) throw new Error("模板修订不存在");
     if (reference) previewBindings.set(workspace, next);
     activeTemplate = next;
-    return structuredClone(next);
+    activeTemplateWorkspace = workspace;
+    return { template: structuredClone(next), bound: previewBindings.has(workspace) };
   },
   audioDevices: async () => ({ devices: [], selected: null }),
   selectAudioDevice: async () => {
     throw new Error("浏览器演示不支持音频设备选择");
   },
-  retainLocal: async () => {},
+  retainLocal: async (_files, workspaces) => {
+    if (workspaces && activeTemplateWorkspace && !workspaces.includes(activeTemplateWorkspace)) {
+      activeTemplateWorkspace = undefined; activeTemplate = initialTemplate;
+    }
+  },
   bootstrap: async () => ({
     platform: "browser",
     activity: [...activity],

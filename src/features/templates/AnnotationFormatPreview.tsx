@@ -5,6 +5,7 @@ import { Button } from "../../components/ui/button";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "../../components/ui/collapsible";
 import type { AnnotationFormat, DesktopClient, Row, Template } from "../../lib/contracts";
 import { errorText } from "../../lib/desktop";
+import { useNotice } from "../notifications/notifications";
 import { t } from "../../lib/i18n";
 import { parseTemplate, templateHeaders } from "./template-model";
 
@@ -18,12 +19,12 @@ export function previewFormat(template: Template, format: AnnotationFormat, valu
   const escape = (value: string) => /[\r\n"]/.test(value) || value.includes(delimiter) ? `"${value.replaceAll('"', '""')}"` : value;
   return [fields, fields.map(f => row[f])].map(cells => cells.map(escape).join(delimiter)).join("\n") + "\n";
 }
-export function AnnotationFormatPreview({ template, row, format, client }: { template: Template; row: Row; format: AnnotationFormat; client: DesktopClient }) {
+export function AnnotationFormatPreview({ template, row, format, client, standalone = false }: { standalone?: boolean; template: Template; row: Row; format: AnnotationFormat; client: DesktopClient }) {
   const [large, setLarge] = useState(false);
   const [open, setOpen] = useState(false);
   const [state, setState] = useState({ content: "", error: "", loading: true });
   useEffect(() => {
-    if (!open && !large) return;
+    if (!standalone && !open && !large) return;
     let stale = false;
     setState({ content: "", error: "", loading: true });
     const timer = setTimeout(() => {
@@ -34,10 +35,11 @@ export function AnnotationFormatPreview({ template, row, format, client }: { tem
       );
     }, 150);
     return () => { stale = true; clearTimeout(timer); };
-  }, [template, row, format, client, open, large]);
-  const content = state.loading ? <p role="status">{t("正在生成预览…")}</p> : state.error ? <p role="alert" className="feedback-text" data-tone="error">{t(state.error)}</p> : <pre data-dialog-autofocus className="annotation-preview-source" tabIndex={0} aria-label={t("标注文件格式预览内容")}>{state.content}</pre>;
-  return <Collapsible open={open} onOpenChange={setOpen} asChild><section className="template-format-preview" aria-label={t("标注文件格式预览")}>
-    <header><h3><CollapsibleTrigger asChild><Button variant="ghost" className="template-format-toggle"><ChevronRight size={14} /><span>{t("标注文件格式预览")} · {format.toUpperCase()}</span></Button></CollapsibleTrigger></h3><IconButton label={t("放大格式预览")} onClick={() => setLarge(true)}><Maximize2 size={16} /></IconButton></header>
+  }, [template, row, format, client, open, large, standalone]);
+  useNotice(state.error, "error", "template-format-preview");
+  const content = state.loading ? <p role="status">{t("正在生成预览…")}</p> : state.error ? null : <pre data-dialog-autofocus className="annotation-preview-source" tabIndex={0} aria-label={t("标注文件格式预览内容")}>{state.content}</pre>;
+  return <Collapsible open={standalone || open} onOpenChange={setOpen} asChild><section className="template-format-preview" aria-label={t("标注文件格式预览")}>
+    <header><h3>{standalone ? format.toUpperCase() : <CollapsibleTrigger asChild><Button variant="ghost" className="template-format-toggle"><ChevronRight size={14} /><span>{t("标注文件格式预览")} · {format.toUpperCase()}</span></Button></CollapsibleTrigger>}</h3><IconButton label={t("放大格式预览")} onClick={() => setLarge(true)}><Maximize2 size={16} /></IconButton></header>
     <CollapsibleContent className="template-format-body">
     <p className="muted">{t("使用设置中的文件格式；时间为示例，字段值来自填写预览。")}</p>
     {content}

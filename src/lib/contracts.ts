@@ -141,6 +141,7 @@ export type RepairBatchItem = { fileId: string; rows: number; document?: LabelDo
 export type RepairBatchReply = { results: RepairBatchItem[]; error?: { code: string; message: string } | null; failedFileId?: string | null; stopped: boolean };
 export type SavedLabels = { document: LabelDocument; documentError?: string | null; warnings: string[]; activity?: AnnotationActivity[] | null };
 export type Boot = {
+  templateBound?: boolean;
   ioCapabilities?: import("./io-concurrency").IoCapabilities;
   migrationRecovery?: string | null;
   activity?: AnnotationActivity[];
@@ -254,7 +255,7 @@ export interface DesktopClient {
     workspace: string,
     fileIds: string[],
     template?: TemplateRef,
-  ): Promise<Template>;
+  ): Promise<{ template: Template; bound: boolean }>;
   audioDevices(rescan: boolean): Promise<AudioDevices>;
   selectAudioDevice(id: string | null): Promise<void>;
   bootstrap(): Promise<Boot>;
@@ -294,5 +295,5 @@ export interface DesktopClient {
 
 export type TemplateMigrationRequest = { requestId?: string; candidate?: Template; template?: TemplateRef; expectedRevision: number };
 export type TemplateMigrationPlan = { id: string; renames: { from: string; to: string }[]; files: number; backupBytes: number; stagedBytes: number; workingBytes?: number; unmappedOld: string[]; unmappedNew: string[]; template: Template };
-export type TemplateMigrationApplied = { template: Template; config: AppConfig; document: LabelDocument | null; documentError: string | null; migrationRecovery?: string | null };
+export type TemplateMigrationApplied = { templateBound?: boolean; template: Template; config: AppConfig; document: LabelDocument | null; documentError: string | null; migrationRecovery?: string | null };
 export type TemplateMigrationProgress = { id: string; phase: string; completed: number; total: number; error: string | null };

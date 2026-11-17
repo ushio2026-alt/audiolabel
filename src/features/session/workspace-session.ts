@@ -644,6 +644,7 @@ export class WorkspaceSession {
           else {
             const r = await this.annotations.activateFiles([]);
             if (!r.ok) throw new Error(r.error.message);
+            this.annotations.clearTemplateBinding();
             this.patch({ activeId: undefined });
           }
         }

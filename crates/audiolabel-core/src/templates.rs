@@ -175,6 +175,9 @@ impl Library {
             .cloned()
             .ok_or_else(|| AppError::new("TemplateConflict", "模板修订不存在，请重新加载模板库"))
     }
+    pub fn is_bound(&self, workspace: &str) -> bool {
+        self.bindings.contains_key(&workspace_identity(workspace))
+    }
     pub fn bound(&self, workspace: &str, fallback: &Template) -> Result<Template> {
         self.bindings
             .get(&workspace_identity(workspace))
@@ -351,12 +354,17 @@ mod tests {
         let path = dir.path().join("library.json");
         let t = template();
         let first = Library::load(&path, &t).unwrap();
+        assert!(!first.is_bound("workspace"));
+        assert_eq!(first.bound("workspace", &t).unwrap().revision, t.revision);
+        assert!(!first.is_bound("workspace"));
         let (library, two) = first
             .save(&path, serde_json::to_value(&t).unwrap(), 1)
             .unwrap();
         let mut library = library
             .bind(&path, "workspace", TemplateRef::from(&two))
             .unwrap();
+        assert!(Library::load(&path, &t).unwrap().is_bound("workspace"));
+        assert!(!library.is_bound("new-workspace"));
         assert_eq!(
             library
                 .remove(&path, &TemplateRef::from(&two), &[])

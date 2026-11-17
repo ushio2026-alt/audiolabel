@@ -1,5 +1,5 @@
 import type { TemplateGroup, TemplateGroupLayout } from "../../lib/contracts";
-import { Checkbox, Input, Select } from "../../components/ui/controls";
+import { Checkbox, Input, Select, RadioGroup } from "../../components/ui/controls";
 import { t } from "../../lib/i18n";
 import { defaultGroupLayout } from "./template-model";
 
@@ -45,9 +45,9 @@ export function GroupLayoutEditor({
           />
         </label>
         {layout.mode === "grid" && (
-          <label className="template-property-label">
+          <div className="template-property-label">
             <span>{t("最多列数")}</span>
-            <Select
+            <RadioGroup
               label={t("最多列数")}
               value={String(layout.maxColumns)}
               options={[
@@ -58,7 +58,7 @@ export function GroupLayoutEditor({
                 update({ maxColumns: value === "3" ? 3 : 2 })
               }
             />
-          </label>
+          </div>
         )}
       </div>
       {layout.mode === "grid" && <p className="muted">{t("可用宽度不足时自动减少列数；独占一行的字段保持整行。")}</p>}

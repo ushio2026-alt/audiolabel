@@ -166,6 +166,8 @@ async function fixture() {
   });
   const adapter: DesktopClient = {
     ...client,
+    // These workspace fixtures represent existing, explicitly bound workspaces.
+    activateTemplate: async () => ({ template: (await client.bootstrap()).template, bound: true }),
     bootstrap: async () => ({ ...await client.bootstrap(), ioCapabilities: ioCapabilities(17) }),
     importLocal: vi.fn(async (paths) => paths.map(file)),
     retainLocal: vi.fn(async () => {}),
@@ -483,9 +485,7 @@ it("switches workspace template bindings and restores the prior template when au
   const f = await fixture();
   const initial = f.session.getSnapshot().boot!.template;
   f.adapter.activateTemplate = vi.fn(async (workspace) => ({
-    ...initial,
-    id: workspace,
-    revision: 1,
+    template: { ...initial, id: workspace, revision: 1 }, bound: true,
   }));
   await f.workspace.openSource(["a"], "first");
   const first = f.session.getSnapshot().boot!.template;

@@ -183,7 +183,7 @@ export class AnnotationSession {
   }
   private publishTemplateMigration(result: TemplateMigrationApplied, resetHistory=true) {
     if(resetHistory){this.edits = []; this.cursor = 0;}
-    this.patch({ boot: this.state.boot ? { ...this.state.boot, config: result.config, template: parseTemplate(result.template), migrationRecovery: result.migrationRecovery ?? null } : undefined,
+    this.patch({ boot: this.state.boot ? { ...this.state.boot, config: result.config, template: parseTemplate(result.template), templateBound: result.templateBound ?? true, migrationRecovery: result.migrationRecovery ?? null } : undefined,
       ...this.historyState(), selected: resetHistory?null:this.state.selected, documentVersion: this.state.documentVersion + 1,
       ...(this.state.opened ? { opened: { ...this.state.opened, document: result.document, documentError: result.documentError } } : {}),
       ...(this.state.active ? { counts: result.document ? {...this.state.counts,[this.state.active.id]:result.document.rows.length} : this.state.counts,
@@ -227,17 +227,18 @@ export class AnnotationSession {
     if (!this.client.activateTemplate || !this.state.boot) return success;
     this.patch({ phase: "saving", error: undefined });
     try {
-      const template = await this.client.activateTemplate(
+      const activated = await this.client.activateTemplate(
         workspace,
         fileIds,
         reference,
       );
+      const { template, bound: templateBound } = activated;
       if (reference) {
         this.edits = [];
         this.cursor = 0;
       }
       this.patch({
-        boot: { ...this.state.boot, template },
+        boot: { ...this.state.boot, template, templateBound },
         ...this.historyState(),
         documentVersion: this.state.documentVersion + 1,
       });
@@ -260,6 +261,9 @@ export class AnnotationSession {
     }
     this.updateCatalog(files);
     return success;
+  }
+  clearTemplateBinding() {
+    if (this.state.boot) this.patch({ boot: { ...this.state.boot, templateBound: false } });
   }
   /** Removing another row must preserve the current audio, selection and undo history. */
   async removeFromList(fileId: string, replacementId?: string): Promise<Outcome> {
@@ -545,6 +549,10 @@ export class AnnotationSession {
       selected: index, selection: range, error: undefined });
   }
   private createDraft(index: number | null, preset?: Row): Draft | undefined {
+    if (this.state.boot?.templateBound === false) {
+      this.fail(new Error("请先为当前工作区选择标注模板"));
+      return;
+    }
     if (index === null && !(this.state.selection[1] > this.state.selection[0]))
       return;
     if (!this.available() || !this.state.opened?.document || !this.state.boot)

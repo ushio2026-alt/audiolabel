@@ -49,6 +49,7 @@ impl Manager {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Applied {
+    template_bound: bool,
     template: Template,
     config: Value,
     document: Option<Document>,
@@ -71,6 +72,7 @@ fn snapshot(r: &Runtime) -> Applied {
         None => (None, None),
     };
     Applied {
+        template_bound: r.template_bound,
         template: r.template.clone(),
         config: r.config.clone(),
         document,
@@ -253,6 +255,7 @@ pub async fn apply_template_migration(
             Ok(())
         })?;
         r.template = template;
+        r.template_bound = true;
         r.config = config;
         if let Some((template, _)) = r.template_workspaces.get_mut(&workspace) {
             *template = r.template.clone();
@@ -303,6 +306,7 @@ pub async fn recover_template_migration(
         for (workspace, (t, _)) in &mut r.template_workspaces {
             *t = library.bound(workspace, &r.default_template)?;
         }
+        r.template_bound = r.active_template_workspace.as_ref().is_some_and(|workspace| library.is_bound(workspace));
         let current: TemplateRef = (&r.template).into();
         r.template = if let Some(workspace) = &r.active_template_workspace {
             library.bound(workspace, &r.default_template)?
@@ -330,6 +334,7 @@ pub async fn refresh_template_workspace(
         let template = library.bound(&workspace, &r.default_template)?;
         r.project
             .set_annotation_files(AnnotationFiles::from_config(&config)?);
+        r.template_bound = library.is_bound(&workspace);
         r.config = config;
         r.template = template;
         if let Some((template, _)) = r.template_workspaces.get_mut(&workspace) {

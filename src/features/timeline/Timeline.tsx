@@ -116,6 +116,7 @@ export const Timeline = memo(function Timeline({
   annotationChannel = 1,
   referenceSettings = defaultReferences,
   template,
+  templateBound = true,
   listening,
   audio,
   rows,
@@ -152,6 +153,7 @@ export const Timeline = memo(function Timeline({
   onChannelsChange?: (channels: number[], fileId: string) => void;
   annotationChannel?: number;
   template: Template;
+  templateBound?: boolean;
   referenceSettings?: ReferenceSettings;
   initialView?: Range;
   ref?: Ref<TimelineHandle>;
@@ -897,12 +899,12 @@ export const Timeline = memo(function Timeline({
                 markers={visibleMarkers.map((m) => ({
                   ...m,
                   ...(m.index === selected && (timingEditing || boundaryPreview) ? { row: { ...m.row, start_sec: String(currentSelection[0]), end_sec: String(currentSelection[1]) } } : {}),
-                  label: labelFor(template, m.row),
+                  label: templateBound ? labelFor(template, m.row) : "",
                 }))}
                 view={view}
                 width={size.width}
                 selected={activeAnnotation}
-                editableSelection={!!onTimingChange && !referenceState.armed}
+                editableSelection={templateBound && !!onTimingChange && !referenceState.armed}
                 disabled={disabled || timingEditing}
                 timeDisplay={timeDisplay}
                 onSelect={onSelect}

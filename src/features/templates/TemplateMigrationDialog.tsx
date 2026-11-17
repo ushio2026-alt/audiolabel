@@ -7,11 +7,13 @@ import { Progress } from '../../components/ui/progress';
 import { Select } from '../../components/ui/controls';
 import type { Template } from '../../lib/contracts';
 import { t } from '../../lib/i18n';
+import { useNotice } from '../notifications/notifications';
 import type { TemplateMigrationSession } from './template-migration-session';
 import { TemplateMigrationSession as MigrationSession } from './template-migration-session';
 import type { TemplateMigrationApplied, TemplateMigrationProgress } from '../../lib/contracts';
 export function TemplateMigrationDialog({session,source}:{session:TemplateMigrationSession;source:Template}) {
  const state=useSyncExternalStore(session.subscribe,session.getSnapshot);
+ useNotice(state.error, 'error', 'template-migration-error', state);
  const busy=['checking','running','recovering'].includes(state.phase);
  const progress=state.progress;
  const phases:Record<string,string>={checking:'正在检查标注文件',staging:'正在暂存并备份',committing:'正在同步字段 key',markingCommitted:'正在提交模板绑定',committed:'正在完成迁移',rollingBack:'正在回退修改',recovered:'恢复完成',recoveryRequired:'恢复未完成',done:'迁移完成'};
@@ -37,7 +39,6 @@ export function TemplateMigrationDialog({session,source}:{session:TemplateMigrat
    </CollapsibleContent></Collapsible>
   </>}
   {busy&&<div role="status" className="operation-status"><p>{t(phases[progress?.phase ?? 'checking'] ?? '正在处理')} · <strong>{progress?.completed ?? 0}/{progress?.total ?? '…'}</strong></p><Progress aria-label={t('字段同步进度')} value={progress?.total ? 100*progress.completed/progress.total : null}/></div>}
-  {state.error&&<p role="alert" className="operation-notice" data-tone="error">{t(state.error)}</p>}
   {state.phase==='recoveryRequired'&&<p className="feedback-text" data-tone="error">{t('备份和事务记录已保留。恢复完成前禁止继续修改工作区；请修复磁盘、权限或外部文件冲突后重试。')}</p>}
  </AlertDialog>;
 }

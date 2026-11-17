@@ -27,6 +27,7 @@ import {
 export const AnnotationTable = memo(function AnnotationTable({
   fileId,
   onPreview,
+  onChooseTemplate,
   rows,
   statisticsConditions,
   timeDisplay = defaultTimeDisplay,
@@ -42,6 +43,7 @@ export const AnnotationTable = memo(function AnnotationTable({
 }: {
   fileId?: string;
   onPreview?: () => void;
+  onChooseTemplate?: () => void;
   rows: Row[];
   statisticsConditions?: Condition[];
   timeDisplay?: TimeDisplay;
@@ -93,6 +95,7 @@ export const AnnotationTable = memo(function AnnotationTable({
         className="annotations-panel"
         actions={
           <>
+            {onChooseTemplate && <Button size="small" variant="outline" onClick={onChooseTemplate}>{t("选择标注模板")}</Button>}
             <IconButton
               label={t("编辑选中标注")}
               disabled={disabled || selected === null}

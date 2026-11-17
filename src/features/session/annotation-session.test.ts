@@ -396,7 +396,7 @@ it("publishes saved work only on success and never counts undo/redo as additions
 it("template apply protects drafts, reports failures and uses the saved revision on writes", async()=>{
   const f=await fixture();const original=f.session.getSnapshot().boot!.template;
   const changed={...original,id:"different",revision:2};
-  f.adapter.activateTemplate=vi.fn(async()=>changed);
+  f.adapter.activateTemplate=vi.fn(async()=>({ template: changed, bound: true }));
   f.session.setSelection([1,2]);f.session.beginEdit();
   expect((await f.session.useTemplate("work",["a"],{id:changed.id,revision:2})).ok).toBe(false);
   expect(f.adapter.activateTemplate).not.toHaveBeenCalled();
@@ -755,4 +755,17 @@ it("rejects invalid canvas ranges and protects active drafts and file boundaries
   f.session.editTiming(0,[.7,2]); expect(f.session.getSnapshot().draft?.mode).toBeUndefined();
   expect(f.session.getSnapshot().draft?.start).toBe(1);
   const multi = await fixture(2); multi.session.editTiming(0,[0,1]); expect(multi.session.getSnapshot().draft).toBeUndefined();
+});
+
+it("allows browsing an unbound workspace but requires an explicit template for annotation", async () => {
+  const f = await fixture();
+  const template = f.session.getSnapshot().boot!.template;
+  f.adapter.activateTemplate = vi.fn(async (_workspace, _files, reference) => ({ template, bound: !!reference }));
+  expect((await f.session.useTemplate("unbound", ["a"])).ok).toBe(true);
+  f.session.setSelection([1, 2]); f.session.beginEdit();
+  expect(f.session.getSnapshot().draft).toBeUndefined();
+  expect(f.session.getSnapshot().error?.message).toContain("选择标注模板");
+  expect(f.session.getSnapshot().opened?.audio.duration).toBe(10);
+  expect((await f.session.useTemplate("unbound", ["a"], { id: template.id, revision: template.revision ?? 1 })).ok).toBe(true);
+  f.session.beginEdit(); expect(f.session.getSnapshot().draft).toBeDefined();
 });

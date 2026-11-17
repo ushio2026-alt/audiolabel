@@ -39,6 +39,8 @@ it.each(["edit", "multichannel-edit", "reselect", "reselect-cancel", "reselect-b
     Object.defineProperty(e, "pointerId", { value:1 }); target.dispatchEvent(e);
   };
   const boot = await client.bootstrap();
+  const baseActivate = client.activateTemplate;
+  client.activateTemplate = vi.fn(async () => ({ template: boot.template, bound: true }));
   const baseOpen = client.openAudio;
   let savedRows = [makeRow(boot.template, defaults(boot.template), 1, 2, 8, 16000)];
   vi.spyOn(client, "openAudio").mockImplementation(async id => {
@@ -119,6 +121,7 @@ it.each(["edit", "multichannel-edit", "reselect", "reselect-cancel", "reselect-b
     expect(savedEdge.getAttribute("aria-valuenow")).toBe("3");
 
   } finally {
+    client.activateTemplate = baseActivate;
     await act(async () => root.unmount()); host.remove(); Object.defineProperty(styleProto, "left", left);
     for (const [name, descriptor] of originals) { if (descriptor) Object.defineProperty(proto, name, descriptor); else Reflect.deleteProperty(proto, name); }
     vi.restoreAllMocks(); vi.unstubAllGlobals();

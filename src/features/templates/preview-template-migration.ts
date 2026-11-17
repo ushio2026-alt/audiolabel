@@ -39,9 +39,9 @@ export function previewTemplateMigration(context: { templates: Template[]; bindi
    if (plan.newRevision) {context.templates.push(template);context.revisions.set(template.id,template.revision??1);}
    context.bindings.set(plan.workspace,template);context.config=structuredClone(config);context.activate(template);
    const file=context.currentFile();
-   return {template,config,document:file ? context.documents.get(file)??{fields:templateHeaders(template),rows:[],revision:'preview-0'} : null,documentError:null};
+   return {template,templateBound:true,config,document:file ? context.documents.get(file)??{fields:templateHeaders(template),rows:[],revision:'preview-0'} : null,documentError:null};
   },
-  async refreshTemplateWorkspace(workspace){const template=context.bindings.get(workspace)??context.active();context.activate(template);const file=context.currentFile();return {template,config:context.config,document:file?context.documents.get(file)??{fields:templateHeaders(template),rows:[],revision:'preview-0'}:null,documentError:null};},
+  async refreshTemplateWorkspace(workspace){const template=context.bindings.get(workspace)??context.active();context.activate(template);const file=context.currentFile();return {template,templateBound:context.bindings.has(workspace),config:context.config,document:file?context.documents.get(file)??{fields:templateHeaders(template),rows:[],revision:'preview-0'}:null,documentError:null};},
   async templateMigrationStatus(){return null;},
   async recoverTemplateMigration(){throw new Error('浏览器演示无磁盘事务，请在桌面应用恢复');},
  };

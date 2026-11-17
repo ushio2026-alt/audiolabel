@@ -31,6 +31,7 @@ struct Runtime {
     config: Value,
     template: Template,
     default_template: Template,
+    template_bound: bool,
     template_workspaces: std::collections::BTreeMap<String, (Template, Vec<String>)>,
     active_template_workspace: Option<String>,
     project: Project,
@@ -61,7 +62,14 @@ struct State {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct ActivatedTemplate {
+    template: Template,
+    bound: bool,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Bootstrap {
+    template_bound: bool,
     io_capabilities: config::IoCapabilities,
     platform: &'static str,
     config: Value,
@@ -105,6 +113,9 @@ async fn job<T: Send + 'static>(
         tracing::trace!("Command started");
         let start=std::time::Instant::now();
         let mut guard = runtime.lock().map_err(|_|AppError::new("Runtime","运行状态不可用，请重启应用"))?;
+        if matches!(operation, "save_labels" | "plan_annotation_repair" | "repair_annotation_format" | "repair_annotation_batch") && !guard.template_bound {
+            return Err(AppError::new("TemplateRequired", "请先为当前工作区选择标注模板"));
+        }
         let _migration_guard = if matches!(operation,"bootstrap"|"apply_template_migration"|"recover_template_migration"|"repair_annotation_batch") { None }
         else if matches!(operation,"save_labels"|"plan_annotation_repair"|"repair_annotation_format"|"delete_annotation_file"|"save_configuration") {
             let r = &mut *guard;
@@ -145,6 +156,7 @@ async fn bootstrap(state: tauri::State<'_, State>, migration: tauri::State<'_, t
         let mut warnings = r.warnings.clone();
         let activity = r.database.annotation_activity().unwrap_or_else(|_| { warnings.push("操作历史读取失败，请重启后重试".into()); vec![] });
         Ok(Bootstrap {
+            template_bound: r.template_bound,
             io_capabilities,
             platform: std::env::consts::OS,
             migration_recovery,
@@ -212,8 +224,10 @@ async fn delete_template(
     job(&state, "delete_template", move |r| {
         let path = r.config_dir.join("templates.json");
         let library = audiolabel_core::templates::Library::load(&path, &r.default_template)?;
-        let mut protected = vec![(&r.default_template).into(), (&r.template).into()];
-        protected.extend(r.template_workspaces.values().map(|(t, _)| t.into()));
+        // Only explicitly bound workspaces protect their live snapshots. A fallback is not a binding.
+        let protected: Vec<_> = r.template_workspaces.iter()
+            .filter(|(workspace, _)| library.is_bound(workspace))
+            .map(|(_, (template, _))| template.into()).collect();
         Ok(library.remove(&path, &reference, &protected)?.templates)
     })
     .await
@@ -224,7 +238,7 @@ async fn activate_template(
     workspace: String,
     file_ids: Vec<String>,
     template: Option<audiolabel_core::templates::TemplateRef>,
-) -> Result<Template> {
+) -> Result<ActivatedTemplate> {
     job(&state, "activate_template", move |r| {
         let _current = if template.is_some() {
             Some(r.write_validator.write_guard(&r.config_dir, Some(&workspace), &r.template, &r.config)?)
@@ -241,7 +255,7 @@ async fn activate_template(
         let selected: std::collections::HashSet<&str> =
             file_ids.iter().map(String::as_str).collect();
         for (key, (other, files)) in &r.template_workspaces {
-            if key != &workspace
+            if key != &workspace && library.is_bound(key)
                 && files.iter().any(|id| selected.contains(id.as_str()))
                 && !audiolabel_core::templates::compatible(other, &next)
             {
@@ -251,7 +265,8 @@ async fn activate_template(
                 ));
             }
         }
-        if template.is_some() && !audiolabel_core::template_migration::renames(&r.template,&next)?.is_empty() { return Err(AppError::new("TemplateMigrationRequired","字段 key 已变化，请通过模板管理器确认工作区迁移")); }
+        if r.template_bound && template.is_some() && !audiolabel_core::template_migration::renames(&r.template,&next)?.is_empty() { return Err(AppError::new("TemplateMigrationRequired","字段 key 已变化，请通过模板管理器确认工作区迁移")); }
+        let bound = template.is_some() || library.is_bound(&workspace);
         if let Some(reference) = template {
             library.bind(&path, &workspace, reference)?;
         }
@@ -259,7 +274,8 @@ async fn activate_template(
         r.template_workspaces
             .insert(workspace, (next.clone(), file_ids));
         r.template = next.clone();
-        Ok(next)
+        r.template_bound = bound;
+        Ok(ActivatedTemplate { template: next, bound })
     })
     .await
 }
@@ -1005,6 +1021,11 @@ async fn retain_local(
             files.retain(|id| keep.contains(id));
             workspaces.as_ref().map_or(!files.is_empty(),|keys| keys.contains(key))
         });
+        if r.active_template_workspace.as_ref().is_some_and(|key| !r.template_workspaces.contains_key(key)) {
+            r.active_template_workspace = None;
+            r.template_bound = false;
+            r.template = r.default_template.clone();
+        }
         r.audio_cache
             .lock()
             .unwrap()
@@ -1111,6 +1132,7 @@ fn main() {
                 write_validator: Default::default(),
                 config,
                 default_template: template.clone(),
+                template_bound: false,
                 template_workspaces: Default::default(),
                 active_template_workspace:None,
                 template,
