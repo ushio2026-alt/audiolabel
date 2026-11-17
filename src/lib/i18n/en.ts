@@ -610,6 +610,8 @@ export const english: Record<string, string> = {
   操作绑定: "Action bindings",
   时间显示: "Time display",
   分析参数: "Analysis parameters",
+  分析性能: "Analysis performance",
+  解码缓存: "Decoding cache",
   波形概览: "Waveform overview",
   解码与缓存: "Decoding and cache",
   面板布局: "Panel layout",

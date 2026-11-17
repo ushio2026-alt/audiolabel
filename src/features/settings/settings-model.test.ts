@@ -56,6 +56,6 @@ it("fills legacy viewport preferences and finds the focus settings as one group"
   expect(searchSettings("视图缩放与聚焦").map(item => item[0])).toEqual(["wheelZoom", "selectionPadding", "playheadFocus"]);
 });
 
-it("places viewport analysis delay with analysis parameters, not navigation", () => {
-  expect(settingsGroups("audio").find(group => group.items.some(([id]) => id === "analysisDelayMs"))?.title).toBe("分析参数");
+it("places viewport analysis delay with analysis performance, not navigation", () => {
+  expect(settingsGroups("audio").find(group => group.items.some(([id]) => id === "analysisDelayMs"))?.title).toBe("分析性能");
 });
