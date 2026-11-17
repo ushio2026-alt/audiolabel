@@ -850,3 +850,13 @@ it("preserves native configuration error text through template migration plannin
   expect((await f.workspace.planTemplateMigration(request)).id).toBe("retry-plan");
   expect(f.workspace.getSnapshot().error).toBe("");
 });
+it.each([false, true])("refreshes the next annotation source after deleting output, including read failure (%s)", async failed => {
+  const f = await fixture(); await f.workspace.openSource(["a"], "first");
+  const tab = f.workspace.getSnapshot().activeId!;
+  f.adapter.deleteAnnotationFile = async () => ({ document: { fields: ["start_sec"], rows: failed ? [] : [{ start_sec: "1" }], revision: "next-source" }, documentError: failed ? "读取位置存在多个同名标注" : null, warnings: ["已删除指定输出"] });
+  await f.workspace.deleteAnnotationFile(tab, "a", deletionPlan);
+  expect(f.session.getSnapshot().counts.a).toBe(failed ? 0 : 1);
+  expect(f.workspace.getSnapshot().tabs[0].files[0].summary?.rows).toBe(failed ? 0 : 1);
+  expect(f.session.getSnapshot().opened?.documentError).toBe(failed ? "读取位置存在多个同名标注" : null);
+  if (failed) expect(f.session.getSnapshot().opened?.document).toBeNull();
+});

@@ -3,7 +3,7 @@ use super::{job, Runtime, State};
 use audiolabel_core::{
     annotation_files::AnnotationFiles,
     config::{self, Template},
-    document::{self, Document},
+    document::Document,
     template_migration as migration,
     templates::{Library, TemplateRef},
     AppError, Result,
@@ -60,8 +60,7 @@ fn snapshot(r: &Runtime) -> Applied {
         Some((id, _)) => match r
             .project
             .path(id)
-            .and_then(|audio| Ok(AnnotationFiles::from_config(&r.config)?.path(&audio)))
-            .and_then(|path| document::read_at(&path, &r.template))
+            .and_then(|audio| r.project.annotation_files().read(&audio, &r.template))
         {
             Ok(doc) => (Some(doc), None),
             Err(e) => (
@@ -165,7 +164,7 @@ pub async fn plan_template_migration(
         let settings = AnnotationFiles::from_config(&r.config)?;
         let paths = file_ids
             .iter()
-            .map(|id| r.project.path(id).map(|audio| settings.path(&audio)))
+            .map(|id| r.project.path(id).and_then(|audio| settings.resolve(&audio)))
             .collect::<Result<Vec<_>>>()?;
         if r.active_template_workspace.as_deref() != Some(workspace.as_str()) {
             return Err(AppError::new(

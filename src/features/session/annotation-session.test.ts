@@ -427,11 +427,12 @@ it("removing another list row preserves the saved document and usable undo histo
   expect(f.session.getSnapshot().files.map(file => file.id)).toEqual(["a"]);
 });
 
-it("changes annotation storage only after persistence, replaces the document and clears history", async () => {
+it.each(["format", "readLocations", "saveDirectory"])("changes annotation storage (%s) only after persistence, replaces the document and clears history", async setting => {
   const f = await fixture();
   f.session.setSelection([1, 2]); f.session.beginEdit();
   const initial = f.session.getSnapshot().boot!.config;
-  const next = { ...initial, annotation: { ...initial.annotation!, format: "json" as const } };
+  const patch = setting === "format" ? { format: "json" as const } : setting === "readLocations" ? { readLocations: [{ directory: "/inputs", depth: 2 }] } : { saveDirectory: "/output" };
+  const next = { ...initial, annotation: { ...initial.annotation!, ...patch } };
   const save = vi.spyOn(f.adapter, "saveConfig");
   expect((await f.session.configure(next)).ok).toBe(false);
   expect(save).not.toHaveBeenCalled();

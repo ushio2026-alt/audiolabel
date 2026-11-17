@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { searchSettings, editorDefaults } from "./settings-model";
+import { searchSettings, editorDefaults, settingsGroups } from "./settings-model";
 import config from "../../../config/defaults.json";
 import type { AppConfig } from "../../lib/contracts";
 it("finds exact names, multiple search terms and English labels rather than only category keywords", () => {
@@ -53,5 +53,9 @@ it("fills legacy viewport preferences and finds the focus settings as one group"
   expect(editorDefaults(legacy).viewport).toEqual({ wheelZoom: "direct", analysisDelayMs: 40, selectionPadding: 0, playheadFocus: "end" });
   expect(editorDefaults({ ...legacy, editor: { viewport: { selectionPadding: 0.5 } } }).viewport)
     .toEqual({ wheelZoom: "direct", analysisDelayMs: 40, selectionPadding: 0.5, playheadFocus: "end" });
-  expect(searchSettings("视图缩放与聚焦").map(item => item[0])).toEqual(["wheelZoom", "analysisDelayMs", "selectionPadding", "playheadFocus"]);
+  expect(searchSettings("视图缩放与聚焦").map(item => item[0])).toEqual(["wheelZoom", "selectionPadding", "playheadFocus"]);
+});
+
+it("places viewport analysis delay with analysis parameters, not navigation", () => {
+  expect(settingsGroups("audio").find(group => group.items.some(([id]) => id === "analysisDelayMs"))?.title).toBe("分析参数");
 });

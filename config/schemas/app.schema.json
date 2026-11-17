@@ -38,6 +38,8 @@
           "minimum": 16,
           "maximum": 1024
         },
+        "analysisThreads": { "type": "integer", "minimum": 0, "maximum": 16 },
+        "maxAnalysisMiB": { "type": "integer", "minimum": 16, "maximum": 1024 },
         "waveformBins": {
           "type": "integer",
           "minimum": 256,
@@ -822,6 +824,16 @@
           ],
           "default": "txt"
         },
+        "readLocations": {
+          "type": "array", "minItems": 1, "maxItems": 8,
+          "items": { "type": "object", "additionalProperties": false,
+            "properties": {
+              "directory": { "type": ["string", "null"], "minLength": 1, "maxLength": 4096 },
+              "depth": { "type": "integer", "minimum": 0, "maximum": 16 }
+            }, "required": ["directory", "depth"]
+          }
+        },
+        "saveDirectory": { "type": ["string", "null"], "minLength": 1, "maxLength": 4096 },
         "directory": {
           "type": [
             "string",

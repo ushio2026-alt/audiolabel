@@ -112,3 +112,16 @@ it("preserves known performance preferences from other builds without accepting 
     expect(validate({ ...defaults, performance })).toBe(false);
   }
 });
+it("validates bounded analysis caches and ordered annotation locations while accepting legacy settings", () => {
+  for (const maxAnalysisMiB of [16, 128, 1024]) expect(validate({ ...defaults, audio: { ...defaults.audio, maxAnalysisMiB } })).toBe(true);
+  for (const maxAnalysisMiB of [0, 1025, 16.5]) expect(validate({ ...defaults, audio: { ...defaults.audio, maxAnalysisMiB } })).toBe(false);
+  expect(validate({ ...defaults, annotation: { timePrecision: "milliseconds", directory: "/legacy" } })).toBe(true);
+  for (const readLocations of [[], [{ directory: null, depth: -1 }], [{ directory: "/a", depth: 17 }], [{ directory: "/a", depth: 1.5 }], Array(9).fill({ directory: null, depth: 0 })]) {
+    expect(validate({ ...defaults, annotation: { ...defaults.annotation, readLocations } })).toBe(false);
+  }
+  expect(validate({ ...defaults, annotation: { ...defaults.annotation, readLocations: [{ directory: "/first", depth: 2 }, { directory: null, depth: 0 }], saveDirectory: "/output" } })).toBe(true);
+});
+it("accepts auto or bounded explicit FFT workers and rejects unsafe persisted concurrency", () => {
+  for (const analysisThreads of [0,1,4,16]) expect(validate({ ...defaults, audio: { ...defaults.audio, analysisThreads } })).toBe(true);
+  for (const analysisThreads of [-1,17,1.5,"4"]) expect(validate({ ...defaults, audio: { ...defaults.audio, analysisThreads } })).toBe(false);
+});

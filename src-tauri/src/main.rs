@@ -83,7 +83,9 @@ struct Opened {
     document_error: Option<String>,
 }
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Saved {
+    document_error: Option<String>,
     document: Document,
     warnings: Vec<String>,
     activity: Option<Vec<audiolabel_core::database::AnnotationActivity>>,
@@ -368,7 +370,7 @@ async fn open_audio(state: tauri::State<'_, State>, file_id: String) -> Result<O
     .await?;
     let expected_settings = settings.clone();
     let expected_path = path.clone();
-    let (audio, snapshot) = state
+    let (audio, snapshot, analyzer) = state
         .audio_tasks
         .spawn(0, Priority::Foreground, move |ctx| {
             let check = || {
@@ -382,10 +384,11 @@ async fn open_audio(state: tauri::State<'_, State>, file_id: String) -> Result<O
             cache
                 .lock()
                 .map_err(|_| AppError::new("AudioCache", "音频缓存不可用"))?
-                .open_with_check(
+                .prepare_with_check(
                     &path,
                     settings["maxDecodedMiB"].as_u64().unwrap(),
                     settings["waveformBins"].as_u64().unwrap() as usize,
+                    settings["maxAnalysisMiB"].as_u64().unwrap_or(128),
                     &check,
                 )
         })?
@@ -398,17 +401,15 @@ async fn open_audio(state: tauri::State<'_, State>, file_id: String) -> Result<O
         {
             return Err(AppError::new("StaleSession", "音频打开请求已过期，请重试"));
         }
-        let (document, document_error) = match document::read_at(
-            &AnnotationFiles::from_config(&r.config)?.path(&expected_path),
+        let (document, document_error) = match r.project.annotation_files().read(
+            &expected_path,
             &r.template,
         ) {
             Ok(doc) => (Some(doc), None),
             Err(e) => (None, Some(e.message)),
         };
         r.database.record_visit(&file_id)?;
-        r.analyzer = Some(Arc::new(Mutex::new(
-            audiolabel_core::analysis::Analyzer::new(audio.clone()),
-        )));
+        r.analyzer = Some(analyzer);
         r.loaded = Some((file_id, audio));
         Ok(Opened {
             audio: snapshot,
@@ -443,8 +444,8 @@ async fn save_labels(
         let path = r.project.path(&file_id)?;
         let mut save_template = r.template.clone();
         save_template.time_precision = config::saved_time_precision(&r.config, audio.sample_rate);
-        let (document, changes) = document::save_with_activity_at(
-            &AnnotationFiles::from_config(&r.config)?.path(&path),
+        let (document, changes) = r.project.annotation_files().save(
+            &path,
             &save_template,
             &expected_revision,
             rows,
@@ -463,7 +464,7 @@ async fn save_labels(
         }
         let action = action.filter(|s| !s.trim().is_empty() && s.len() <= 128).unwrap_or_else(|| "保存标注".into());
         let activity = record_activity(r, &file_id, &document, &action, &changes, &mut warnings);
-        Ok(Saved { document, warnings, activity })
+        Ok(Saved { document, document_error: None, warnings, activity })
     })
     .await
 }
@@ -496,7 +497,7 @@ async fn plan_annotation_repair(state: tauri::State<'_, State>, file_id: String,
         let (path, current, root) = {
             let r = runtime.lock().map_err(|_| AppError::new("Runtime", "运行状态不可用"))?;
             if audiolabel_core::templates::TemplateRef::from(&r.template) != template { return Err(AppError::new("TemplateConflict", "模板已切换，请重新检查")); }
-            (AnnotationFiles::from_config(&r.config)?.path(&r.project.path(&file_id)?), r.template.clone(), r.config_dir.clone())
+            (r.project.annotation_files().resolve_fresh(&r.project.path(&file_id)?)?, r.template.clone(), r.config_dir.clone())
         };
         context.checkpoint()?;
         let _guard = audiolabel_core::template_migration::read_guard(&root)?;
@@ -512,7 +513,8 @@ async fn repair_annotation_format(state: tauri::State<'_, State>, file_id: Strin
 }
 fn repair_one(r: &mut Runtime, file_id: &str, template: &audiolabel_core::templates::TemplateRef, expected_revision: &str) -> Result<RepairSaved> {
     if audiolabel_core::templates::TemplateRef::from(&r.template) != *template { return Err(AppError::new("TemplateConflict", "模板已切换，请重新检查")); }
-    let result = document::repair_at(&AnnotationFiles::from_config(&r.config)?.path(&r.project.path(file_id)?), &r.template, expected_revision)?;
+    let mut result = document::repair_at(&r.project.annotation_files().resolve_fresh(&r.project.path(file_id)?)?, &r.template, expected_revision)?;
+    result.document = r.project.annotation_files().read(&r.project.path(file_id)?, &r.template)?;
     let mut warnings = vec![];
     if r.database.index_document(file_id, &result.document.revision, result.document.rows.len()).is_err() { warnings.push("标注已转换，数据库缓存更新失败".into()); }
     let activity_delta = match r.database.record_annotation_entry(file_id, &result.document.revision, result.document.rows.len(), "修复为模板格式") {
@@ -572,20 +574,30 @@ async fn export_logs(state: tauri::State<'_, State>, path: String) -> Result<log
 #[tauri::command]
 async fn plan_annotation_deletion(state: tauri::State<'_, State>, file_id: String) -> Result<document::DeletePlan> {
     job(&state, "plan_annotation_deletion", move |r| {
-        document::plan_delete_at(&AnnotationFiles::from_config(&r.config)?.path(&r.project.path(&file_id)?))
+        document::plan_delete_at(&r.project.annotation_files().resolve_fresh(&r.project.path(&file_id)?)?)
     }).await
 }
 #[tauri::command]
 async fn delete_annotation_file(state: tauri::State<'_, State>, file_id: String, expected_path: String, expected_revision: String) -> Result<Saved> {
     job(&state, "delete_annotation_file", move |r| {
-        let path = AnnotationFiles::from_config(&r.config)?.path(&r.project.path(&file_id)?);
-        let document = document::delete_at(&path, &r.template, &expected_path, &expected_revision)?;
+        let path = r.project.annotation_files().resolve_fresh(&r.project.path(&file_id)?)?;
+        let deleted = document::delete_at(&path, &r.template, &expected_path, &expected_revision)?;
         let mut warnings = vec![];
-        let activity = match r.database.record_annotation_deletion(&file_id, &document.revision).and_then(|_| r.database.annotation_activity()) {
+        let (document, document_error) = match r.project.annotation_files().read(&r.project.path(&file_id)?, &r.template) {
+            Ok(document) => {
+                if document.revision != deleted.revision { warnings.push("已删除指定文件；已加载下一个读取位置的标注".into()); }
+                (document, None)
+            },
+            Err(error) => {
+                warnings.push(format!("指定文件已删除，但后续读取失败：{}", error.message));
+                (deleted.clone(), Some(error.message))
+            }
+        };
+        let activity = match r.database.record_annotation_deletion(&file_id, &deleted.revision).and_then(|_| r.database.index_document(&file_id, &document.revision, document.rows.len())).and_then(|_| r.database.annotation_activity()) {
             Ok(value) => Some(value),
             Err(_) => { warnings.push("标注文件已删除，数据库缓存或操作历史更新失败".into()); None }
         };
-        Ok(Saved { document, warnings, activity })
+        Ok(Saved { document, document_error, warnings, activity })
     }).await
 }
 #[tauri::command]
@@ -595,7 +607,7 @@ async fn preview_labels(
 ) -> Result<document::FilePreview> {
     job(&state, "preview_labels", move |r| {
         document::preview_at(
-            &AnnotationFiles::from_config(&r.config)?.path(&r.project.path(&file_id)?),
+            &r.project.annotation_files().resolve_fresh(&r.project.path(&file_id)?)?,
         )
     })
     .await
@@ -616,7 +628,7 @@ async fn read_file_summaries(state: tauri::State<'_, State>, workspace: String, 
                 let path = r.project.path(&id)?;
                 Ok(FileItem { id, name: path.file_name().unwrap_or_default().to_string_lossy().into(), path: path.to_string_lossy().into(), source_id: "local".into(), summary: None })
             }).collect::<Result<Vec<_>>>()?;
-            (items, template.clone(), AnnotationFiles::from_config(&r.config)?, r.config_dir.clone())
+            (items, template.clone(), r.project.annotation_files().clone(), r.config_dir.clone())
         };
         let _guard = audiolabel_core::template_migration::read_guard(&root)?;
         let count = items.len();
@@ -643,7 +655,7 @@ async fn check_annotations(
             let current_ref: audiolabel_core::templates::TemplateRef = (&r.template).into();
             if current_ref != template { return Err(AppError::new("StaleTemplate", "模板已切换，请重新检查")); }
             let audio = r.project.path(&file_id)?;
-            let labels = AnnotationFiles::from_config(&r.config)?.path(&audio);
+            let labels = r.project.annotation_files().resolve_fresh(&audio)?;
             (audio, labels, r.template.clone(),r.config_dir.clone())
         };
         context.checkpoint()?;
@@ -776,8 +788,8 @@ async fn save_configuration(state: tauri::State<'_, State>, value: Value) -> Res
         let mut refreshed = serde_json::json!({});
         if changed {
             if let Some((id, _)) = &r.loaded {
-                refreshed["document"] = serde_json::to_value(document::read_at(
-                    &files.path(&r.project.path(id)?),
+                refreshed["document"] = serde_json::to_value(files.read(
+                    &r.project.path(id)?,
                     &r.template,
                 )?)?;
             }
@@ -789,8 +801,18 @@ async fn save_configuration(state: tauri::State<'_, State>, value: Value) -> Res
         groups.1.set_concurrency(limits.check_concurrency)?;
         groups.2.set_concurrency(limits.repair_preflight_concurrency)?;
         r.project.set_annotation_files(files);
-        if r.config.get("audio") != value.get("audio") {
+        if r.config["audio"]["maxDecodedMiB"] != value["audio"]["maxDecodedMiB"] || r.config["audio"]["waveformBins"] != value["audio"]["waveformBins"] {
             r.audio_cache = Arc::new(Mutex::new(AudioCache::default()));
+        }
+        {
+            let mut cache = r.audio_cache.lock().map_err(|_| AppError::new("AudioCache", "分析缓存不可用"))?;
+            cache.set_analysis_budget(value["audio"]["maxAnalysisMiB"].as_u64().unwrap_or(128))?;
+            if let Some(active) = &r.analyzer {
+                // The active analyzer can outlive decoded-cache replacement until reopen.
+                active.lock().map_err(|_| AppError::new("AudioCache", "分析缓存不可用"))?
+                    .set_cache_budget((value["audio"]["maxAnalysisMiB"].as_u64().unwrap_or(128) * 1024 * 1024) as usize);
+                cache.trim_analysis(active)?;
+            }
         }
         r.config = value;
         tracing::info!(
@@ -818,26 +840,27 @@ async fn analyze_audio(
     fft_size: Option<usize>,
     zero_padding: Option<usize>,
 ) -> Result<tauri::ipc::Response> {
-    let analyzer = {
+    let (analyzer, cache, workers) = {
         let r = state
             .runtime
             .lock()
             .map_err(|_| AppError::new("Runtime", "运行状态不可用"))?;
-        r.loaded
+        let analyzer = r.loaded
             .as_ref()
             .filter(|(id, _)| *id == file_id)
             .and_then(|_| r.analyzer.clone())
-            .ok_or_else(|| AppError::new("StaleSession", "请重新打开要分析的音频"))?
+            .ok_or_else(|| AppError::new("StaleSession", "请重新打开要分析的音频"))?;
+        (analyzer, r.audio_cache.clone(), r.config["audio"]["analysisThreads"].as_u64().unwrap_or(0) as usize)
     };
     let generation = state.analysis_generation.fetch_add(1, Ordering::SeqCst) + 1;
     let epoch = state.analysis_generation.clone();
     state
         .audio_tasks
         .spawn(0, Priority::Foreground, move |ctx| {
-            let analysis = analyzer
-                .lock()
-                .map_err(|_| AppError::new("Analysis", "音频分析缓存不可用"))?
-                .analyze(
+            let analysis = {
+                let mut worker = analyzer.lock().map_err(|_| AppError::new("Analysis", "音频分析缓存不可用"))?;
+                worker.set_workers(workers);
+                worker.analyze(
                     audiolabel_core::analysis::AnalysisRequest {
                         start,
                         end,
@@ -853,9 +876,11 @@ async fn analyze_audio(
                         }
                         Ok(())
                     },
-                )?;
+                )
+            };
+            cache.lock().map_err(|_| AppError::new("AudioCache", "分析缓存不可用"))?.trim_analysis(&analyzer)?;
             ctx.checkpoint()?;
-            let packet = audiolabel_core::analysis_wire::encode(analysis)?;
+            let packet = audiolabel_core::analysis_wire::encode(analysis?)?;
             ctx.checkpoint()?;
             if epoch.load(Ordering::SeqCst) != generation {
                 return Err(AppError::new("Cancelled", "分析请求已替换"));
@@ -931,7 +956,7 @@ fn start_statistics(
                         "统计文件路径超过 32 MiB，请缩小范围",
                     ));
                 }
-                files.push((id, AnnotationFiles::from_config(&r.config)?.path(&path)));
+                files.push((id, r.project.annotation_files().resolve(&path)?));
             }
             Ok(audiolabel_core::statistics::Scope {
                 migration_root:Some(r.config_dir.clone()),

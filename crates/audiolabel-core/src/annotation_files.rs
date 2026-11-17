@@ -34,11 +34,138 @@ impl Format {
 }
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
+pub struct ReadLocation {
+    pub directory: Option<PathBuf>,
+    pub depth: usize,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
 pub struct AnnotationFiles {
     pub format: Format,
     pub directory: Option<PathBuf>,
+    pub read_locations: Option<Vec<ReadLocation>>,
+    pub save_directory: Option<PathBuf>,
+    #[serde(skip)]
+    search: std::sync::Arc<std::sync::Mutex<crate::annotation_locations::SearchCache>>,
 }
+impl PartialEq for AnnotationFiles {
+    fn eq(&self, other: &Self) -> bool {
+        self.format == other.format
+            && self.directory == other.directory
+            && self.read_locations == other.read_locations
+            && self.save_directory == other.save_directory
+    }
+}
+impl Eq for AnnotationFiles {}
 impl AnnotationFiles {
+    pub fn output_path(&self, audio: &Path) -> PathBuf {
+        // Old configurations keep their actual read/write location until explicitly split.
+        let directory = if self.read_locations.is_none() && self.save_directory.is_none() {
+            &self.directory
+        } else {
+            &self.save_directory
+        };
+        Self::grouped_path(audio, directory, &self.format)
+    }
+    pub fn resolve(&self, audio: &Path) -> Result<PathBuf> {
+        self.resolve_with(audio, false)
+    }
+    pub fn resolve_fresh(&self, audio: &Path) -> Result<PathBuf> {
+        self.resolve_with(audio, true)
+    }
+    fn resolve_with(&self, audio: &Path, fresh: bool) -> Result<PathBuf> {
+        let output = self.output_path(audio);
+        if output.try_exists()? {
+            return Ok(output);
+        }
+        let Some(locations) = &self.read_locations else {
+            return Ok(self.path(audio));
+        };
+        let file = audio.with_extension(self.format.extension());
+        let name = file
+            .file_name()
+            .ok_or_else(|| AppError::new("UnsafePath", "音频文件名无效"))?;
+        for location in locations {
+            let root = location
+                .directory
+                .as_deref()
+                .unwrap_or_else(|| audio.parent().unwrap_or(Path::new("")));
+            let candidates = self
+                .search
+                .lock()
+                .map_err(|_| AppError::new("AnnotationSearch", "标注目录索引不可用"))?
+                .find(root, location.depth, name, self.format.extension(), fresh)?;
+            match candidates.len() {
+                0 => {}
+                1 => return Ok(candidates[0].clone()),
+                _ => {
+                    return Err(AppError::new(
+                        "AmbiguousAnnotation",
+                        format!(
+                            "标注读取位置中存在多个同名文件 {}，请缩小读取位置或深度",
+                            name.to_string_lossy()
+                        ),
+                    ))
+                }
+            }
+        }
+        Ok(output)
+    }
+    pub fn read(
+        &self,
+        audio: &Path,
+        template: &crate::config::Template,
+    ) -> Result<crate::document::Document> {
+        let source = self.resolve_fresh(audio)?;
+        let mut document = crate::document::read_at(&source, template)?;
+        let output = self.output_path(audio);
+        if source != output {
+            let target = crate::document::read_at(&output, template)?;
+            document.revision = format!(
+                "locations:{:x}",
+                Sha256::digest(format!("{}\0{}", document.revision, target.revision).as_bytes())
+            );
+        }
+        Ok(document)
+    }
+    pub fn save(
+        &self,
+        audio: &Path,
+        template: &crate::config::Template,
+        expected: &str,
+        rows: Vec<crate::document::Row>,
+        duration: f64,
+    ) -> Result<(crate::document::Document, crate::activity::ActivityChanges)> {
+        let current = self.read(audio, template)?;
+        if current.revision != expected {
+            return Err(AppError::new(
+                "RevisionConflict",
+                "读取源或保存目标已变化，请重新加载；当前草稿仍保留",
+            ));
+        }
+        let output = self.output_path(audio);
+        let target = crate::document::read_at(&output, template)?;
+        let verify = || {
+            if self.read(audio, template)?.revision != expected {
+                return Err(AppError::new(
+                    "RevisionConflict",
+                    "保存期间读取源或目标发生变化，未覆盖原文件",
+                ));
+            }
+            Ok(())
+        };
+        crate::document::save_with_origin_at(
+            &output,
+            template,
+            &target.revision,
+            rows,
+            duration,
+            Some(crate::document::SaveOrigin {
+                document: &current,
+                verify: &verify,
+            }),
+        )
+    }
     pub fn from_config(config: &serde_json::Value) -> Result<Self> {
         let value: Self = serde_json::from_value(
             config
@@ -46,21 +173,47 @@ impl AnnotationFiles {
                 .cloned()
                 .unwrap_or(serde_json::json!({})),
         )?;
-        if value.directory.as_ref().is_some_and(|p| {
-            !p.is_absolute()
-                || p.components()
+        for path in value
+            .directory
+            .iter()
+            .chain(value.save_directory.iter())
+            .chain(
+                value
+                    .read_locations
+                    .iter()
+                    .flatten()
+                    .filter_map(|location| location.directory.as_ref()),
+            )
+        {
+            if !path.is_absolute()
+                || path
+                    .components()
                     .any(|c| matches!(c, std::path::Component::ParentDir))
+            {
+                return Err(AppError::new(
+                    "InvalidConfiguration",
+                    "标注读取和保存目录必须为不含 .. 的绝对路径",
+                ));
+            }
+        }
+        if value.read_locations.as_ref().is_some_and(|locations| {
+            locations.is_empty()
+                || locations.len() > 8
+                || locations.iter().any(|location| location.depth > 16)
         }) {
             return Err(AppError::new(
                 "InvalidConfiguration",
-                "标注保存目录必须为不含 .. 的绝对路径",
+                "标注读取位置为 1–8 项，读取深度为 0–16",
             ));
         }
         Ok(value)
     }
     pub fn path(&self, audio: &Path) -> PathBuf {
-        let file = audio.with_extension(self.format.extension());
-        match &self.directory {
+        Self::grouped_path(audio, &self.directory, &self.format)
+    }
+    fn grouped_path(audio: &Path, directory: &Option<PathBuf>, format: &Format) -> PathBuf {
+        let file = audio.with_extension(format.extension());
+        match directory {
             None => file,
             Some(root) => {
                 let original_parent = audio.parent().unwrap_or(Path::new(""));
@@ -102,6 +255,7 @@ mod tests {
             let path = AnnotationFiles {
                 format: format.clone(),
                 directory: None,
+                ..Default::default()
             }
             .path(&dir.path().join("audio.wav"));
             let fields = vec!["start_sec", "end_sec", "duration_sec", "legacy", "empty"];
@@ -159,6 +313,7 @@ mod tests {
         let settings = AnnotationFiles {
             format: Format::Json,
             directory: Some(dir.path().join("labels")),
+            ..Default::default()
         };
         assert_ne!(settings.path(&audio_a), settings.path(&audio_b));
         assert_eq!(
@@ -248,6 +403,7 @@ mod integration_tests {
             let settings = AnnotationFiles {
                 format: format.clone(),
                 directory: Some(dir.path().join("labels")),
+                ..Default::default()
             };
             let path = settings.path(&audio);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -282,7 +438,7 @@ mod integration_tests {
                     false,
                     move |_| {
                         Ok(Scope {
-                            migration_root:None,
+                            migration_root: None,
                             files: vec![(file_id, path)],
                             template,
                             limits: Limits::default(),
@@ -351,6 +507,14 @@ mod capacity_and_compatibility_tests {
             .as_object_mut()
             .unwrap()
             .remove("directory");
+        config["annotation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("readLocations");
+        config["annotation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("saveDirectory");
         config["shortcuts"]["export"] = "KeyA".into();
         let original = serde_json::to_vec(&config).unwrap();
         std::fs::write(&path, &original).unwrap();

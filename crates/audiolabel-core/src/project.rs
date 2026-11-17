@@ -112,6 +112,7 @@ impl Project {
             ..Self::default()
         }
     }
+    pub fn annotation_files(&self) -> &crate::annotation_files::AnnotationFiles { &self.annotation_files }
     pub fn set_annotation_files(&mut self, value: crate::annotation_files::AnnotationFiles) {
         self.annotation_files = value;
     }
@@ -158,7 +159,7 @@ impl Project {
     pub fn summarize(mut item: FileItem, template: &crate::config::Template, settings: &crate::annotation_files::AnnotationFiles) -> FileItem {
         let path = std::path::Path::new(&item.path);
         let header = crate::audio::probe_duration(path).map_err(|error| error.message);
-        let doc = crate::document::read_limited_at(&settings.path(path), template, 4 * 1024 * 1024);
+        let doc = settings.resolve(path).and_then(|labels| crate::document::read_limited_at(&labels, template, 4 * 1024 * 1024));
         item.summary = Some(FileSummary {
             rows: doc.as_ref().map(|d| d.rows.len()).unwrap_or(0),
             duration: header.as_ref().ok().copied(),

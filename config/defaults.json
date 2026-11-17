@@ -6,6 +6,8 @@
   },
   "audio": {
     "maxDecodedMiB": 128,
+    "maxAnalysisMiB": 128,
+    "analysisThreads": 0,
     "waveformBins": 2048
   },
   "workspace": {
@@ -41,7 +43,8 @@
     "quickSaveMode": "direct",
     "timePrecision": "milliseconds",
     "format": "txt",
-    "directory": null
+    "readLocations": [{ "directory": null, "depth": 0 }],
+    "saveDirectory": null
   },
   "quickAnnotations": [],
   "editor": {

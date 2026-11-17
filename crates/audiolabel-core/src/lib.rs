@@ -1,3 +1,4 @@
+mod annotation_locations;
 mod peak_cache;
 pub mod analysis;
 pub mod activity;

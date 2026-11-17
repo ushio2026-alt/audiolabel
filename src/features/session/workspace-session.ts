@@ -525,10 +525,11 @@ export class WorkspaceSession {
     const ok = await this.transaction(async () => {
       if (this.state.activeId !== tabId || !this.state.tabs.find(tab => tab.id === tabId)?.files.some(file => file.id === fileId)) throw new Error("工作区已切换，请重新选择文件");
       await this.annotations.deleteAnnotationFile(fileId, plan);
+      const summary = this.annotations.getSnapshot().files.find(file => file.id === fileId)?.summary;
       this.patch({ tabs: this.state.tabs.map(tab => tab.files.some(file => file.id === fileId) ? {
         ...tab, revision: tab.revision + 1,
         lastAnnotatedId: tab.lastAnnotatedId === fileId ? undefined : tab.lastAnnotatedId,
-        files: tab.files.map(file => file.id === fileId ? { ...file, summary: { rows: 0, duration: file.summary?.duration ?? null, error: null } } : file),
+        files: tab.files.map(file => file.id === fileId ? { ...file, summary: summary ?? { rows: 0, duration: file.summary?.duration ?? null, error: null } } : file),
       } : tab) });
     });
     if (!ok) throw new Error(this.state.error || "请先完成当前操作，保存或放弃标注编辑。");

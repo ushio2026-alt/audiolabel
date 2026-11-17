@@ -39,7 +39,7 @@ export function DeleteAnnotationDialog({ file, read, remove, onClose }: {
     } finally { writing.current = false; }
   };
   return <AlertDialog open busy={phase === "deleting"} onClose={onClose} className="operation-dialog"
-    title={t("删除匹配的标注文件")} description={t("按当前标注格式和保存目录匹配，请核对后确认删除。")}
+    title={t("删除匹配的标注文件")} description={t("删除当前实际读取的标注文件。若另有读取来源，删除后会重新查找；请核对完整路径。")}
     footer={<>
       <AlertDialogCancel asChild><Button variant="outline" disabled={phase === "deleting"}>{t("取消")}</Button></AlertDialogCancel>
       {phase === "error" && <Button variant="outline" onClick={() => setAttempt(value => value + 1)}>{t("重新读取")}</Button>}

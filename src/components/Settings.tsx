@@ -1,6 +1,5 @@
 import { ioCapabilities } from "../lib/io-concurrency";
-import { errorText } from "../lib/errors";
-import { open as chooseDirectory } from "@tauri-apps/plugin-dialog";
+import { AnnotationLocationSettings } from "../features/settings/AnnotationLocationSettings";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Palette,
@@ -8,7 +7,6 @@ import {
   Keyboard,
   FileJson2,
   FileText,
-  FolderOpen,
   SlidersHorizontal,
   Download,
   ArrowRight,
@@ -414,22 +412,8 @@ export function Settings({
       [["txt", "TXT（TSV，默认）"], ["tsv", "TSV（制表符分隔）"], ["csv", "CSV（逗号分隔）"], ["json", "JSON（完整标注）"]],
       (v) => setDraft({ ...draft, annotation: { timePrecision: "milliseconds", ...draft.annotation, format: v as "txt" | "tsv" | "csv" | "json" } }),
     ),
-    annotationDirectory: (
-      <div className="annotation-directory-setting">
-        <Input aria-label={t("标注保存位置")} placeholder={t("音频所在目录（默认）")}
-          value={draft.annotation?.directory ?? ""}
-          onChange={(e) => setDraft({ ...draft, annotation: { timePrecision: "milliseconds", ...draft.annotation, directory: e.target.value || null } })} />
-        <div>
-          <Button variant="outline" size="small" disabled={!native} onClick={async () => {
-            try {
-              const directory = await chooseDirectory({ directory: true, multiple: false, title: t("标注保存位置"), defaultPath: draft.annotation?.directory ?? undefined });
-              if (typeof directory === "string") setDraft((current) => ({ ...current, annotation: { timePrecision: "milliseconds", ...current.annotation, directory } }));
-            } catch (e) { setError(errorText(e)); }
-          }}><FolderOpen size={14} />{t("选择目录")}</Button>
-          <Button variant="ghost" size="small" onClick={() => setDraft({ ...draft, annotation: { timePrecision: "milliseconds", ...draft.annotation, directory: null } })}>{t("恢复默认")}</Button>
-        </div>
-      </div>
-    ),
+    annotationReadLocations: <AnnotationLocationSettings mode="read" value={draft.annotation} onError={setError} onChange={annotation => setDraft(current => ({ ...current, annotation }))} />,
+    annotationDirectory: <AnnotationLocationSettings mode="save" value={draft.annotation} onError={setError} onChange={annotation => setDraft(current => ({ ...current, annotation }))} />,
     saveTimePrecision: select(
       "标注保存精度",
       draft.annotation?.timePrecision ?? "milliseconds",
@@ -485,6 +469,9 @@ export function Settings({
       (v) =>
         setDraft({ ...draft, audio: { ...draft.audio, maxDecodedMiB: v } }),
     ),
+    analysisThreads: number("FFT 计算线程数", draft.audio.analysisThreads ?? 0, 0, 16, analysisThreads => setDraft({ ...draft, audio: { ...draft.audio, analysisThreads } })),
+    analysisBudget: number("分析缓存上限 / MiB", draft.audio.maxAnalysisMiB ?? 128, 16, 1024,
+      v => setDraft({ ...draft, audio: { ...draft.audio, maxAnalysisMiB: v } })),
     bins: number("波形概览采样数", draft.audio.waveformBins, 256, 8192, (v) =>
       setDraft({ ...draft, audio: { ...draft.audio, waveformBins: v } }),
     ),
@@ -806,13 +793,14 @@ export function Settings({
                         data-setting={id}
                         data-search-focus={focusedSetting === id || undefined}
                         tabIndex={-1}
-                        className={`settings-field ${["bindings", "paths", "appearancePreview", "fileStatusIcons", "theme", "appInfo"].includes(id) ? "settings-field-wide" : ""}`}
+                        className={`settings-field ${["bindings", "paths", "annotationReadLocations", "annotationDirectory", "appearancePreview", "fileStatusIcons", "theme", "appInfo"].includes(id) ? "settings-field-wide" : ""}`}
                         aria-label={t(label)}
                       >
                         {id !== "bindings" && id !== "theme" && id !== "appInfo" && (
                           <div className="settings-field-label">
                             {t(label)}
                             {id === "wheelZoom" && <p className="setting-hint">{t("以鼠标所在时间为中心缩放；触摸板捏合缩放，横向滑动平移，纵向滑动浏览通道。Shift + 滚轮平移。")}</p>}
+                            {id === "analysisThreads" && <p className="setting-hint">{t("0 为自动（本机 {0}）；1 为单线程。最多 16 且不超过本机逻辑核心数。增加线程可加速首次 FFT，同时增加 CPU、内存及磁盘占用；保存后下次分析生效。", [Math.max(1, Math.min(4, capabilities.logicalProcessors - 2))])}</p>}
                             {id === "analysisDelayMs" && <p className="setting-hint">{t("停止移动后等待的时间，0 为立即分析；不包含音频计算和绘制耗时。")}</p>}
                             {id === "selectionPadding" && <p className="setting-hint">{t("0 表示选区铺满绘图区；大于 0 时左右各增加指定秒数，遇文件边界截断。")}</p>}
                             {id === "playheadFocus" && <p className="setting-hint">{t("有选区时优先聚焦选区。播放头居中保留当前视图时长，靠近文件边界时保持范围在文件内。")}</p>}
@@ -825,10 +813,12 @@ export function Settings({
                             {id === "repairPreflightConcurrency" && <p className="setting-hint">{t("并行读取转换预检；备份和实际转换逐个执行。建议 {0}。", [capabilities.recommended.repairPreflightConcurrency])}</p>}
                             {id === "repairPreflightConcurrency" && <p className="setting-hint">{t("检测到 {0} 个逻辑处理器，后台并发范围 1–{1}。各项共享线程池，为音频预留容量；磁盘繁忙时可降低并发。", [capabilities.logicalProcessors, capabilities.maxConcurrency])}</p>}
                             {id === "checksMaxIssues" && <p className="setting-hint">{t("默认 1000，最多 50000 项；保存后重新检查生效。数量越大，内存占用越高。")}</p>}
-                            {id === "annotationDirectory" && <p className="setting-hint">{t("默认与音频同目录、同文件名。自定义目录按音频原目录分组，避免同名文件覆盖。更改后读取新位置和格式，原文件保留，不自动转换。")}</p>}
+                            {id === "annotationReadLocations" && <p className="setting-hint">{t("按顺序查找同名标注；深度 0 仅当前目录，1 包含一层子目录。同一位置有多个同名文件时提示冲突。最多 8 个位置，深度最多 16 层。")}</p>}
+                            {id === "annotationDirectory" && <p className="setting-hint">{t("默认与音频同目录；自定义保存目录按音频原目录分组，避免同名覆盖。保存成功后优先读取输出，读取源文件保留。")}</p>}
                             {id === "referenceMaxLines" && <p className="setting-hint">{t("默认保留最近 2 条，最多 20 条；达到上限时删除最旧的一条。切换文件或工作区后清空。")}</p>}
                             {id === "selectionBoundaryColor" && <p className="setting-hint">{t("选区覆盖色随边界颜色同步，保持半透明。")}</p>}
-                            {id === "budget" && <p className="setting-hint">{t("控制整段解码缓存；超过上限自动分块读取，播放预读与分析使用固定大小的缓冲区。保存后重新打开音频生效。")}</p>}
+                            {id === "analysisBudget" && <p className="setting-hint">{t("共享于最近文件的频谱与波形分析缓存，保存后生效。增大可加速回访与平移，不减少首次 FFT 计算；不改变频谱清晰度。")}</p>}
+                            {id === "budget" && <p className="setting-hint">{t("控制整段解码缓存；超过上限自动分块读取。保存后重新打开音频生效。")}</p>}
                             {id === "saveTimePrecision" && (
                               <p className="setting-hint">
                                 {t(

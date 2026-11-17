@@ -370,12 +370,17 @@ pub fn save_at(
 ) -> Result<Document> {
     save_with_activity_at(path, template, expected, rows, duration).map(|(document, _)| document)
 }
-pub fn save_with_activity_at(
+pub(crate) struct SaveOrigin<'a> { pub document: &'a Document, pub verify: &'a dyn Fn() -> Result<()> }
+pub fn save_with_activity_at(path: &Path, template: &Template, expected: &str, rows: Vec<Row>, duration: f64) -> Result<(Document, crate::activity::ActivityChanges)> {
+    save_with_origin_at(path, template, expected, rows, duration, None)
+}
+pub(crate) fn save_with_origin_at(
     path: &Path,
     template: &Template,
     expected: &str,
     rows: Vec<Row>,
     duration: f64,
+    origin: Option<SaveOrigin<'_>>,
 ) -> Result<(Document, crate::activity::ActivityChanges)> {
     let format = Format::from_path(path)?;
     if rows.len() > MAX_ROWS
@@ -398,13 +403,14 @@ pub fn save_with_activity_at(
             .ok_or_else(|| AppError::new("UnsafePath", "无标注保存目录"))?,
     )?;
     let _lock = FileLock::acquire(&sidecar_path(path, ".audiolabel.lock"), true, "FileLocked", "其他 AudioLabel 进程正在保存")?;
-    let current = read_at(path, template)?;
-    if current.revision != expected {
+    let target = read_at(path, template)?;
+    if target.revision != expected {
         return Err(AppError::new(
             "RevisionConflict",
             "标注已被外部修改，请重新加载；当前草稿仍保留",
         ));
     }
+    let current = origin.as_ref().map(|value| value.document).unwrap_or(&target);
     let mut fields = current.fields.clone();
     for field in &headers(template) {
         if !fields.contains(field) {
@@ -494,6 +500,7 @@ pub fn save_with_activity_at(
             "保存期间文件发生变化，未覆盖原文件",
         ));
     }
+    if let Some(origin) = &origin { (origin.verify)()?; }
     let new_revision = revision(path, &std::fs::read(temp.path())?);
     temp.persist(path).map_err(|e| AppError::from(e.error))?;
     #[cfg(unix)]

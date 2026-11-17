@@ -91,8 +91,8 @@ export type AppConfig = {
   statistics?: { maxFiles: number; maxGroupFields?: number };
   annotationChecks?: { maxIssues: number };
   performance?: Partial<import("./io-concurrency").IoConcurrency>;
-  annotation?: { selectionChannel?: number; timePrecision: "milliseconds" | "samples"; format?: "txt" | "tsv" | "csv" | "json"; directory?: string | null; quickSaveMode?: "direct" | "confirm" };
-  audio: { maxDecodedMiB: number; waveformBins: number };
+  annotation?: { selectionChannel?: number; timePrecision: "milliseconds" | "samples"; format?: "txt" | "tsv" | "csv" | "json"; directory?: string | null; readLocations?: { directory: string | null; depth: number }[]; saveDirectory?: string | null; quickSaveMode?: "direct" | "confirm" };
+  audio: { maxDecodedMiB: number; maxAnalysisMiB?: number; analysisThreads?: number; waveformBins: number };
   workspace: {
     theme: import("../features/settings/appearance").ThemeMode;
     leftWidth: number;
@@ -139,7 +139,7 @@ export type AnnotationDeletePlan = { path: string; name: string; exists: boolean
 export type RepairPlan = { path: string; format: AnnotationFormat; revision: string; rows: number; currentFields: string[]; targetFields: string[]; removedFields: string[]; addedFields: string[] };
 export type RepairBatchItem = { fileId: string; rows: number; document?: LabelDocument | null; backup: string; warnings: string[]; activityDelta?: AnnotationActivity | null };
 export type RepairBatchReply = { results: RepairBatchItem[]; error?: { code: string; message: string } | null; failedFileId?: string | null; stopped: boolean };
-export type SavedLabels = { document: LabelDocument; warnings: string[]; activity?: AnnotationActivity[] | null };
+export type SavedLabels = { document: LabelDocument; documentError?: string | null; warnings: string[]; activity?: AnnotationActivity[] | null };
 export type Boot = {
   ioCapabilities?: import("./io-concurrency").IoCapabilities;
   migrationRecovery?: string | null;

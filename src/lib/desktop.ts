@@ -332,7 +332,7 @@ const demo: DesktopClient = {
   stop: async () => {},
   playback: async () => ({ playing: false, position: 0, error: null }),
   saveConfig: async (value) => {
-    if ((value.annotation?.format ?? "txt") !== "txt" || value.annotation?.directory) throw new Error("浏览器演示不支持标注文件格式与保存目录，请在桌面应用中设置");
+    if ((value.annotation?.format ?? "txt") !== "txt" || value.annotation?.directory || value.annotation?.saveDirectory || value.annotation?.readLocations?.some(location => location.directory || location.depth) || (value.annotation?.readLocations?.length ?? 1) !== 1) throw new Error("浏览器演示不支持标注文件格式与读取／保存目录，请在桌面应用中设置");
   },
   configurePlayback: async () => {},
   analyze: async (fileId, start, end, pixels, spectral) => {

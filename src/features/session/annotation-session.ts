@@ -1,3 +1,4 @@
+import { storageIdentity } from "../settings/annotation-storage";
 import { RepairBatchError, type RepairBatchControl, type RepairEntry } from "../checks/repair-batch";
 import { errorText } from "../../lib/errors";
 import { t } from "../../lib/i18n";
@@ -789,10 +790,10 @@ export class AnnotationSession {
       if (active) { this.edits = []; this.cursor = 0; }
       this.patch({
         activity: result.activity ?? this.state.activity,
-        opened: active && this.state.opened ? { ...this.state.opened, document: result.document, documentError: null } : this.state.opened,
-        files: this.state.files.map(file => file.id === fileId ? { ...file, summary: { rows: 0, duration: file.summary?.duration ?? null, error: null } } : file),
-        counts: { ...this.state.counts, [fileId]: 0 },
-        fileErrors: { ...this.state.fileErrors, [fileId]: undefined },
+        opened: active && this.state.opened ? { ...this.state.opened, document: result.documentError ? null : result.document, documentError: result.documentError ?? null } : this.state.opened,
+        files: this.state.files.map(file => file.id === fileId ? { ...file, summary: { rows: result.document.rows.length, duration: file.summary?.duration ?? null, error: result.documentError ?? null } } : file),
+        counts: { ...this.state.counts, [fileId]: result.document.rows.length },
+        fileErrors: { ...this.state.fileErrors, [fileId]: result.documentError ?? undefined },
         ...(active ? { selected: null, ...this.historyState() } : {}),
         documentVersion: this.state.documentVersion + 1,
         notice: result.warnings.join("；") || "标注文件已删除",
@@ -894,7 +895,7 @@ export class AnnotationSession {
   async configure(config: AppConfig): Promise<Outcome> {
     if (this.state.boot?.migrationRecovery) return this.fail({code:"MigrationRecoveryRequired",message:this.state.boot.migrationRecovery});
     if (this.configBusy) return this.fail(new Error("配置正在保存"));
-    const storageChanged = JSON.stringify([this.state.boot?.config.annotation?.format ?? "txt", this.state.boot?.config.annotation?.directory ?? null]) !== JSON.stringify([config.annotation?.format ?? "txt", config.annotation?.directory ?? null]);
+    const storageChanged = storageIdentity(this.state.boot?.config.annotation) !== storageIdentity(config.annotation);
     if (storageChanged && (this.state.draft || this.state.phase !== "idle")) return this.fail(new Error("请先完成当前操作，保存或放弃标注编辑。"));
     this.configBusy = true;
     this.patch({ configuring: true });

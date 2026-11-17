@@ -7,12 +7,23 @@ use crate::{
 use std::collections::{BTreeMap, VecDeque};
 const CELL: usize = 256;
 const BUDGET: usize = 16 * 1024 * 1024;
-#[derive(Default)]
 pub(crate) struct PeakCache {
     cells: BTreeMap<usize, Vec<[f32; 2]>>,
     order: VecDeque<usize>,
+    budget: usize,
+    cell_bytes: usize,
+}
+impl Default for PeakCache {
+    fn default() -> Self { Self { cells: BTreeMap::new(), order: VecDeque::new(), budget: BUDGET, cell_bytes: 0 } }
 }
 impl PeakCache {
+    pub fn cached_bytes(&self) -> usize { self.cells.len() * self.cell_bytes }
+    pub fn set_budget(&mut self, bytes: usize) {
+        self.budget = bytes;
+        while self.cached_bytes() > bytes {
+            if let Some(old) = self.order.pop_front() { self.cells.remove(&old); } else { break; }
+        }
+    }
     pub fn peaks(
         &mut self,
         reader: &mut FrameReader<'_>,
@@ -26,7 +37,8 @@ impl PeakCache {
         let last = range.end;
         let width = width.min(last - first);
         let mut output = vec![vec![[f32::INFINITY, f32::NEG_INFINITY]; width]; tracks];
-        let capacity = (BUDGET / (tracks * 8 + 96)).max(BLOCK_FRAMES / CELL);
+        self.cell_bytes = tracks * 8 + 96;
+        let capacity = (self.budget / self.cell_bytes).max(BLOCK_FRAMES / CELL);
         for (bin, (start, end)) in (0..width)
             .map(|bin| {
                 (

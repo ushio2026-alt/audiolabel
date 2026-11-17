@@ -110,7 +110,7 @@
   gap: 6px;
   align-items: center;
   padding: 10px 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--settings-group-divider);
 }
 .shortcut-row > span:first-child {
   flex: 1;
@@ -422,3 +422,10 @@
 
 .annotation-directory-setting { display: grid; gap: 6px; min-width: 0; }
 .annotation-directory-setting > div { display: flex; gap: 4px; flex-wrap: wrap; }
+
+.annotation-read-locations { display: grid; gap: 10px; min-width: 0; }
+.annotation-read-location { display: grid; gap: 6px; min-width: 0; padding-bottom: 8px; border-bottom: 1px solid var(--settings-group-divider); }
+.annotation-location-actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.annotation-location-actions label { display: flex; gap: 6px; align-items: center; margin-right: auto; }
+.settings-field .annotation-location-actions input { width: 64px; }
+.annotation-read-locations > .button { justify-self: start; }

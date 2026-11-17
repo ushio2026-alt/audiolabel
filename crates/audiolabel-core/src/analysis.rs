@@ -57,6 +57,7 @@ pub struct AnalysisRequest {
     pub window_size: usize,
     pub zero_padding: usize,
 }
+#[derive(Clone)]
 struct Transform {
     key: (usize, usize),
     window: Vec<f32>,
@@ -66,14 +67,120 @@ struct Transform {
     scratch: Vec<Complex<f32>>,
 }
 /// A session owns the immutable source, plans, LRU and cancellation boundary.
-/// It is replaced on successful file open, never shared across workspaces/files.
+/// Retained for the same immutable file identity; documents and workspace state are never cached here.
 pub struct Analyzer {
     audio: AudioData,
     transform: Option<Transform>,
     columns: BTreeMap<usize, Arc<Vec<u8>>>,
     lru: VecDeque<usize>,
     bytes: usize,
+    cache_budget: usize,
+    workers: usize,
     peaks: crate::peak_cache::PeakCache,
+}
+impl Transform {
+    fn column(
+        &mut self,
+        reader: &mut crate::audio::FrameReader<'_>,
+        frames: usize,
+        tracks: usize,
+        center: usize,
+        check: &(dyn Fn() -> Result<()> + Sync),
+    ) -> Result<Arc<Vec<u8>>> {
+        let window_size = self.window.len();
+        let fft_size = self.buffer.len();
+        let bins = fft_size / 2 + 1;
+        let window_start = center.saturating_sub(window_size / 2).min(frames);
+        let window_end = (center + window_size / 2).min(frames);
+        // Read/interleave once per center, not once per channel.
+        let block = reader.read(window_start, window_end - window_start)?;
+        let mut values = Vec::with_capacity(bins * tracks);
+        for track in 0..tracks {
+            check()?;
+            let samples = if tracks == 1 {
+                &block.samples
+            } else {
+                &block.source_samples[track]
+            };
+            self.buffer.fill(Complex::default());
+            let padding = (fft_size - window_size) / 2;
+            for (i, &weight) in self.window.iter().enumerate() {
+                let source = center as isize + i as isize - (window_size / 2) as isize;
+                let sample = if source < 0 {
+                    0.0
+                } else {
+                    samples
+                        .get((source as usize).wrapping_sub(window_start))
+                        .copied()
+                        .unwrap_or(0.0)
+                };
+                self.buffer[padding + i].re = sample * weight;
+            }
+            self.fft
+                .process_with_scratch(&mut self.buffer, &mut self.scratch);
+            for (i, value) in self.buffer[..bins].iter().enumerate() {
+                let factor = if i == 0 || i == bins - 1 { 1.0 } else { 2.0 };
+                let amplitude = value.norm() * factor / self.normalization;
+                let db = (20.0 * amplitude.max(1e-8).log10()).clamp(FLOOR_DB, 0.0);
+                values.push(((db - FLOOR_DB) / -FLOOR_DB * 255.0).round() as u8);
+            }
+        }
+        check()?;
+        Ok(Arc::new(values))
+    }
+}
+fn parallel_columns(
+    audio: &AudioData,
+    transform: &Transform,
+    centers: &[usize],
+    workers: usize,
+    check: &(dyn Fn() -> Result<()> + Sync),
+) -> Result<BTreeMap<usize, Arc<Vec<u8>>>> {
+    std::thread::scope(|scope| {
+        let mut jobs = Vec::new();
+        for chunk in centers.chunks(centers.len().div_ceil(workers)) {
+            let mut transform = transform.clone();
+            jobs.push(
+                std::thread::Builder::new()
+                    .name("spectrum-fft".into())
+                    .spawn_scoped(scope, move || {
+                        let mut reader = audio.reader()?;
+                        chunk
+                            .iter()
+                            .map(|&center| {
+                                check()?;
+                                transform
+                                    .column(
+                                        &mut reader,
+                                        audio.frame_count(),
+                                        audio.channels as usize,
+                                        center,
+                                        check,
+                                    )
+                                    .map(|column| (center, column))
+                            })
+                            .collect::<Result<Vec<_>>>()
+                    })?,
+            );
+        }
+        let mut columns = BTreeMap::new();
+        for job in jobs {
+            columns.extend(
+                job.join()
+                    .map_err(|_| AppError::new("Analysis", "并行频谱计算未完成，请重试"))??,
+            );
+        }
+        Ok(columns)
+    })
+}
+/// Automatic mode leaves CPU capacity for playback and interaction; explicit values are hardware bounded.
+pub fn analysis_workers(configured: usize) -> usize {
+    let processors = std::thread::available_parallelism().map_or(1, |value| value.get());
+    if configured == 0 {
+        processors.saturating_sub(2).clamp(1, 4)
+    } else {
+        configured.clamp(1, processors.min(16))
+    }
 }
 impl Analyzer {
     pub fn new(audio: AudioData) -> Self {
@@ -83,13 +190,72 @@ impl Analyzer {
             columns: BTreeMap::new(),
             lru: VecDeque::new(),
             bytes: 0,
+            cache_budget: CACHE_BYTES,
+            workers: 1,
             peaks: Default::default(),
+        }
+    }
+    pub fn set_workers(&mut self, configured: usize) {
+        self.workers = analysis_workers(configured);
+    }
+    /// Build the opening overview through the same exact peak cache used by later viewports.
+    pub fn snapshot_with_check(
+        &mut self,
+        bins: usize,
+        check: &dyn Fn() -> Result<()>,
+    ) -> Result<crate::audio::AudioSnapshot> {
+        let audio = self.audio.clone();
+        let frames = audio.frame_count();
+        if frames == 0 {
+            return Err(AppError::new("InvalidRange", "波形读取范围或峰值数量无效"));
+        }
+        let tracks = if audio.channels > 1 {
+            audio.channels as usize + 1
+        } else {
+            1
+        };
+        let peaks = self.peaks.peaks(
+            &mut audio.reader()?,
+            0..frames,
+            bins.clamp(1, 8192),
+            frames,
+            tracks,
+            check,
+        )?;
+        let mut peaks = peaks.into_iter();
+        Ok(crate::audio::AudioSnapshot {
+            sample_rate: audio.sample_rate,
+            channels: audio.channels,
+            frame_count: frames,
+            duration: audio.duration(),
+            source: audio.source.clone(),
+            peaks: peaks.next().unwrap_or_default(),
+            channel_peaks: peaks.collect(),
+        })
+    }
+    pub fn cached_bytes(&self) -> usize {
+        self.bytes + self.columns.len() * 112 + self.peaks.cached_bytes()
+    }
+    pub fn set_cache_budget(&mut self, bytes: usize) {
+        self.cache_budget = bytes * 4 / 5;
+        self.peaks.set_budget(bytes / 5);
+        self.trim_columns();
+    }
+    fn trim_columns(&mut self) {
+        while self.bytes + self.columns.len() * 112 > self.cache_budget {
+            if let Some(old) = self.lru.pop_front() {
+                if let Some(column) = self.columns.remove(&old) {
+                    self.bytes -= column.len();
+                }
+            } else {
+                break;
+            }
         }
     }
     pub fn analyze(
         &mut self,
         request: AnalysisRequest,
-        check: &dyn Fn() -> Result<()>,
+        check: &(dyn Fn() -> Result<()> + Sync),
     ) -> Result<Analysis> {
         let AnalysisRequest {
             start,
@@ -121,11 +287,23 @@ impl Analyzer {
             return Err(AppError::new("InvalidView", "分析范围内没有采样帧"));
         }
         // Opening a reader checks streamed-file identity even on an all-cache-hit request.
-        let mut reader = self.audio.reader()?;
+        let audio = self.audio.clone();
+        let mut reader = audio.reader()?;
         let count = last - first;
         let width = pixels.clamp(32, 4096);
-        let tracks = if self.audio.channels > 1 { self.audio.channels as usize + 1 } else { 1 };
-        let peaks = self.peaks.peaks(&mut reader, first..last, width.min(count), self.audio.frame_count(), tracks, check)?;
+        let tracks = if self.audio.channels > 1 {
+            self.audio.channels as usize + 1
+        } else {
+            1
+        };
+        let peaks = self.peaks.peaks(
+            &mut reader,
+            first..last,
+            width.min(count),
+            self.audio.frame_count(),
+            tracks,
+            check,
+        )?;
         let mut result = peaks
             .into_iter()
             .map(|peaks| Analysis {
@@ -147,7 +325,9 @@ impl Analyzer {
             // Use the view span, not outward-rounded endpoints: a fractional pan
             // must not switch the entire FFT lattice by a single sample. Three
             // guard columns cover rounding and both outside viewport edges.
-            let span_frames = ((end - start) * self.audio.sample_rate as f64).round().max(1.0) as usize;
+            let span_frames = ((end - start) * self.audio.sample_rate as f64)
+                .round()
+                .max(1.0) as usize;
             let hop = span_frames.div_ceil(max_columns - 3).max(1);
             let first_center = first / hop * hop;
             let last_center = last.div_ceil(hop) * hop;
@@ -190,6 +370,21 @@ impl Analyzer {
                     resolution_limited: max_columns < width,
                 });
             }
+            let missing = (0..columns)
+                .map(|col| first_center + col * hop)
+                .filter(|center| !self.columns.contains_key(center))
+                .collect::<Vec<_>>();
+            let mut prepared = if self.workers > 1 && missing.len() >= 32 {
+                parallel_columns(
+                    &audio,
+                    self.transform.as_ref().unwrap(),
+                    &missing,
+                    self.workers,
+                    check,
+                )?
+            } else {
+                BTreeMap::new()
+            };
             for col in 0..columns {
                 check()?;
                 let center = first_center + col * hop;
@@ -198,60 +393,24 @@ impl Analyzer {
                     self.lru.retain(|&key| key != center);
                     value.clone()
                 } else {
-                    let window_start = center
-                        .saturating_sub(window_size / 2)
-                        .min(self.audio.frame_count());
-                    let window_end = (center + window_size / 2).min(self.audio.frame_count());
-                    // Read/interleave once per center, not once per channel.
-                    let block = reader.read(window_start, window_end - window_start)?;
-                    let t = self.transform.as_mut().unwrap();
-                    let mut values = Vec::with_capacity(bins * tracks);
-                    for track in 0..tracks {
-                        check()?;
-                        let samples = if tracks == 1 {
-                            &block.samples
-                        } else {
-                            &block.source_samples[track]
-                        };
-                        t.buffer.fill(Complex::default());
-                        let padding = (fft_size - window_size) / 2;
-                        for (i, &weight) in t.window.iter().enumerate() {
-                            let source = center as isize + i as isize - (window_size / 2) as isize;
-                            let sample = if source < 0 {
-                                0.0
-                            } else {
-                                samples
-                                    .get((source as usize).wrapping_sub(window_start))
-                                    .copied()
-                                    .unwrap_or(0.0)
-                            };
-                            t.buffer[padding + i].re = sample * weight;
-                        }
-                        t.fft.process_with_scratch(&mut t.buffer, &mut t.scratch);
-                        for (i, value) in t.buffer[..bins].iter().enumerate() {
-                            let factor = if i == 0 || i == bins - 1 { 1.0 } else { 2.0 };
-                            let amplitude = value.norm() * factor / t.normalization;
-                            let db = (20.0 * amplitude.max(1e-8).log10()).clamp(FLOOR_DB, 0.0);
-                            values.push(((db - FLOOR_DB) / -FLOOR_DB * 255.0).round() as u8);
-                        }
-                    }
+                    let value = match prepared.remove(&center) {
+                        Some(value) => value,
+                        None => self.transform.as_mut().unwrap().column(
+                            &mut reader,
+                            self.audio.frame_count(),
+                            tracks,
+                            center,
+                            check,
+                        )?,
+                    };
                     check()?; // Only publish complete columns after cancellation validation.
                     work.computed_columns += 1;
-                    let value = Arc::new(values);
                     self.bytes += value.len();
                     self.columns.insert(center, value.clone());
                     value
                 };
                 self.lru.push_back(center);
-                while self.bytes > CACHE_BYTES {
-                    if let Some(old) = self
-                        .lru
-                        .pop_front()
-                        .and_then(|key| self.columns.remove(&key))
-                    {
-                        self.bytes -= old.len();
-                    }
-                }
+                self.trim_columns();
                 for (track, analysis) in result.iter_mut().skip(offset).enumerate() {
                     analysis
                         .spectrum
@@ -288,7 +447,7 @@ pub fn analyze_with_check(
     pixels: usize,
     spectral: bool,
     fft_size: Option<usize>,
-    check: &dyn Fn() -> Result<()>,
+    check: &(dyn Fn() -> Result<()> + Sync),
 ) -> Result<Analysis> {
     Analyzer::new(audio.clone()).analyze(
         AnalysisRequest {
@@ -320,11 +479,30 @@ mod tests {
     fn fractional_pan_keeps_the_same_fft_lattice() {
         let mut analyzer = Analyzer::new(signal(vec![0.0; 16000 * 5]));
         let span = 1022.0 * 17.0 / 16000.0;
-        let request = AnalysisRequest { start: 0.0, end: span, pixels: 1024, spectral: true, window_size: 4096, zero_padding: 2 };
+        let request = AnalysisRequest {
+            start: 0.0,
+            end: span,
+            pixels: 1024,
+            spectral: true,
+            window_size: 4096,
+            zero_padding: 2,
+        };
         let first = analyzer.analyze(request, &|| Ok(())).unwrap();
         let start = 0.1000001;
-        let next = analyzer.analyze(AnalysisRequest { start, end: start + span, ..request }, &|| Ok(())).unwrap();
-        assert_eq!(first.spectrum.as_ref().unwrap().frame_step, next.spectrum.as_ref().unwrap().frame_step);
+        let next = analyzer
+            .analyze(
+                AnalysisRequest {
+                    start,
+                    end: start + span,
+                    ..request
+                },
+                &|| Ok(()),
+            )
+            .unwrap();
+        assert_eq!(
+            first.spectrum.as_ref().unwrap().frame_step,
+            next.spectrum.as_ref().unwrap().frame_step
+        );
         assert!(next.work.reused_columns > next.work.computed_columns * 8);
     }
     #[test]
@@ -332,12 +510,28 @@ mod tests {
         let mut audio = signal(vec![0.0; 16000 * 10]);
         audio.channels = 4;
         audio.source_samples = (0..4).map(|_| audio.samples.clone()).collect();
-        let result = Analyzer::new(audio).analyze(AnalysisRequest {
-            start: 0.0, end: 10.0, pixels: 1024, spectral: true,
-            window_size: 4096, zero_padding: 2,
-        }, &|| Ok(())).unwrap();
-        let columns = result.channel_analyses[0].spectrum.as_ref().unwrap().columns;
-        assert!(columns >= 1000, "1024px view received only {columns} time columns");
+        let result = Analyzer::new(audio)
+            .analyze(
+                AnalysisRequest {
+                    start: 0.0,
+                    end: 10.0,
+                    pixels: 1024,
+                    spectral: true,
+                    window_size: 4096,
+                    zero_padding: 2,
+                },
+                &|| Ok(()),
+            )
+            .unwrap();
+        let columns = result.channel_analyses[0]
+            .spectrum
+            .as_ref()
+            .unwrap()
+            .columns;
+        assert!(
+            columns >= 1000,
+            "1024px view received only {columns} time columns"
+        );
     }
 
     #[test]
@@ -474,7 +668,7 @@ mod tests {
 #[cfg(test)]
 mod audacity_alignment_tests {
     use super::*;
-    use std::cell::Cell;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     fn tone(hz: f32) -> AudioData {
         AudioData {
             samples: Arc::new(
@@ -600,10 +794,9 @@ mod audacity_alignment_tests {
     fn cancellation_keeps_complete_cached_columns_without_publishing_partial_results() {
         let audio = tone(1000.0);
         let mut session = Analyzer::new(audio.clone());
-        let checks = Cell::new(0);
+        let checks = AtomicUsize::new(0);
         let result = session.analyze(request(), &|| {
-            checks.set(checks.get() + 1);
-            if checks.get() > 20 {
+            if checks.fetch_add(1, Ordering::Relaxed) >= 20 {
                 Err(AppError::new("Cancelled", "test"))
             } else {
                 Ok(())
@@ -659,26 +852,159 @@ mod peak_cache_tests {
     #[test]
     fn cached_waveforms_match_exact_reads_across_channels_boundaries_and_revisits() {
         let path = tempfile::NamedTempFile::new().unwrap();
-        let mut wav = hound::WavWriter::create(path.path(), hound::WavSpec {
-            channels: 4, sample_rate: 16000, bits_per_sample: 16,
-            sample_format: hound::SampleFormat::Int,
-        }).unwrap();
+        let mut wav = hound::WavWriter::create(
+            path.path(),
+            hound::WavSpec {
+                channels: 4,
+                sample_rate: 16000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
         for frame in 0..50001usize {
             for channel in 0..4usize {
-                wav.write_sample(((frame * 7919 + channel * 1237) % 65536) as i16).unwrap();
+                wav.write_sample(((frame * 7919 + channel * 1237) % 65536) as i16)
+                    .unwrap();
             }
         }
         wav.finalize().unwrap();
         let audio = crate::audio::load(path.path(), 0).unwrap();
         let mut analyzer = Analyzer::new(audio.clone());
-        for (first, last, pixels) in [(0,50001,1024), (137,49989,4096), (255,257,32), (256,1024,32), (1023,49999,512), (0,50001,1024)] {
-            let result = analyzer.analyze(AnalysisRequest { start: first as f64 / 16000.0,
-                end: last as f64 / 16000.0, pixels, spectral: false, window_size:4096, zero_padding:1 }, &|| Ok(())).unwrap();
+        for (first, last, pixels) in [
+            (0, 50001, 1024),
+            (137, 49989, 4096),
+            (255, 257, 32),
+            (256, 1024, 32),
+            (1023, 49999, 512),
+            (0, 50001, 1024),
+        ] {
+            let result = analyzer
+                .analyze(
+                    AnalysisRequest {
+                        start: first as f64 / 16000.0,
+                        end: last as f64 / 16000.0,
+                        pixels,
+                        spectral: false,
+                        window_size: 4096,
+                        zero_padding: 1,
+                    },
+                    &|| Ok(()),
+                )
+                .unwrap();
             // Match the actual outward-rounded sample interval returned by the interface.
-            let expected = audio.reader().unwrap().peaks((result.start*16000.0).round() as usize,
-                (result.end*16000.0).round() as usize, result.peaks.len(), &|| Ok(())).unwrap();
+            let expected = audio
+                .reader()
+                .unwrap()
+                .peaks(
+                    (result.start * 16000.0).round() as usize,
+                    (result.end * 16000.0).round() as usize,
+                    result.peaks.len(),
+                    &|| Ok(()),
+                )
+                .unwrap();
             assert_eq!(result.peaks, expected[0]);
-            for (channel, data) in result.channel_analyses.iter().enumerate() { assert_eq!(data.peaks, expected[channel+1]); }
+            for (channel, data) in result.channel_analyses.iter().enumerate() {
+                assert_eq!(data.peaks, expected[channel + 1]);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod parallel_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    #[test]
+    fn parallel_spectrum_is_byte_identical_for_streamed_boundaries_and_cancel_does_not_publish() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("parallel.wav");
+        let mut wav = hound::WavWriter::create(
+            &path,
+            hound::WavSpec {
+                channels: 3,
+                sample_rate: 16000,
+                bits_per_sample: 16,
+                sample_format: hound::SampleFormat::Int,
+            },
+        )
+        .unwrap();
+        for frame in 0..32001 {
+            for channel in 0..3 {
+                wav.write_sample(((frame * (channel + 1)) % 32000) as i16)
+                    .unwrap();
+            }
+        }
+        wav.finalize().unwrap();
+        let audio = crate::audio::load(&path, 0).unwrap();
+        let request = AnalysisRequest {
+            start: 0.,
+            end: audio.duration(),
+            pixels: 128,
+            spectral: true,
+            window_size: 4096,
+            zero_padding: 2,
+        };
+        let mut serial = Analyzer::new(audio.clone());
+        let expected = serial.analyze(request, &|| Ok(())).unwrap();
+        let mut parallel = Analyzer::new(audio.clone());
+        parallel.set_workers(4);
+        let actual = parallel.analyze(request, &|| Ok(())).unwrap();
+        for (a, b) in actual
+            .channel_analyses
+            .iter()
+            .zip(&expected.channel_analyses)
+        {
+            assert_eq!(a.peaks, b.peaks);
+            assert_eq!(
+                a.spectrum.as_ref().unwrap().magnitudes,
+                b.spectrum.as_ref().unwrap().magnitudes
+            );
+        }
+        assert_eq!(
+            parallel
+                .analyze(request, &|| Ok(()))
+                .unwrap()
+                .work
+                .computed_columns,
+            0
+        );
+        let mut cold = Analyzer::new(audio.clone());
+        cold.set_workers(4);
+        cold.snapshot_with_check(128, &|| Ok(())).unwrap();
+        let calls = AtomicUsize::new(0);
+        assert_eq!(
+            cold.analyze(request, &|| {
+                if (analysis_workers(4) == 1
+                    || std::thread::current().name() == Some("spectrum-fft"))
+                    && calls.fetch_add(1, Ordering::Relaxed) > 20
+                {
+                    Err(AppError::new("Cancelled", "test"))
+                } else {
+                    Ok(())
+                }
+            })
+            .err()
+            .unwrap()
+            .code,
+            "Cancelled"
+        );
+        let recovered = cold.analyze(request, &|| Ok(())).unwrap();
+        for (a, b) in recovered
+            .channel_analyses
+            .iter()
+            .zip(&expected.channel_analyses)
+        {
+            assert_eq!(
+                a.spectrum.as_ref().unwrap().magnitudes,
+                b.spectrum.as_ref().unwrap().magnitudes
+            );
+        }
+        for bins in [32, 333, 2048] {
+            let direct = audio.snapshot(bins).unwrap();
+            let cached = parallel.snapshot_with_check(bins, &|| Ok(())).unwrap();
+            assert_eq!(direct.peaks, cached.peaks);
+            assert_eq!(direct.channel_peaks, cached.channel_peaks);
         }
     }
 }
