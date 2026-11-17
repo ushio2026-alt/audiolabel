@@ -5,7 +5,7 @@ import { errorText } from "../../lib/errors";
 import { native } from "../../lib/desktop";
 import { t } from "../../lib/i18n";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/controls";
+import { IconButton, Input } from "../../components/ui/controls";
 import { annotationStorage } from "./annotation-storage";
 type Annotation = NonNullable<AppConfig["annotation"]>;
 type Props = { value: Annotation | undefined; onChange: (value: Annotation) => void; onError: (error: string) => void; mode: "read" | "save" };
@@ -35,10 +35,10 @@ export function AnnotationLocationSettings({ value, onChange, onError, mode }: P
         onChange={event => replace(index, { directory: event.target.value || null })} />
       <div className="annotation-location-actions">
         <label>{t("读取深度")}<Input aria-label={`${t("读取深度")} ${index + 1}`} type="number" min={0} max={16} step={1} value={location.depth} onChange={event => replace(index, { depth: Number(event.target.value) })} /></label>
-        <Button size="small" variant="outline" disabled={!native} aria-label={`${t("选择目录")} ${index + 1}`} onClick={() => void choose(location.directory, directory => replace(index, { directory }))}><FolderOpen size={14} /></Button>
-        <Button size="small" variant="ghost" disabled={index === 0} aria-label={`${t("上移读取位置")} ${index + 1}`} onClick={() => move(index, -1)}><ArrowUp size={14} /></Button>
-        <Button size="small" variant="ghost" disabled={index === locations.length - 1} aria-label={`${t("下移读取位置")} ${index + 1}`} onClick={() => move(index, 1)}><ArrowDown size={14} /></Button>
-        <Button size="small" variant="ghost" disabled={locations.length === 1} aria-label={`${t("删除读取位置")} ${index + 1}`} onClick={() => update({ readLocations: locations.filter((_, i) => i !== index) })}><Trash2 size={14} /></Button>
+        <IconButton variant="outline" disabled={!native} label={`${t("选择目录")} ${index + 1}`} onClick={() => void choose(location.directory, directory => replace(index, { directory }))}><FolderOpen size={14} /></IconButton>
+        <IconButton disabled={index === 0} label={`${t("上移读取位置")} ${index + 1}`} onClick={() => move(index, -1)}><ArrowUp size={14} /></IconButton>
+        <IconButton disabled={index === locations.length - 1} label={`${t("下移读取位置")} ${index + 1}`} onClick={() => move(index, 1)}><ArrowDown size={14} /></IconButton>
+        <IconButton disabled={locations.length === 1} label={`${t("删除读取位置")} ${index + 1}`} onClick={() => update({ readLocations: locations.filter((_, i) => i !== index) })}><Trash2 size={14} /></IconButton>
       </div>
     </div>)}
     <Button size="small" variant="outline" disabled={locations.length >= 8} onClick={() => update({ readLocations: [...locations, { directory: null, depth: 0 }] })}><Plus size={14} />{t("添加读取位置")}</Button>

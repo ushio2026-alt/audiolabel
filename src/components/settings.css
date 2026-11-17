@@ -245,7 +245,12 @@
   border-bottom: 0;
 }
 .shortcut-tools > .search-input {
-  flex: 1 1 200px;
+  flex: 1 1 160px;
+  min-width: min(160px, 100%);
+}
+.shortcut-tools > .button {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .shortcut-row {
   flex-wrap: wrap;
@@ -420,12 +425,31 @@
   color: var(--text);
 }
 
-.annotation-directory-setting { display: grid; gap: 6px; min-width: 0; }
-.annotation-directory-setting > div { display: flex; gap: 4px; flex-wrap: wrap; }
-
-.annotation-read-locations { display: grid; gap: 10px; min-width: 0; }
-.annotation-read-location { display: grid; gap: 6px; min-width: 0; padding-bottom: 8px; border-bottom: 1px solid var(--settings-group-divider); }
-.annotation-location-actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.annotation-location-actions label { display: flex; gap: 6px; align-items: center; margin-right: auto; }
-.settings-field .annotation-location-actions input { width: 64px; }
+.annotation-directory-setting,
+.annotation-read-location {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+.settings-field .annotation-directory-setting > .input,
+.settings-field .annotation-read-location > .input {
+  flex: 1 1 140px;
+  min-width: min(140px, 100%);
+  width: auto;
+}
+.annotation-directory-setting > div,
+.annotation-location-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.annotation-directory-setting .button,
+.annotation-location-actions .button { flex-shrink: 0; white-space: nowrap; }
+.annotation-read-locations { display: grid; gap: 8px; min-width: 0; }
+.annotation-read-location { padding-bottom: 8px; border-bottom: 1px solid var(--settings-group-divider); }
+.annotation-location-actions label { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.settings-field .annotation-location-actions input { width: 56px; flex-shrink: 0; }
 .annotation-read-locations > .button { justify-self: start; }
