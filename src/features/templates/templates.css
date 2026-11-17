@@ -612,8 +612,10 @@
 .template-manager .template-settings-select { width: 100%; justify-content: flex-start; margin-bottom: 10px; }
 .template-settings-select[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); }
 .template-property-section:first-child { border-top: 0; padding-top: 0; }
-.template-identity { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); }
-.template-identity code { flex-basis: 100%; overflow-wrap: anywhere; }
+.template-identity { color: var(--muted); }
+.template-identity-label { display: inline-flex; align-items: center; gap: 6px; }
+.template-identity-label > span { display: flex; flex-shrink: 0; }
+.template-identity code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .template-identity .input { width: 100%; }
 .template-marker-preview { display: block; border-left: 3px solid var(--accent); padding: 8px 12px; background: var(--accent-soft); overflow-wrap: anywhere; }
 .template-preview-column { display: flex; flex-direction: column; overflow: hidden; }

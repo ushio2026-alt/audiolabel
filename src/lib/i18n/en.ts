@@ -1,4 +1,9 @@
 export const english: Record<string, string> = {
+  "取消全选": "Clear all",
+  "全选": "Select all",
+  "未选择通道": "No channels selected",
+  "点击通道名切换选择；拖选跨通道；Shift 点击添加连续通道": "Click a channel name to toggle it; drag across channels; Shift-click to add a range",
+  "请至少选择一个通道后播放。": "Select at least one channel before playback.",
   "左侧": "Left",
   "上方": "Above",
   "模板设置": "Template settings",

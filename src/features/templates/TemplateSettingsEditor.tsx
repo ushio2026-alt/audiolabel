@@ -13,20 +13,23 @@ export function TemplateSettingsEditor({ template, row, saved, onChange }: {
       <span>{t("模板名称")}</span>
       <Input value={template.name} maxLength={100} onChange={e => onChange(next => { next.name = e.target.value; })} />
     </label>
-    <div className="template-identity">
-      <span>{t("模板 ID")}</span>
-      <Tooltip content={t("同一模板的修订共享 ID；ID 与修订号共同确定版本。复制为独立模板会生成新 ID。") }>
-        <span tabIndex={0} role="img" aria-label={t("模板身份说明")}><Info size={14} /></span>
-      </Tooltip>
-      {saved ? <code>{template.id}</code> : <Input aria-label={t("模板 ID")} maxLength={80} value={template.id}
+    <div className="template-property-label template-identity">
+      <span className="template-identity-label">{t("模板 ID")}
+        <Tooltip content={t("同一模板的修订共享 ID；ID 与修订号共同确定版本。复制为独立模板会生成新 ID。") }>
+          <span tabIndex={0} role="img" aria-label={t("模板身份说明")}><Info size={14} /></span>
+        </Tooltip>
+      </span>
+      {saved ? <Tooltip content={template.id}><code tabIndex={0}>{template.id}</code></Tooltip> : <Input aria-label={t("模板 ID")} maxLength={80} value={template.id}
         onChange={e => onChange(next => { next.id = e.target.value; })} />}
     </div>
     <section className="template-property-section">
-      <h4>{t("绘图区标签")}</h4>
-      <Select label={t("绘图区标签字段")} value={template.presentation?.primaryField ?? ""}
-        options={[{ value: "", label: t("通用标注标签") }, ...orderedFields(template)
-          .filter(field => ["text", "select"].includes(field.kind)).map(field => ({ value: field.key, label: field.label }))]}
-        onChange={value => onChange(next => { next.presentation = { primaryField: value }; })} />
+      <div className="template-property-label">
+        <span>{t("绘图区标签")}</span>
+        <Select label={t("绘图区标签字段")} value={template.presentation?.primaryField ?? ""}
+          options={[{ value: "", label: t("通用标注标签") }, ...orderedFields(template)
+            .filter(field => ["text", "select"].includes(field.kind)).map(field => ({ value: field.key, label: field.label }))]}
+          onChange={value => onChange(next => { next.presentation = { primaryField: value }; })} />
+      </div>
       <span className="template-marker-preview" aria-label={t("绘图区标签预览")}>{labelFor(template, row) || t("标注")}</span>
     </section>
   </>;

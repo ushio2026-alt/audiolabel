@@ -690,7 +690,7 @@ export function TemplateManager({
                           }
                         />
                         <Checkbox
-                          label={t("必填（布尔值“否”也属于已填写）")}
+                          label={t(f.kind === "boolean" ? "必填（布尔值“否”也属于已填写）" : "必填")}
                           checked={f.required}
                           onChange={(required) => updateField({ required })}
                         />

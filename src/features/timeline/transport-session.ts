@@ -1,5 +1,6 @@
 import type { DesktopClient, Playback } from "../../lib/contracts";
 import { errorText } from "../../lib/desktop";
+import { t } from "../../lib/i18n";
 import type { Range } from "./model";
 
 const deviceCommands = new WeakMap<object, Promise<unknown>>();
@@ -96,7 +97,7 @@ export class TransportSession {
     this.publish({ position: bounded[0], nextPosition: null });
   }
   seek(position: number) {
-    this.select([position, position], this.channels);
+    this.select([position, position], this.nextPlayback ? this.nextPlayback.channels : this.channels);
   }
   beginSelection() {
     if (this.pauseOnSelectionChange && (this.state.playing || this.state.starting))
@@ -127,6 +128,11 @@ export class TransportSession {
     if (pending) {
       selection = pending.range;
       channels = pending.channels;
+    }
+    // Omitted channels retain the API's all-channel default; an explicit empty set never plays.
+    if (channels?.length === 0) {
+      this.publish({ error: t("请至少选择一个通道后播放。") });
+      return;
     }
     this.nextPlayback = undefined;
     this.channels = channels ? [...channels] : undefined;

@@ -246,6 +246,10 @@ it("supports all channels, custom channels, missing targets and mono compatibili
   f.session.cancelDraft();
   f.session.setSelectionChannels([]);
   f.session.beginEdit();
+  expect(f.session.getSnapshot().draft).toBeUndefined();
+  expect(f.session.getSnapshot().error?.code).toBe("AnnotationChannelNotSelected");
+  f.session.setSelectionChannels([0, 1, 2, 3]);
+  f.session.beginEdit();
   expect(f.session.getSnapshot().draft).toBeDefined();
   f.session.cancelDraft();
   await f.session.configure({ ...config, annotation: { timePrecision: "milliseconds", selectionChannel: 5 } });

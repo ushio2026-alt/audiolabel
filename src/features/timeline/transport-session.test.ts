@@ -293,3 +293,17 @@ it("ignores invalid positions and restarts from zero when a queued cursor is at 
   expect(client.play).toHaveBeenLastCalledWith("a", 0, 10);
   s.dispose();
 });
+
+it("does not interpret an explicit empty selection as all channels, including pending auditions", async () => {
+  const { client, session } = setup();
+  session.select([2, 4], []);
+  session.seek(1);
+  await session.play([0, 0], [0, 1]);
+  expect(client.play).not.toHaveBeenCalled();
+  expect(session.getSnapshot().playing).toBe(false);
+  expect(session.getSnapshot().error).toContain("选择一个通道");
+  session.select([2, 4], [1]);
+  await session.play([2, 4], [1]);
+  expect(client.play).toHaveBeenLastCalledWith("a", 2, 4, [1]);
+  session.dispose();
+});

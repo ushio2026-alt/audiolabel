@@ -6,7 +6,7 @@ import App from "../../App";
 import { client } from "../../lib/desktop";
 import { defaults, makeRow } from "../../lib/annotation";
 
-it.each(["edit", "multichannel-edit", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
+it.each(["edit", "multichannel-edit", "channel-toggle", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 300));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -45,7 +45,7 @@ it.each(["edit", "multichannel-edit", "reselect", "reselect-cancel", "reselect-b
   let savedRows = [makeRow(boot.template, defaults(boot.template), 1, 2, 8, 16000)];
   vi.spyOn(client, "openAudio").mockImplementation(async id => {
     const opened = await baseOpen(id);
-    return {...opened, audio: {...opened.audio, ...(mode === "multichannel-edit" ? {channels: 4, channelPeaks: Array.from({length: 4}, () => opened.audio.peaks)} : {})}, document:{...opened.document!,rows:structuredClone(savedRows)}};
+    return {...opened, audio: {...opened.audio, ...(["multichannel-edit", "channel-toggle"].includes(mode) ? {channels: 4, channelPeaks: Array.from({length: 4}, () => opened.audio.peaks)} : {})}, document:{...opened.document!,rows:structuredClone(savedRows)}};
   });
   const save = vi.spyOn(client, "saveLabels").mockImplementation(async (_id, _revision, rows) => {
     savedRows = structuredClone(rows);
@@ -54,6 +54,30 @@ it.each(["edit", "multichannel-edit", "reselect", "reselect-cancel", "reselect-b
   try {
     await act(async () => root.render(<App />)); await settle();
     await act(async () => Array.from(host.querySelectorAll("button")).find(b => b.textContent === "加载演示工作区")!.click()); await settle();
+    if (mode === "channel-toggle") {
+      const channel = (n: number) => host.querySelector<HTMLButtonElement>(`[aria-label="选择通道 ${n}"]`)!;
+      const selected = () => [1, 2, 3, 4].map(n => channel(n).getAttribute("aria-pressed") === "true");
+      const all = () => host.querySelector<HTMLButtonElement>('.channel-actions button')!;
+      expect(selected()).toEqual([true, true, true, true]);
+      await act(async () => channel(1).click());
+      expect(selected()).toEqual([false, true, true, true]);
+      await act(async () => channel(2).click());
+      expect(selected()).toEqual([false, false, true, true]);
+      await act(async () => channel(1).click());
+      expect(selected()).toEqual([true, false, true, true]);
+      await act(async () => all().click());
+      expect(selected()).toEqual([true, true, true, true]);
+      expect(all().getAttribute("aria-pressed")).toBe("true");
+      await act(async () => all().click());
+      expect(selected()).toEqual([false, false, false, false]);
+      expect(host.querySelector('.channel-summary')?.textContent).toContain('未选择通道');
+      await act(async () => channel(2).click());
+      expect(selected()).toEqual([false, true, false, false]);
+      await act(async () => channel(4).dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })));
+      expect(selected()).toEqual([false, true, true, true]);
+      expect(save).not.toHaveBeenCalled();
+      return;
+    }
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="定位标注 1"]')!.click());
     const edge = host.querySelector('[aria-label="拖动标注终点"]')!; expect(edge).toBeTruthy();
     expect(host.querySelector('.range-marker.selected')).toBeNull();

@@ -269,8 +269,7 @@ export const AudioTracks = memo(function AudioTracks({
               )}
             </div>
             {selection[1] > selection[0] &&
-              (!selectedChannels.length ||
-                selectedChannels.includes(index)) && (
+              selectedChannels.includes(index) && (
                 <div className="track-selection-layer">
                   <div
                     className="time-selection"

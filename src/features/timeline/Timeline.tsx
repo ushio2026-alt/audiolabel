@@ -261,7 +261,7 @@ export const Timeline = memo(function Timeline({
   const needsSpectrum = channelViews.modes.some(view => view !== "waveform");
   const hasWaveform = channelViews.modes.some(view => view !== "spectrum");
   useLayoutEffect(() => { onWaveformVisibilityChange?.(hasWaveform); }, [hasWaveform, onWaveformVisibilityChange]);
-  const [channelSelection, setChannelSelection] = useState<number[]>([]);
+  const [channelSelection, setChannelSelection] = useState<number[]>(() => Array.from({ length: audio.channels }, (_, index) => index));
   useLayoutEffect(() => { onChannelsChange?.(channelSelection, fileId); }, [channelSelection, fileId, onChannelsChange]);
   const channelAnchor = useRef<number | undefined>(undefined);
   const previousChannels = useRef<number[]>([]);
@@ -272,8 +272,7 @@ export const Timeline = memo(function Timeline({
     const position = channelAtPosition(y, lanes.map(lane => lane.getBoundingClientRect()));
     return Number(lanes[position]?.dataset.audioChannel ?? 0);
   };
-  const selectChannels = (first: number, last: number) => {
-    const channels = channelLayout.range(first, last);
+  const updateChannels = (channels: number[]) => {
     if (
       channels.length === channelSelectionRef.current.length &&
       channels.every((v, i) => v === channelSelectionRef.current[i])
@@ -282,6 +281,7 @@ export const Timeline = memo(function Timeline({
     channelSelectionRef.current = channels;
     setChannelSelection(channels);
   };
+  const selectChannels = (first: number, last: number) => updateChannels(channelLayout.range(first, last));
   const toggleChannel = (
     index: number,
     field: "mutedChannels" | "soloChannels",
@@ -539,10 +539,9 @@ export const Timeline = memo(function Timeline({
       "--reference-line": display.referenceLineColor ?? "var(--default-reference-line)",
     } as CSSProperties}>
       {audio.channels > 1 && channelControlsHost && createPortal(
-        <ChannelSelectionControls channels={channelSelection} annotationChannel={annotationChannel} disabled={disabled} onSelectAll={() => {
+        <ChannelSelectionControls channels={channelSelection} channelCount={audio.channels} annotationChannel={annotationChannel} disabled={disabled} onSelectAll={() => {
           void transport.stop(false);
-          channelSelectionRef.current = [];
-          setChannelSelection([]);
+          updateChannels(channelSelectionRef.current.length === audio.channels ? [] : Array.from({ length: audio.channels }, (_, index) => index));
         }} />,
         channelControlsHost,
       )}
@@ -804,17 +803,17 @@ export const Timeline = memo(function Timeline({
                       disabled={disabled}
                       aria-label={t("选择通道 {0}", [index + 1])}
                       aria-pressed={
-                        channelSelection.length === 0 ||
                         channelSelection.includes(index)
                       }
                       onClick={(e) => {
                         void transport.stop(false);
-                        selectChannels(
-                          e.shiftKey && channelSelection.length
-                            ? channelViews.order.find(channel => channelSelection.includes(channel))!
-                            : index,
-                          index,
-                        );
+                        const current = channelSelectionRef.current;
+                        if (e.shiftKey && current.length) {
+                          const anchor = channelViews.order.find(channel => current.includes(channel))!;
+                          updateChannels([...new Set([...current, ...channelLayout.range(anchor, index)])].sort((a, b) => a - b));
+                        } else {
+                          updateChannels(current.includes(index) ? current.filter(channel => channel !== index) : [...current, index].sort((a, b) => a - b));
+                        }
                       }}
                     >
                       CH{index + 1}

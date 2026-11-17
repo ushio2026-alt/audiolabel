@@ -688,6 +688,9 @@ async fn play_audio(
     end: f64,
     channels: Option<Vec<usize>>,
 ) -> Result<()> {
+    if channels.as_ref().is_some_and(Vec::is_empty) {
+        return Err(AppError::new("NoChannelsSelected", "请至少选择一个通道后播放。"));
+    }
     let audio = {
         let runtime = state
             .runtime

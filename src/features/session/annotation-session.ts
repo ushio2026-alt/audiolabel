@@ -415,7 +415,7 @@ export class AnnotationSession {
     }, 200);
     try {
       const opened = await this.client.openAudio(file.id);
-      this.selectionChannels = [];
+      this.selectionChannels = Array.from({ length: opened.audio.channels }, (_, index) => index);
       this.edits = [];
       this.cursor = 0;
       this.patch({
@@ -467,7 +467,7 @@ export class AnnotationSession {
       selection: [Number(row.start_sec), Number(row.end_sec)],
     });
   }
-  /** Empty means all source channels. Stale views must not change the current file. */
+  /** Explicit source indices; empty means none. Stale views must not change the current file. */
   setSelectionChannels(channels: number[], fileId = this.state.active?.id, audioVersion = this.state.audioVersion) {
     if (audioVersion !== this.state.audioVersion || fileId !== this.state.active?.id || this.state.draft || this.state.phase !== "idle") return;
     const count = this.state.opened?.audio.channels ?? 0;
@@ -483,7 +483,7 @@ export class AnnotationSession {
       this.fail({ code: "AnnotationChannelUnavailable", message: t("当前文件没有 CH{0}，请在设置中更改选区标注通道。", [channel]) });
       return false;
     }
-    if (this.selectionChannels.length && !this.selectionChannels.includes(channel - 1)) {
+    if (!this.selectionChannels.includes(channel - 1)) {
       this.fail({ code: "AnnotationChannelNotSelected", message: t("选区必须包含 CH{0} 才能新增标注；请扩展通道选区。", [channel]) });
       return false;
     }

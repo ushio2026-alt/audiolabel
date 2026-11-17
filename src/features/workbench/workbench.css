@@ -219,10 +219,12 @@
   flex-shrink: 0;
 }
 .editor-heading.has-channel-controls h1 {
-  flex: 0 1 200px;
+  flex: 1 1 0;
+  margin-right: 0;
 }
 .channel-controls-host {
-  flex: 1 0 270px;
+  flex: 0 1 auto;
+  max-width: 55%;
   min-width: 0;
 }
 .channel-actions {
@@ -240,7 +242,7 @@
   padding-inline: 4px;
 }
 .channel-summary {
-  min-width: 24px;
+  min-width: 0;
   max-width: 160px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -248,18 +250,18 @@
 .annotation-channel, .channel-help {
   flex-shrink: 0;
 }
-.channel-hint, .channel-all-compact { display: none; }
+.channel-all-compact { display: none; }
 .channel-help { display: flex; align-items: center; }
-@container (min-width: 950px) {
-  .channel-hint { display: inline; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-}
 @container (max-width: 560px) {
   .channel-all-full { display: none; }
   .channel-all-compact { display: inline; }
   .editor-heading.has-channel-controls { gap: 4px; }
   .editor-heading.has-channel-controls > svg { display: none; }
   .channel-actions { gap: 4px; }
-  .channel-controls-host { flex-basis: 196px; }
+  .channel-summary { max-width: 70px; }
+}
+@container (max-width: 420px) {
+  .channel-summary { display: none; }
 }
 .panel-heading h2 {
   flex: 1;
