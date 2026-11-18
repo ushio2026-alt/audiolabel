@@ -997,3 +997,11 @@
 .operation-file-list + .checks-actions { margin-top: 12px; }
 
 .menu-item[data-danger="true"]:not([data-disabled]) { color: var(--error); }
+
+.date-range-popover { width: max-content; max-width: calc(100vw - 32px); }
+.date-range-calendar { display: grid; gap: 8px; justify-items: center; }
+.date-range-calendar > p { margin: 0; color: var(--muted); }
+.date-range-actions { display: flex; justify-content: flex-end; gap: 8px; width: 100%; }
+.ui-calendar .rdp-range_middle { background: var(--accent-soft); }
+
+.date-range-dialog { width: min(360px, calc(100vw - 32px)); }

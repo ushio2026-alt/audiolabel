@@ -53,6 +53,7 @@ struct State {
     device_tasks: audiolabel_core::tasks::TaskGroup,
     check_tasks: audiolabel_core::tasks::TaskGroup,
     catalog_tasks: audiolabel_core::tasks::TaskGroup,
+    export_tasks: audiolabel_core::tasks::TaskGroup,
     repair_preflight_tasks: audiolabel_core::tasks::TaskGroup,
     repair_runs: Arc<repair_batch::Registry>,
     open_generation: Arc<std::sync::atomic::AtomicU64>,
@@ -86,6 +87,7 @@ struct Bootstrap {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Opened {
+    annotation_modified_ms: Option<u64>,
     audio: AudioSnapshot,
     document: Option<Document>,
     document_error: Option<String>,
@@ -428,6 +430,7 @@ async fn open_audio(state: tauri::State<'_, State>, file_id: String) -> Result<O
         r.analyzer = Some(analyzer);
         r.loaded = Some((file_id, audio));
         Ok(Opened {
+            annotation_modified_ms: r.project.annotation_files().resolve(&expected_path).ok().and_then(|path| audiolabel_core::annotation_dates::modified_ms(&path)),
             audio: snapshot,
             document,
             document_error,
@@ -580,6 +583,31 @@ fn cancel_annotation_repair(state: tauri::State<'_, State>, request_id: String) 
     state.repair_runs.cancel(&request_id)
 }
 
+#[tauri::command]
+async fn export_annotations(state: tauri::State<'_, State>, file_ids: Vec<String>, query: audiolabel_core::statistics::Query, template: audiolabel_core::templates::TemplateRef, destination: Option<String>) -> Result<audiolabel_core::annotation_export::Exported> {
+    let (sources, template, settings, target, limits) = job(&state, "prepare_annotation_export", move |r| {
+        if audiolabel_core::templates::TemplateRef::from(&r.template) != template { return Err(AppError::new("TemplateConflict", "模板已切换，请刷新统计后重试导出")); }
+        let limits = audiolabel_core::statistics::Limits {
+            max_files: r.config["statistics"]["maxFiles"].as_u64().unwrap_or(50_000) as usize,
+            max_group_fields: r.config["statistics"]["maxGroupFields"].as_u64().unwrap_or(4) as usize,
+        };
+        audiolabel_core::statistics::validate_scope_size(file_ids.len(), limits.max_files)?;
+        let settings: audiolabel_core::annotation_export::Settings = serde_json::from_value(r.config.get("annotationExport").cloned().unwrap_or(serde_json::json!({})))?;
+        let target = destination.map(std::path::PathBuf::from).or_else(|| settings.directory.clone()).ok_or_else(|| AppError::new("ExportDirectory", "请先选择标注导出目录"))?;
+        let mut sources = Vec::with_capacity(file_ids.len());
+        let mut path_bytes = 0;
+        for id in file_ids {
+            let audio = r.project.path(&id)?;
+            let labels = r.project.annotation_files().resolve_fresh(&audio)?;
+            path_bytes += audio.as_os_str().len() + labels.as_os_str().len();
+            if path_bytes > 32 * 1024 * 1024 { return Err(AppError::new("ExportLimit", "导出路径超过容量，请缩小范围")); }
+            sources.push(audiolabel_core::annotation_export::Source { audio, labels });
+        }
+        Ok((sources, r.template.clone(), settings, target, limits))
+    }).await?;
+    let input_bytes = sources.iter().map(|s| s.audio.as_os_str().len() + s.labels.as_os_str().len() + 64).sum();
+    state.export_tasks.spawn(input_bytes, Priority::Background, move |context| audiolabel_core::annotation_export::copy_matching(sources, &query, &template, &settings, &target, limits, || context.checkpoint()))?.await
+}
 #[tauri::command]
 async fn export_logs(state: tauri::State<'_, State>, path: String) -> Result<log_export::Exported> {
     job(&state, "export_logs", move |r| {
@@ -1154,6 +1182,7 @@ fn main() {
                 runtime: Arc::new(Mutex::new(runtime)),
                 player: Arc::new(playback::Player::new(background_tasks.clone())),
                 commands: background_tasks.group(1)?,
+                export_tasks: background_tasks.group(1)?,
                 audio_tasks: background_tasks.group(2)?,
                 device_tasks: background_tasks.group(1)?,
                 // Bound disk reads separately from CPU workers and foreground commands.
@@ -1204,6 +1233,7 @@ fn main() {
             check_annotations,
             read_file_summaries,
             export_logs,
+            export_annotations,
             play_audio,
             stop_audio,
             playback_status,

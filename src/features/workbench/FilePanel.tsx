@@ -1,8 +1,11 @@
+import { Dropdown } from "../../components/ui/Dropdown";
+import { DateRangeCalendar, matchesDate, rangeLabel } from "../../components/ui/date-range";
+import { calendarValue } from "../../components/ui/calendar-date";
 import { useInterfaceFont } from "../../components/ui/use-theme-color";
 import { t, useLocale } from "../../lib/i18n";
 import { memo, useMemo, useState, useEffect, type CSSProperties } from "react";
 import { FileAudio2, Search, ListFilter, ArrowUpDown, FolderOpen, ListMinus, Trash2 } from "lucide-react";
-import { Input, Select } from "../../components/ui/controls";
+import { Input, Dialog } from "../../components/ui/controls";
 import { Button } from "../../components/ui/button";
 import { ContextMenu, ContextMenuTrigger, ContextMenuPortal, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from "../../components/ui/context-menu";
 import { VirtualList } from "../../components/ui/VirtualList";
@@ -44,9 +47,10 @@ export const FilePanel = memo(function FilePanel({
   readAnnotationDeletion?: (fileId: string) => Promise<AnnotationDeletePlan>;
   onDeleteAnnotation?: (fileId: string, plan: AnnotationDeletePlan) => Promise<void>;
   onChange: (
-    v: Partial<Pick<WorkspaceTab, "query" | "filter" | "ascending">>,
+    v: Partial<Pick<WorkspaceTab, "query" | "filter" | "ascending" | "annotationDates">>,
   ) => void;
 }) {
+  const [dateOpen, setDateOpen] = useState(false);
   const [deletion, setDeletion] = useState<{ tabId: string; file: FileItem }>();
   useEffect(() => setDeletion(undefined), [tab.id]);
   const locale = useLocale();
@@ -83,15 +87,17 @@ export const FilePanel = memo(function FilePanel({
     () => (tab.ascending ? layout.ascending : layout.descending).map(index => tab.files[index]),
     [layout, tab.files, tab.ascending],
   );
+  const ordinals = useMemo(() => new Map(layout.ascending.map((index, position) => [tab.files[index].id, position + 1])), [layout, tab.files]);
   const visible = useMemo(() => {
     const query = tab.query.toLocaleLowerCase();
     return ordered.filter(
       (f) =>
         (!matchedFiles || matchedFiles.has(f.id)) &&
+        matchesDate(f.summary?.annotationModifiedMs, tab.annotationDates) &&
         f.name.toLocaleLowerCase().includes(query) &&
         (tab.filter === "all" || statuses[f.id] === tab.filter),
     );
-  }, [ordered, tab.query, tab.filter, statuses, matchedFiles]);
+  }, [ordered, tab.query, tab.filter, statuses, matchedFiles, tab.annotationDates]);
   const totals = useMemo(() => {
     const result: Record<string, number> = {};
     for (const f of tab.files)
@@ -116,20 +122,18 @@ export const FilePanel = memo(function FilePanel({
             onChange={(e) => onChange({ query: e.target.value })}
           />
         </div>
-        <Select
-          label={t("文件状态筛选")}
-          trigger={<ListFilter size={16} />}
-          value={tab.filter}
-          onChange={(filter) => onChange({ filter })}
-          options={[
-            { value: "all", label: t("全部文件") },
-            ...Object.entries(statusLabels).map(([value, label]) => ({
-              value,
-              label: t(label),
-            })),
-          ]}
-        />
+        <Dropdown label={t("文件状态筛选")} icon={<ListFilter size={16} />} showShortcuts={false} items={[
+          { label: t("全部文件"), checked: tab.filter === "all", action: () => onChange({ filter: "all" }) },
+          ...Object.entries(statusLabels).map(([value, label]) => ({ label: t(label), checked: tab.filter === value, action: () => onChange({ filter: value }) })),
+          { label: t("标注日期筛选"), action: () => {}, separatorBefore: true, children: [
+            { label: t("不限日期"), checked: !tab.annotationDates, action: () => onChange({ annotationDates: undefined }) },
+            { label: t("今天"), action: () => { const today = calendarValue(new Date()); onChange({ annotationDates: { from: today, to: today } }); } },
+            { label: t("选择日期范围…"), action: () => setDateOpen(true) },
+          ] },
+        ]} />
       </div>
+      {dateOpen && <Dialog open className="date-range-dialog" description={t("按标注文件最后修改日期筛选")} title={t("标注日期筛选")} onClose={() => setDateOpen(false)}><DateRangeCalendar description={false} value={tab.annotationDates} onChange={annotationDates => { onChange({ annotationDates }); setDateOpen(false); }} /></Dialog>}
+      {tab.annotationDates && <div className="statistics-filter"><span>{rangeLabel(tab.annotationDates)}</span><Button size="small" variant="ghost" onClick={() => onChange({ annotationDates: undefined })}>{t("清除")}</Button></div>}
       {matchedFiles && (
         <div className="statistics-filter">
           <span>{t("统计匹配：{0} 个文件", [matchedFiles.size])}</span>
@@ -151,9 +155,6 @@ export const FilePanel = memo(function FilePanel({
               (file) => file.id === tab.lastAnnotatedId,
             );
             if (!file) return;
-            if (!visible.some((item) => item.id === file.id)) {
-              onChange({ query: "", filter: "all" });
-            }
             onOpen(file);
           },
         }}
@@ -189,7 +190,7 @@ export const FilePanel = memo(function FilePanel({
             disabled={disabled}
             onClick={() => onOpen(f)}
           >
-            <span className="file-index">{index + 1}</span>
+            <span className="file-index">{ordinals.get(f.id)}</span>
             <span className="file-name">
               <FileAudio2 size={14} />
               <span>{f.name}</span>

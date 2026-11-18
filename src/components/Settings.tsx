@@ -1,3 +1,4 @@
+import { AnnotationExportDirectory } from "../features/settings/AnnotationExportSettings";
 import { ioCapabilities } from "../lib/io-concurrency";
 import { AnnotationLocationSettings } from "../features/settings/AnnotationLocationSettings";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -383,6 +384,9 @@ export function Settings({
           workspace: { ...draft.workspace, rightWidth: v },
         }),
     ),
+    annotationHeight: number("标注底栏高度 / px", draft.workspace.annotationHeight ?? 120, 100, 480, (annotationHeight) =>
+      setDraft({ ...draft, workspace: { ...draft.workspace, annotationHeight } }),
+    ),
     autoAdvance: (
       <Checkbox
         label={t("启用")}
@@ -449,6 +453,9 @@ export function Settings({
         onChange={(v) => changeEditor({ rulerSelection: v })}
       />
     ),
+    annotationExportDirectory: <AnnotationExportDirectory value={draft.annotationExport?.directory} onChange={directory => setDraft({ ...draft, annotationExport: { ...draft.annotationExport, directory } })} onError={message => notify("error", message)} />,
+    annotationExportGrouping: <Select label={t("导出分类方式")} value={draft.annotationExport?.groupBy ?? "date"} onChange={groupBy => setDraft({ ...draft, annotationExport: { ...draft.annotationExport, groupBy: groupBy as "date" | "fields" } })} options={[{ value: "date", label: t("标注修改日期") }, { value: "fields", label: t("当前统计分组字段") }]} />,
+    annotationExportBudget: number("导出副本总量上限 / MiB", draft.annotationExport?.maxMiB ?? 1024, 1, 102400, maxMiB => setDraft({ ...draft, annotationExport: { ...draft.annotationExport, maxMiB } })),
     statisticsMaxGroupFields: number("分组字段上限", draft.statistics?.maxGroupFields ?? 4, 1, 12, (maxGroupFields) => setDraft({ ...draft, statistics: { maxFiles: 50000, ...draft.statistics, maxGroupFields } })),
     catalogConcurrency: number("目录摘要读取并发数", (draft.performance?.catalogConcurrency ?? capabilities.recommended.catalogConcurrency), 1, capabilities.maxConcurrency, catalogConcurrency => setDraft({ ...draft, performance: { ...draft.performance, catalogConcurrency } })),
     checkConcurrency: number("标注检查并发数", (draft.performance?.checkConcurrency ?? capabilities.recommended.checkConcurrency), 1, capabilities.maxConcurrency, checkConcurrency => setDraft({ ...draft, performance: { ...draft.performance, checkConcurrency } })),

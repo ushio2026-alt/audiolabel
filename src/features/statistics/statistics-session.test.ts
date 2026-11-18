@@ -400,3 +400,15 @@ it("orders available template fields by layout while preserving historical colum
     expect(report.groups[0].values).toEqual(["first", "second"]);
   } finally { await channel.close(); }
 });
+
+it("filters saved documents by date before field grouping without inventing dates for old records", async () => {
+  const doc = { fields: ["speaker"], rows: [{ speaker: "a" }], revision: "r" };
+  const documents = new Map(["old", "new", "missing", "end"].map(id => [id, doc]));
+  const times: Record<string, number> = { old: 999, new: 1000, end: 2000 };
+  const channel = await previewStatistics(documents, ["speaker"], undefined, id => times[id]).open();
+  await channel.start(1, [...documents.keys()], { ...query, dateRange: { startMs: 1000, endMs: 2000 } }, false);
+  expect((await channel.status(1)).report).toMatchObject({ files: 1, rows: 1, groups: [{ fileIds: ["new"] }] });
+  await channel.start(2, [...documents.keys()], query, false);
+  expect((await channel.status(2)).report?.files).toBe(4);
+  await channel.close();
+});

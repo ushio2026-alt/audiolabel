@@ -239,6 +239,12 @@ fn validate(schema_text: &str, value: &Value) -> Result<()> {
 pub fn validate_config(value: &Value) -> Result<()> {
     validate(APP_SCHEMA, value)?;
     crate::annotation_files::AnnotationFiles::from_config(value)?;
+    if let Some(path) = value["annotationExport"]["directory"].as_str() {
+        let path = std::path::Path::new(path);
+        if !path.is_absolute() || path.components().any(|part| matches!(part, std::path::Component::ParentDir)) {
+            return Err(AppError::new("InvalidConfiguration", "标注导出目录必须为不含上级跳转的绝对路径"));
+        }
+    }
     let display = &value["editor"]["display"];
     if display["minFrequency"].as_u64().unwrap_or(0)
         >= display["maxFrequency"].as_u64().unwrap_or(20000)

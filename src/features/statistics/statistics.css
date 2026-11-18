@@ -461,3 +461,5 @@
     max-height: 320px;
   }
 }
+
+.statistics-date-export .date-range-trigger { min-width: 0; max-width: 100%; overflow: hidden; }

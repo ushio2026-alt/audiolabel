@@ -225,7 +225,7 @@ fn revision(path: &Path, payload: &[u8]) -> String {
     hash.update(payload);
     format!("{:x}", hash.finalize())
 }
-fn parse_payload(payload: &[u8], template: &Template, path: &Path) -> Result<Document> {
+pub(crate) fn parse_payload(payload: &[u8], template: &Template, path: &Path) -> Result<Document> {
     parse_payload_with_ranges(payload, template, path, true)
 }
 /// Read-only audit: preserve malformed ranges so diagnostics can identify each row.

@@ -1,3 +1,4 @@
+import { storageIdentity } from "../settings/annotation-storage";
 import { ioConcurrency } from "../../lib/io-concurrency";
 import { t } from "../../lib/i18n";
 import { readWindow } from "../../lib/read-window";
@@ -19,6 +20,7 @@ export type WorkspaceTab = {
   files: FileItem[];
   activeId?: string;
   lastAnnotatedId?: string;
+  annotationDates?: import("../../components/ui/date-range").CalendarRange;
   query: string;
   filter: string;
   ascending: boolean;
@@ -53,7 +55,7 @@ export class WorkspaceSession {
   private summaryGeneration = 0;
   private disposed = false;
   resume() { this.disposed = false; void this.hydrateSummaries(); }
-  dispose() { this.disposed = true; ++this.summaryGeneration; this.listeners.clear(); }
+  dispose() { this.dateReads.clear(); this.disposed = true; ++this.summaryGeneration; this.listeners.clear(); }
   private migrationPlan?: {id:string;tabId:string};
   private views = new Map<string, Range>();
   constructor(
@@ -130,7 +132,15 @@ export class WorkspaceSession {
     const before = this.annotations.getSnapshot().documentVersion;
     const result = await this.annotations.configure(config);
     const state = this.annotations.getSnapshot();
-    if (result.ok && before !== state.documentVersion) this.patch({ tabs: this.state.tabs.map(tab => ({ ...tab, revision: tab.revision + 1, files: tab.files.map(file => ({ ...file, summary: { rows: state.counts[file.id] ?? 0, duration: file.summary?.duration ?? null, error: state.fileErrors[file.id] ?? null } })) })) });
+    if (result.ok && before !== state.documentVersion) {
+      const refreshed = new Map(state.files.map(file => [file.id, file.summary]));
+      this.patch({ tabs: this.state.tabs.map(tab => ({ ...tab, revision: tab.revision + 1, files: tab.files.map(file => ({
+        ...file, summaryPending: !refreshed.get(file.id), summary: {
+          rows: state.counts[file.id] ?? 0, duration: file.summary?.duration ?? null, error: state.fileErrors[file.id] ?? null,
+          annotationModifiedMs: refreshed.get(file.id)?.annotationModifiedMs,
+        },
+      })) })) });
+    }
     void this.hydrateSummaries();
     return result;
   }
@@ -251,8 +261,10 @@ export class WorkspaceSession {
     const s = this.annotations.getSnapshot();
     let changed = false;
     const next = files.map((f) => {
-      if (f.summaryPending && s.counts[f.id] === undefined) return f;
+      if (f.summaryPending && (s.counts[f.id] === undefined || (s.active?.id !== f.id && f.summary?.annotationModifiedMs === undefined))) return f;
       const summary = {
+        ...f.summary,
+        annotationModifiedMs: f.summary?.annotationModifiedMs !== undefined ? f.summary.annotationModifiedMs : (f.summaryPending && s.active?.id === f.id ? s.opened?.annotationModifiedMs : undefined),
         rows: s.counts[f.id] ?? f.summary?.rows ?? 0,
         duration: s.durations[f.id] ?? f.summary?.duration ?? null,
         error: s.fileErrors[f.id] ?? null,
@@ -261,7 +273,8 @@ export class WorkspaceSession {
         !f.summaryPending &&
         summary.rows === f.summary?.rows &&
         summary.duration === f.summary?.duration &&
-        summary.error === f.summary?.error
+        summary.error === f.summary?.error &&
+        summary.annotationModifiedMs === f.summary?.annotationModifiedMs
       )
         return f;
       changed = true;
@@ -529,11 +542,15 @@ export class WorkspaceSession {
       this.patch({ tabs: this.state.tabs.map(tab => tab.files.some(file => file.id === fileId) ? {
         ...tab, revision: tab.revision + 1,
         lastAnnotatedId: tab.lastAnnotatedId === fileId ? undefined : tab.lastAnnotatedId,
-        files: tab.files.map(file => file.id === fileId ? { ...file, summary: summary ?? { rows: 0, duration: file.summary?.duration ?? null, error: null } } : file),
+        files: tab.files.map(file => file.id === fileId ? { ...file, summary: { ...(summary ?? { rows: 0, duration: file.summary?.duration ?? null, error: null }), annotationModifiedMs: null } } : file),
       } : tab) });
     });
     if (!ok) throw new Error(this.state.error || "请先完成当前操作，保存或放弃标注编辑。");
+    const tab = this.state.tabs.find(tab => tab.id === tabId);
+    if (tab) void this.refreshAnnotationDate(tab, fileId);
   }
+  private dateReadSerial = 0;
+  private dateReads = new Map<string, number>();
   private catalogIds = new WeakMap<FileItem[], Set<string>>();
   recordAnnotation(fileId: string) {
     const tab = this.state.tabs.find((tab) => tab.id === this.state.activeId);
@@ -546,13 +563,29 @@ export class WorkspaceSession {
         item.id === tab.id ? { ...item, lastAnnotatedId: fileId } : item,
       ),
     });
+    void this.refreshAnnotationDate(tab, fileId);
+  }
+  private async refreshAnnotationDate(tab: WorkspaceTab, fileId: string) {
+    if (!this.client.readFileSummaries) return;
+    const storage = storageIdentity(this.annotations.getSnapshot().boot?.config.annotation);
+    const request = ++this.dateReadSerial;
+    this.dateReads.set(fileId, request);
+    try {
+      const [item] = await this.client.readFileSummaries(this.templateWorkspace(tab), [fileId]);
+      if (this.disposed || this.dateReads.get(fileId) !== request || storage !== storageIdentity(this.annotations.getSnapshot().boot?.config.annotation) || item?.id !== fileId) return;
+      this.patch({ tabs: this.state.tabs.map(current => ({ ...current, files: current.files.map(file => file.id === fileId ? {
+        ...file, summary: { rows: file.summary?.rows ?? 0, duration: file.summary?.duration ?? null, error: file.summary?.error ?? null, annotationModifiedMs: item.summary?.annotationModifiedMs ?? null },
+      } : file) })) });
+    } catch {
+      if (!this.disposed && this.dateReads.get(fileId) === request) this.patch({ warning: "标注已保存，但日期读取失败；请刷新工作区后重试日期筛选。" });
+    } finally { if (this.dateReads.get(fileId) === request) this.dateReads.delete(fileId); }
   }
   updateView(view: Range) {
     if (this.state.activeId) this.views.set(this.state.activeId, view);
   }
   updateTab(
     value: Partial<
-      Pick<WorkspaceTab, "query" | "filter" | "ascending" | "view">
+      Pick<WorkspaceTab, "query" | "filter" | "ascending" | "view" | "annotationDates">
     >,
   ) {
     this.patch({

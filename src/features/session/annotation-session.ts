@@ -926,7 +926,7 @@ export class AnnotationSession {
             counts: Object.fromEntries(refreshed.files.map(f => [f.id, f.summary?.rows ?? 0])),
             fileErrors: Object.fromEntries(refreshed.files.map(f => [f.id, f.summary?.error ?? undefined])),
           } : {}),
-          ...(this.state.opened ? { opened: { ...this.state.opened, document: refreshed?.document ?? null, documentError: refreshed?.document ? null : "标注文件设置已更改，请重新打开音频" } } : {}),
+          ...(this.state.opened ? { opened: { ...this.state.opened, annotationModifiedMs: catalog.get(this.state.active?.id ?? "")?.summary?.annotationModifiedMs, document: refreshed?.document ?? null, documentError: refreshed?.document ? null : "标注文件设置已更改，请重新打开音频" } } : {}),
         });
       }
       this.patch({

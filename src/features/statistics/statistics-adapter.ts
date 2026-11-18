@@ -34,6 +34,7 @@ export function previewStatistics(
   documents: Map<string, LabelDocument>,
   fields: string[],
   template?: () => Template,
+  modified?: (id: string) => number | undefined,
 ): StatisticsAdapter {
   let serial = 0;
   const reports = new Map<number, { value: StatisticsReport; bytes: number }>();
@@ -73,6 +74,7 @@ export function previewStatistics(
             throw new Error(
               `当前选择 ${query.fields.length} 个分组字段，允许 1–${maxGroupFields} 个；请调整分组字段或设置中的分组字段上限`,
             );
+          if (query.dateRange && (!Number.isFinite(query.dateRange.startMs) || !Number.isFinite(query.dateRange.endMs) || query.dateRange.startMs < 0 || query.dateRange.startMs >= query.dateRange.endMs)) throw new Error("日期筛选范围无效");
           const report: StatisticsReport = {
             fields: query.fields,
             availableFields: [...fields],
@@ -93,6 +95,8 @@ export function previewStatistics(
           let suggestionBytes = 0;
           const encoder = new TextEncoder();
           for (const id of new Set(fileIds)) {
+            const timestamp = modified?.(id);
+            if (query.dateRange && (timestamp === undefined || timestamp < query.dateRange.startMs || timestamp >= query.dateRange.endMs)) continue;
             const doc = documents.get(id);
             let matched = false;
             doc?.fields

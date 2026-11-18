@@ -38,3 +38,21 @@ it("updates background summaries without remeasuring unchanged filenames or losi
     act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals();
   }
 });
+
+it("preserves original numbers and filters when jumping to the last annotated file", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host), onOpen = vi.fn(), onChange = vi.fn();
+  const files = ["a", "b", "c"].map(id => ({ id, name: `${id}.wav`, path: `/${id}.wav`, sourceId: "local" }));
+  const tab: WorkspaceTab = { id: "w", name: "w", sourcePaths: [], revision: 0, query: "b", filter: "all", ascending: true,
+    selection: [0, 0], visits: [], cursor: -1, files, lastAnnotatedId: "c" };
+  try {
+    act(() => root.render(<TooltipProvider><FilePanel tab={tab} statuses={{ a: "pending", b: "pending", c: "annotated" }} durations={{}} disabled={false} onOpen={onOpen} onChange={onChange} /></TooltipProvider>));
+    expect(host.querySelector('[data-file-id="b"] .file-index')?.textContent).toBe("2");
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="跳转到最近标注的文件"]')!.click());
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onOpen).toHaveBeenCalledWith(files[2]);
+  } finally { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); }
+});

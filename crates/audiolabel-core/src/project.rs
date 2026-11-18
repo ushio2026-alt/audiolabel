@@ -21,6 +21,7 @@ pub struct FileItem {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileSummary {
+    pub annotation_modified_ms: Option<u64>,
     pub rows: usize,
     pub duration: Option<f64>,
     pub error: Option<String>,
@@ -151,16 +152,21 @@ impl Project {
     /// Publish the complete, sorted file list without waiting for per-file metadata.
     /// Summaries can be read separately after the workspace becomes usable.
     pub fn import_files_with_progress(&mut self, paths: Vec<String>, db: &Database, mut notify: impl FnMut(ImportProgress)) -> Result<Vec<FileItem>> {
+        let directories: Vec<_> = paths.iter().map(PathBuf::from).filter(|path| path.is_dir()).collect();
         let mut batch = Self::with_annotation_files(self.annotation_files.clone());
         let files = batch.import_with_progress(paths, db, &mut notify)?;
+        for directory in directories { db.record_directory(&directory)?; }
         self.files.extend(batch.files);
         Ok(files)
     }
     pub fn summarize(mut item: FileItem, template: &crate::config::Template, settings: &crate::annotation_files::AnnotationFiles) -> FileItem {
         let path = std::path::Path::new(&item.path);
         let header = crate::audio::probe_duration(path).map_err(|error| error.message);
-        let doc = settings.resolve(path).and_then(|labels| crate::document::read_limited_at(&labels, template, 4 * 1024 * 1024));
+        let labels = settings.resolve(path);
+        let annotation_modified_ms = labels.as_ref().ok().and_then(|path| crate::annotation_dates::modified_ms(path));
+        let doc = labels.and_then(|labels| crate::document::read_limited_at(&labels, template, 4 * 1024 * 1024));
         item.summary = Some(FileSummary {
+            annotation_modified_ms,
             rows: doc.as_ref().map(|d| d.rows.len()).unwrap_or(0),
             duration: header.as_ref().ok().copied(),
             error: header.err().or_else(|| doc.err().map(|e| e.message)),
@@ -258,6 +264,22 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn directory_import_records_source_including_drag_drop() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("中文目录");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("语音.wav"), b"header read happens later").unwrap();
+        let db = Database::open(&dir.path().join("index.db")).unwrap();
+        let mut project = Project::default();
+        project.import_files_with_progress(vec![source.to_string_lossy().into()], &db, |_| {}).unwrap();
+        let recent = db.recent_sources().unwrap();
+        assert_eq!(recent.len(), 1);
+        assert_eq!(recent[0].kind, "directory");
+        assert_eq!(recent[0].name, "中文目录");
+        assert!(project.import_files_with_progress(vec![dir.path().join("missing").to_string_lossy().into()], &db, |_| {}).is_err());
+        assert_eq!(db.recent_sources().unwrap().len(), 1);
+    }
     #[test]
     fn file_list_is_available_before_metadata_and_failed_import_keeps_authorization() {
         let dir = tempfile::tempdir().unwrap();

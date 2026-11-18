@@ -39,7 +39,6 @@
     "allow-cancel-annotation-repair",
     "allow-plan-annotation-deletion",
     "allow-delete-annotation-file",
-
     "allow-preview-labels",
     "allow-check-annotations",
     "allow-read-file-summaries",
@@ -68,6 +67,7 @@
     "core:window:allow-close",
     "core:window:allow-start-dragging",
     "allow-audio-devices",
-    "allow-select-audio-device"
+    "allow-select-audio-device",
+    "allow-export-annotations"
   ]
 }

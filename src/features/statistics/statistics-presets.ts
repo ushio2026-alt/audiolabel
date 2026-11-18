@@ -1,3 +1,4 @@
+import { dateWindow } from "../../components/ui/date-range";
 import type { Template } from "../../lib/contracts";
 import type { StatisticsQuery } from "./statistics-session";
 export type StatisticsPreset = {
@@ -55,6 +56,7 @@ export function readPresets(templateId?: string, template?: Template): Statistic
       throw new Error("统计方案配置无效，原配置已保留");
   }
   for (const p of raw) {
+    if (p.query.dates && !dateWindow(p.query.dates)) throw new Error("统计方案日期范围无效，原配置已保留");
     if (p.fieldIdentities !== undefined && (
       !p.fieldIdentities || typeof p.fieldIdentities !== "object" ||
       Array.isArray(p.fieldIdentities) || Object.keys(p.fieldIdentities).length > 256 ||
@@ -84,7 +86,7 @@ export function resolvePreset(preset: StatisticsPreset, template: Template): Sta
       const identity = savedIdentity(preset, key);
       return identity === undefined ? [] : [[resolve(key), identity]];
     })),
-    query: {fields: preset.query.fields.map(resolve), conditions: preset.query.conditions.map(c => ({...c, field: resolve(c.field)}))},
+    query: {...preset.query, ...(preset.query.dates ? { dateRange: dateWindow(preset.query.dates) } : {}), fields: preset.query.fields.map(resolve), conditions: preset.query.conditions.map(c => ({...c, field: resolve(c.field)}))},
   };
 }
 

@@ -14,7 +14,8 @@
     "theme": "dark",
     "leftWidth": 288,
     "rightWidth": 272,
-    "autoAdvance": true
+    "autoAdvance": true,
+    "annotationHeight": 120
   },
   "shortcuts": {},
   "providers": [],
@@ -56,5 +57,10 @@
       "playheadFocus": "end"
     }
   },
-  "performance": {}
+  "performance": {},
+  "annotationExport": {
+    "directory": null,
+    "groupBy": "date",
+    "maxMiB": 1024
+  }
 }

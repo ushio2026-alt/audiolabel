@@ -141,14 +141,14 @@ impl Database {
             "INSERT INTO recent_sources(kind,name,path) VALUES(?1,?2,?3)",
             params![kind, name, path],
         )?;
-        tx.execute("DELETE FROM recent_sources WHERE sequence NOT IN (SELECT sequence FROM recent_sources ORDER BY sequence DESC LIMIT 20)", [])?;
+        tx.execute("DELETE FROM recent_sources WHERE kind=?1 AND sequence NOT IN (SELECT sequence FROM recent_sources WHERE kind=?1 ORDER BY sequence DESC LIMIT 20)", [kind])?;
         tx.commit()?;
         Ok(())
     }
     pub fn recent_sources(&self) -> Result<Vec<RecentSource>> {
         let mut query = self
             .connection
-            .prepare("SELECT kind,name,path FROM recent_sources ORDER BY sequence DESC LIMIT 20")?;
+            .prepare("SELECT kind,name,path FROM recent_sources ORDER BY sequence DESC LIMIT 40")?;
         let rows = query.query_map([], |row| {
             Ok(RecentSource {
                 kind: row.get(0)?,
@@ -307,6 +307,24 @@ mod tests {
         assert_eq!(list[0].path, "/first.wav");
         assert_eq!(list[1].name, "24.wav");
         assert_eq!(list[19].name, "6.wav");
+    }
+    #[test]
+    fn directory_history_survives_many_audio_visits() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("index.db")).unwrap();
+        let source = dir.path().join("中文录音 & 测试");
+        std::fs::create_dir(&source).unwrap();
+        db.record_directory(&source).unwrap();
+        for i in 0..25 {
+            let name = format!("语音 {i}.wav");
+            let id = db.register(&source.join(&name), &name).unwrap();
+            db.record_visit(&id).unwrap();
+        }
+        let recent = db.recent_sources().unwrap();
+        assert_eq!(recent.iter().filter(|s| s.kind == "file").count(), 20);
+        let directory = recent.iter().find(|s| s.kind == "directory").expect("directory retained independently");
+        assert_eq!(directory.name, "中文录音 & 测试");
+        assert!(directory.path.ends_with("中文录音 & 测试"));
     }
     #[test]
     fn migrates_existing_catalog_without_inventing_visits() {

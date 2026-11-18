@@ -88,6 +88,7 @@ export type AppConfig = {
     level: "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR";
     retainedFiles: number;
   };
+  annotationExport?: { directory?: string | null; groupBy?: "date" | "fields"; maxMiB?: number };
   statistics?: { maxFiles: number; maxGroupFields?: number };
   annotationChecks?: { maxIssues: number };
   performance?: Partial<import("./io-concurrency").IoConcurrency>;
@@ -97,6 +98,7 @@ export type AppConfig = {
     theme: import("../features/settings/appearance").ThemeMode;
     leftWidth: number;
     rightWidth: number;
+    annotationHeight?: number;
     autoAdvance: boolean;
   };
   playback?: Partial<import("../features/timeline/playback-preferences").PlaybackPreferences>;
@@ -162,6 +164,7 @@ export type FileItem = {
   path: string;
   sourceId: string;
   summary?: {
+    annotationModifiedMs?: number | null;
     rows: number;
     duration: number | null;
     error: string | null;
@@ -185,6 +188,7 @@ export type AudioSnapshot = {
   };
 };
 export type Opened = {
+  annotationModifiedMs?: number | null;
   audio: AudioSnapshot;
   document: LabelDocument | null;
   documentError: string | null;
@@ -259,6 +263,7 @@ export interface DesktopClient {
   audioDevices(rescan: boolean): Promise<AudioDevices>;
   selectAudioDevice(id: string | null): Promise<void>;
   bootstrap(): Promise<Boot>;
+  exportAnnotations?(fileIds: string[], query: import("../features/statistics/statistics-session").StatisticsQuery, template: TemplateRef, destination?: string): Promise<{ path: string; files: number; copies: number; bytes: number }>;
   readFileSummaries?(workspace: string, fileIds: string[]): Promise<FileItem[]>;
   importLocal(paths: string[], onProgress?: (progress: ImportProgress) => void): Promise<FileItem[]>;
   removeLocal(fileId: string): Promise<FileItem[]>;

@@ -108,8 +108,7 @@ fn main() {
                     },
                     files.len(),
                     128,
-                    Query {
-                        fields: vec!["speaker".into()],
+                    Query { date_range: None, fields: vec!["speaker".into()],
                         conditions: vec![],
                     },
                     false,

@@ -40,6 +40,7 @@ fn main() {
             "check_annotations",
             "read_file_summaries",
             "export_logs",
+            "export_annotations",
             "play_audio",
             "stop_audio",
             "playback_status",

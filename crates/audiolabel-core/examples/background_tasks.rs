@@ -46,8 +46,7 @@ fn main() {
                     },
                     ids.len(),
                     input_bytes,
-                    Query {
-                        fields: vec!["speaker".into(), "environment".into()],
+                    Query { date_range: None, fields: vec!["speaker".into(), "environment".into()],
                         conditions: vec![],
                     },
                     false,

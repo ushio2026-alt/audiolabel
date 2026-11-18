@@ -9,6 +9,10 @@ export type RecentSource = {
   path: string;
 };
 
+function prependRecent(items: RecentSource[], source: RecentSource) {
+  const same = items.filter(item => item.kind === source.kind && item.path !== source.path).slice(0, 19);
+  return [source, ...items.filter(item => item.kind !== source.kind).slice(0, 20), ...same];
+}
 /** History arrives newest first; each menu group has its own display budget. */
 export function groupRecentSources(sources: readonly RecentSource[]) {
   return {
@@ -46,12 +50,7 @@ export function useRecentSources(
   useEffect(() => {
     if (native) void refresh();
     else if (active)
-      setRecent((items) =>
-        [
-          { kind: "file" as const, name: active.name, path: active.path },
-          ...items.filter((s) => s.path !== active.path || s.kind !== "file"),
-        ].slice(0, 20),
-      );
+      setRecent(items => prependRecent(items, { kind: "file", name: active.name, path: active.path }));
   }, [active?.id, refresh]);
   useEffect(() => {
     const focus = () => {
@@ -61,21 +60,14 @@ export function useRecentSources(
     return () => window.removeEventListener("focus", focus);
   }, [refresh]);
   const rememberDirectory = useCallback(async (path: string, name: string) => {
-    const request = ++serial.current;
     if (native) {
-      const sources = await invoke<RecentSource[]>("record_recent_directory", {
-        path,
-      });
-      if (mounted.current && request === serial.current) setRecent(sources);
+      await invoke("record_recent_directory", { path });
+      // Read after the write: an active-file refresh in flight must not hide it.
+      await refresh();
     } else {
-      setRecent((items) =>
-        [
-          { kind: "directory" as const, path, name },
-          ...items.filter((s) => s.path !== path || s.kind !== "directory"),
-        ].slice(0, 20),
-      );
+      setRecent(items => prependRecent(items, { kind: "directory", path, name }));
     }
-  }, []);
+  }, [refresh]);
   const clear = useCallback(async () => {
     const request = ++serial.current;
     try {
@@ -86,5 +78,5 @@ export function useRecentSources(
         onError(errorText(error));
     }
   }, [onError]);
-  return { recent, rememberDirectory, clear };
+  return { recent, rememberDirectory, clear, refresh };
 }

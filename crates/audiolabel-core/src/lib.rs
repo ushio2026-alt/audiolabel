@@ -1,3 +1,5 @@
+pub mod annotation_export;
+pub mod annotation_dates;
 mod annotation_locations;
 mod peak_cache;
 pub mod analysis;

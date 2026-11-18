@@ -1,3 +1,4 @@
+import { displayPath } from "./lib/path-display";
 import { AnnotationTimingBar } from "./features/workbench/AnnotationTimingBar";
 import { WorkspaceImportProgress } from "./features/workbench/WorkspaceImportProgress";
 import { AnnotationHistory } from "./features/workbench/AnnotationHistory";
@@ -260,12 +261,12 @@ export default function App() {
     [statisticsMatch, tab?.id],
   );
   const [drawingSettingsOpen, setDrawingSettingsOpen] = useState(false);
-  const sizes = useRef({ left: configDefaults.workspace.leftWidth, right: configDefaults.workspace.rightWidth, table: 168 });
+  const sizes = useRef({ left: configDefaults.workspace.leftWidth, right: configDefaults.workspace.rightWidth, table: configDefaults.workspace.annotationHeight });
   const leftPanel = usePanelRef();
   const rightPanel = usePanelRef();
   const bottomPanel = usePanelRef();
   const restoreLayout = () => {
-    sizes.current = { left: configDefaults.workspace.leftWidth, right: configDefaults.workspace.rightWidth, table: 168 };
+    sizes.current = { left: configDefaults.workspace.leftWidth, right: configDefaults.workspace.rightWidth, table: configDefaults.workspace.annotationHeight };
     leftPanel.current?.resize(sizes.current.left);
     rightPanel.current?.resize(sizes.current.right);
     bottomPanel.current?.resize(sizes.current.table);
@@ -331,6 +332,7 @@ export default function App() {
     recent,
     rememberDirectory,
     clear: clearRecent,
+    refresh: refreshRecent,
   } = useRecentSources(active, setPickerError);
   const recentGroups = groupRecentSources(recent);
   const recentMenuSources = [...recentGroups.directories, ...recentGroups.files];
@@ -401,6 +403,7 @@ export default function App() {
       const base = paths[0].replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) ?? t("本地文件");
       const name = paths.length > 1 ? t("{0} 等 {1} 项", [base, paths.length]) : base;
       if (await workspace.openSource(paths, name)) {
+        await refreshRecent();
         setSection("files");
         setLeft(true);
       }
@@ -419,11 +422,13 @@ export default function App() {
         ...sizes.current,
         left: boot.config.workspace.leftWidth,
         right: boot.config.workspace.rightWidth,
+        table: boot.config.workspace.annotationHeight ?? configDefaults.workspace.annotationHeight,
       };
       if (left) leftPanel.current?.resize(boot.config.workspace.leftWidth);
       if (right) rightPanel.current?.resize(boot.config.workspace.rightWidth);
+      if (bottom) bottomPanel.current?.resize(sizes.current.table);
     }
-  }, [boot?.config.workspace.leftWidth, boot?.config.workspace.rightWidth]);
+  }, [boot?.config.workspace.leftWidth, boot?.config.workspace.rightWidth, boot?.config.workspace.annotationHeight]);
   const theme = useTheme(boot?.config.workspace.theme ?? "dark");
   // Publish theme CSS before descendant layout effects read colors to paint Canvas.
   useInsertionEffect(() => {
@@ -567,7 +572,7 @@ export default function App() {
             ...(recentMenuSources.length
               ? recentMenuSources.map((source, index) => ({
                   separatorBefore: index > 0 && index === recentGroups.directories.length,
-                  label: `${t(source.kind === "directory" ? "目录" : "文件")} · ${source.path}`,
+                  label: `${t(source.kind === "directory" ? "目录" : "文件")} · ${displayPath(source.path)}`,
                   action: () => {
                     void openRecent(source);
                   },
@@ -1684,6 +1689,7 @@ export default function App() {
                             maxGroupFields={
                               boot.config.statistics?.maxGroupFields ?? 4
                             }
+                            exportSettings={boot.config.annotationExport}
                             maxFiles={boot.config.statistics?.maxFiles ?? 50000}
                             version={state.documentVersion}
                             dirty={!!draft?.changed} paused={state.phase === "saving" || !!boot.migrationRecovery}

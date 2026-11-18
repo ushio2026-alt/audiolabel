@@ -52,6 +52,8 @@ const POSTING_LIMIT: usize = 100_000;
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Query {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_range: Option<crate::annotation_dates::DateWindow>,
     pub fields: Vec<String>,
     #[serde(default)]
     pub conditions: Vec<Condition>,
@@ -154,8 +156,9 @@ pub struct Scope {
     pub template: Template,
     pub limits: Limits,
 }
-fn validate_query(file_count: usize, query: &Query, limits: Limits) -> Result<()> {
+pub(crate) fn validate_query(file_count: usize, query: &Query, limits: Limits) -> Result<()> {
     validate_scope_size(file_count, limits.max_files)?;
+    if let Some(range) = &query.date_range { range.validate()?; }
     if !(1..=12).contains(&limits.max_group_fields) {
         return Err(AppError::new(
             "StatisticsQuery",
@@ -208,7 +211,7 @@ fn validate_query(file_count: usize, query: &Query, limits: Limits) -> Result<()
     }
     Ok(())
 }
-fn condition_matches(row: &crate::document::Row, c: &Condition) -> bool {
+pub(crate) fn condition_matches(row: &crate::document::Row, c: &Condition) -> bool {
     let Some(operator) = &c.operator else {
         return row.get(&c.field) == c.value.as_ref();
     };
@@ -563,7 +566,16 @@ fn scan(context: &mut Context, request: &Request, cache: &ParsedCache) -> Result
     let mut suggestion_bytes = 0;
     for (id, path) in &request.files {
         context.checkpoint()?;
-        let loaded = cache.load(path, request, context);
+        let date_matches = request.query.date_range.as_ref().map(|range| crate::annotation_dates::read_modified_ms(path).map(|date| range.contains(date))).unwrap_or(Ok(true));
+        let loaded = match date_matches {
+            Ok(false) => {
+                report.scanned += 1;
+                context.progress(report.scanned, report.total);
+                continue;
+            },
+            Ok(true) => cache.load(path, request, context),
+            Err(error) => Err(error),
+        };
         match loaded {
             Err(e) => {
                 if e.code == "Cancelled" {
@@ -743,6 +755,32 @@ mod tests {
         (name.into(), path)
     }
     #[test]
+    fn date_filter_does_not_hide_metadata_failures_as_nonmatching_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let worker = worker();
+        worker.start(task(1), vec![("unreadable".into(), dir.path().join("invalid\0.wav"))], template(), Query {
+            date_range: Some(crate::annotation_dates::DateWindow { start_ms: 0, end_ms: 253_402_300_800_000 }), fields: vec!["speaker".into()], conditions: vec![],
+        }, false, Limits::default()).unwrap();
+        let report = wait(&worker, 1).report.unwrap();
+        assert_eq!((report.issue_count, report.scanned), (1, 1));
+    }
+    #[test]
+    fn date_window_filters_file_metadata_before_grouping_and_preserves_end_exclusion() {
+        use std::time::{Duration, UNIX_EPOCH};
+        let dir = tempfile::tempdir().unwrap();
+        let files: Vec<_> = [("before", 999), ("start", 1000), ("last", 1999), ("end", 2000)].into_iter().map(|(name, ms)| {
+            let item = write(dir.path(), name, "start_sec\tend_sec\tspeaker\n0\t1\ta\n");
+            std::fs::File::options().write(true).open(document::label_path(&item.1)).unwrap().set_times(std::fs::FileTimes::new().set_modified(UNIX_EPOCH + Duration::from_millis(ms))).unwrap();
+            item
+        }).collect();
+        let worker = worker();
+        worker.start(task(1), files, template(), Query { date_range: Some(crate::annotation_dates::DateWindow { start_ms: 1000, end_ms: 2000 }), fields: vec!["speaker".into()], conditions: vec![] }, false, Limits::default()).unwrap();
+        let report = wait(&worker, 1).report.unwrap();
+        assert_eq!((report.files, report.rows, report.scanned), (2, 2, 4));
+        let ids: BTreeSet<_> = report.groups[0].file_ids.iter().map(String::as_str).collect();
+        assert_eq!(ids, BTreeSet::from(["start", "last"]));
+    }
+    #[test]
     fn counts_same_row_combinations_and_unique_files_without_collapsing_missing_empty_or_no() {
         let dir = tempfile::tempdir().unwrap();
         let a=write(dir.path(),"a","start_sec\tend_sec\tspeaker\tflag\tcustom\n0\t1\tA\tyes\t\"line\nwith tab\there\"\n1\t2\tA\tyes\tx\n2\t3\tB\tno\tx\n3\t4\tA\t\tx\n");
@@ -753,8 +791,7 @@ mod tests {
                 task(1),
                 vec![a.clone(), b.clone(), a.clone()],
                 template(),
-                Query {
-                    fields: vec!["flag".into()],
+                Query { date_range: None, fields: vec!["flag".into()],
                     conditions: vec![],
                 },
                 false,
@@ -777,8 +814,7 @@ mod tests {
                 task(2),
                 vec![a, b],
                 template(),
-                Query {
-                    fields: vec!["speaker".into()],
+                Query { date_range: None, fields: vec!["speaker".into()],
                     conditions: vec![
                         Condition {
                             operator: None,
@@ -805,8 +841,7 @@ mod tests {
         let bad = write(dir.path(), "bad", "broken\tcolumns\n");
         let missing = ("missing".into(), dir.path().join("missing.wav"));
         let worker = worker();
-        let query = Query {
-            fields: vec!["legacy".into()],
+        let query = Query { date_range: None, fields: vec!["legacy".into()],
             conditions: vec![],
         };
         worker
@@ -839,8 +874,7 @@ mod tests {
     #[test]
     fn cancellation_and_out_of_order_ipc_cannot_publish_or_replace_a_newer_workspace() {
         let worker = worker();
-        let query = Query {
-            fields: vec!["speaker".into()],
+        let query = Query { date_range: None, fields: vec!["speaker".into()],
             conditions: vec![],
         };
         worker.cancel(task(2));
@@ -886,8 +920,7 @@ mod tests {
             "start_sec\tend_sec\ta\tb\tc\td\te\n0\t1\tA\tB\tC\tD\tE\n",
         );
         let worker = worker();
-        let mut query = Query {
-            fields: ["a", "b", "c", "d"].map(str::to_owned).to_vec(),
+        let mut query = Query { date_range: None, fields: ["a", "b", "c", "d"].map(str::to_owned).to_vec(),
             conditions: vec![],
         };
         worker
@@ -956,8 +989,7 @@ mod tests {
                 task(1),
                 files,
                 template(),
-                Query {
-                    fields: vec!["speaker".into(), "word".into()],
+                Query { date_range: None, fields: vec!["speaker".into(), "word".into()],
                     conditions: vec![Condition {
                         operator: None,
                         field: "environment".into(),
@@ -990,8 +1022,7 @@ mod tests {
                     ("b".into(), dir.path().join("b.wav")),
                 ],
                 template(),
-                Query {
-                    fields: vec!["speaker".into()],
+                Query { date_range: None, fields: vec!["speaker".into()],
                     conditions: vec![],
                 },
                 false,
@@ -1011,8 +1042,7 @@ mod tests {
                 task(1),
                 vec![],
                 template(),
-                Query {
-                    fields: vec![],
+                Query { date_range: None, fields: vec![],
                     conditions: vec![]
                 },
                 false,
@@ -1030,8 +1060,7 @@ mod tests {
                 task(2),
                 vec![a],
                 template(),
-                Query {
-                    fields: vec!["custom".into()],
+                Query { date_range: None, fields: vec!["custom".into()],
                     conditions: vec![],
                 },
                 true,
@@ -1076,8 +1105,7 @@ mod tests {
                     },
                     files.clone(),
                     template(),
-                    Query {
-                        fields: vec!["speaker".into()],
+                    Query { date_range: None, fields: vec!["speaker".into()],
                         conditions: vec![Condition {
                             operator: None,
                             field: "speaker".into(),
@@ -1128,8 +1156,7 @@ mod tests {
         let original = template();
         let mut changed = original.clone();
         changed.fields[0].key = "different_header".into();
-        let query = Query {
-            fields: vec!["different_header".into()],
+        let query = Query { date_range: None, fields: vec!["different_header".into()],
             conditions: vec![],
         };
         worker
@@ -1185,8 +1212,7 @@ mod tests {
                 id,
                 0,
                 16,
-                Query {
-                    fields: vec!["speaker".into()],
+                Query { date_range: None, fields: vec!["speaker".into()],
                     conditions: vec![],
                 },
                 false,
@@ -1217,8 +1243,7 @@ mod tests {
                 },
                 0,
                 1,
-                Query {
-                    fields: vec!["speaker".into()],
+                Query { date_range: None, fields: vec!["speaker".into()],
                     conditions: vec![]
                 },
                 false,
@@ -1260,8 +1285,7 @@ mod tests {
                 task(1),
                 files.clone(),
                 t.clone(),
-                Query {
-                    fields: vec!["tags".into()],
+                Query { date_range: None, fields: vec!["tags".into()],
                     conditions: vec![],
                 },
                 false,
@@ -1276,8 +1300,7 @@ mod tests {
                 task(2),
                 files,
                 t,
-                Query {
-                    fields: vec!["tags".into()],
+                Query { date_range: None, fields: vec!["tags".into()],
                     conditions: vec![Condition {
                         field: "tags".into(),
                         operator: Some("containsAny".into()),

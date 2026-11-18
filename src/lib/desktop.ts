@@ -77,6 +77,7 @@ const nativeClient: DesktopClient = {
     try { return (await invoke<FileItem[]>("import_local", { paths, onProgress: channel })).map(file => ({ ...file, summaryPending: !file.summary })); }
     finally { channel.onmessage = () => {}; }
   },
+  exportAnnotations: (fileIds, query, template, destination) => invoke("export_annotations", { fileIds, query, template, destination }),
   removeLocal: (fileId) => invoke("remove_local", { fileId }),
   openAudio: (fileId) => invoke("open_audio", { fileId }),
   saveLabels: (fileId, expectedRevision, rows, template, action) =>
@@ -96,6 +97,7 @@ const nativeClient: DesktopClient = {
 
 // An explicit, session-only preview adapter. It never reads or writes user audio.
 const documents = new Map<string, LabelDocument>();
+const annotationDates = new Map<string, number>();
 const activity: AnnotationActivity[] = [];
 export const checkFile: CheckFile = async (fileId, template, options) => {
   if (native) return invoke("check_annotations", { fileId, template, options });
@@ -127,6 +129,7 @@ const makeDemoFiles = () =>
     path: `演示数据 / wakeword_${String(i + 1).padStart(3, "0")}.wav`,
     sourceId: "preview",
     summary: {
+      annotationModifiedMs: annotationDates.get(`demo-${demoBatch}-${i}`) ?? null,
       rows: documents.get(`demo-${demoBatch}-${i}`)?.rows.length ?? 0,
       duration: 8,
       error: null,
@@ -140,6 +143,7 @@ const previewTemplates: Template[] = [initialTemplate];
 const templateRevisions = new Map<string, number>();
 const previewBindings = new Map<string, Template>();
 function recordDemoActivity(fileId: string, action: string, rows: number, changes?: import("./contracts").ActivityChanges) {
+  if (documents.has(fileId)) annotationDates.set(fileId, Date.now()); else annotationDates.delete(fileId);
   const file = demoFiles.find(f => f.id === fileId);
   activity.unshift({ id: previewRevision, fileId, fileName: file?.name ?? fileId, path: file?.path ?? fileId, time: new Date().toISOString(), action, rows, changes });
   activity.splice(1000);
@@ -148,6 +152,7 @@ function recordDemoActivity(fileId: string, action: string, rows: number, change
 const demoIcons = new Map<string, Uint8Array>();
 let previewFile: string | undefined;
 const demo: DesktopClient = {
+  readFileSummaries: async (_workspace, ids) => demoFiles.filter(file => ids.includes(file.id)).map(file => ({ ...file, summary: { rows: documents.get(file.id)?.rows.length ?? 0, duration: 8, error: null, annotationModifiedMs: annotationDates.get(file.id) ?? null } })),
   ...previewTemplateMigration({templates:previewTemplates,bindings:previewBindings,revisions:templateRevisions,documents,config:config as AppConfig,active:()=>activeTemplate,activate:value=>{activeTemplate=value;},currentFile:()=>previewFile}),
   importStatusIcon: async bytes => {
     if (!bytes.length || bytes.length > 15 * 1024 * 1024) throw new Error("图标文件不能超过 15MB");
@@ -301,6 +306,7 @@ const demo: DesktopClient = {
       revision: "preview-0",
     };
     return {
+      annotationModifiedMs: annotationDates.get(fileId) ?? null,
       audio: {
         sampleRate: 48000,
         channels: 1,
@@ -373,4 +379,5 @@ export const statisticsAdapter = native
       documents,
       orderedFields(parseTemplate(template)).map((f) => f.key),
       () => activeTemplate,
+      id => annotationDates.get(id),
     );

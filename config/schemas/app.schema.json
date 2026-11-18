@@ -74,7 +74,8 @@
         },
         "autoAdvance": {
           "type": "boolean"
-        }
+        },
+        "annotationHeight": { "type": "integer", "minimum": 100, "maximum": 480 }
       },
       "required": [
         "theme",
@@ -932,6 +933,30 @@
         },
         "invalid": {
           "$ref": "#/$defs/statusIcon"
+        }
+      }
+    },
+    "annotationExport": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "directory": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 4096
+        },
+        "groupBy": {
+          "enum": [
+            "date",
+            "fields"
+          ]
+        },
+        "maxMiB": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 102400
         }
       }
     }

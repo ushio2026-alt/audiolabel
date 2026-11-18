@@ -59,3 +59,8 @@ it("fills legacy viewport preferences and finds the focus settings as one group"
 it("places viewport analysis delay with analysis performance, not navigation", () => {
   expect(settingsGroups("audio").find(group => group.items.some(([id]) => id === "analysisDelayMs"))?.title).toBe("分析性能");
 });
+
+it("keeps panel dimensions together and export preferences in their own annotation group", () => {
+  expect(settingsGroups("appearance").find(group => group.title === "面板布局")?.items.map(([id]) => id)).toEqual(["leftWidth", "rightWidth", "annotationHeight"]);
+  expect(settingsGroups("annotation").find(group => group.title === "筛选导出")?.items.map(([id]) => id)).toEqual(["annotationExportDirectory", "annotationExportGrouping", "annotationExportBudget"]);
+});

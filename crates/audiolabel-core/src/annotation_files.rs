@@ -431,8 +431,7 @@ mod integration_tests {
                     task,
                     1,
                     1024,
-                    Query {
-                        fields: vec!["wake_word".into()],
+                    Query { date_range: None, fields: vec!["wake_word".into()],
                         conditions: vec![],
                     },
                     false,

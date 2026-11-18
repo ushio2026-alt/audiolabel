@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { Check } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import type { ActionId } from "../../features/shortcuts/actions";
 import { useShortcut } from "../../features/shortcuts/ShortcutContext";
 import { ShortcutKeys } from "./kbd";
@@ -10,6 +10,10 @@ function ItemShortcut({ id, label }: { id?: ActionId; label: string }) {
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import type { ReactNode } from "react";
 import { IconButton } from "./controls";
+export type DropdownItem = {
+  id?: ActionId; separatorBefore?: boolean; label: string; action: () => void;
+  disabled?: boolean; checked?: boolean; icon?: ReactNode; children?: DropdownItem[];
+};
 export function Dropdown({
   label,
   icon,
@@ -21,15 +25,7 @@ export function Dropdown({
 }: {
   label: string;
   icon: ReactNode;
-  items: {
-    id?: ActionId;
-    separatorBefore?: boolean;
-    label: string;
-    action: () => void;
-    disabled?: boolean;
-    checked?: boolean;
-    icon?: ReactNode;
-  }[];
+  items: DropdownItem[];
   side?: "bottom" | "right";
   disabled?: boolean;
   onCloseAutoFocus?: (event: Event) => void;
@@ -50,6 +46,15 @@ export function Dropdown({
           sideOffset={5}
           onCloseAutoFocus={onCloseAutoFocus}
         >
+          <DropdownItems items={items} showShortcuts={showShortcuts} />
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+function DropdownItems({ items, showShortcuts }: { items: DropdownItem[]; showShortcuts: boolean }) {
+  return <>
           {items.map((item) => (
             <Fragment key={item.label}>
               {item.separatorBefore && (
@@ -57,7 +62,12 @@ export function Dropdown({
                   <Separator />
                 </DropdownMenu.Separator>
               )}
-              {item.checked !== undefined ? (
+              {item.children ? <DropdownMenu.Sub>
+                <DropdownMenu.SubTrigger className="menu-item" disabled={item.disabled}>{item.label}<ChevronRight size={14} className="menu-sub-arrow" /></DropdownMenu.SubTrigger>
+                <DropdownMenu.Portal><DropdownMenu.SubContent className="menu-content menu-sub-content" sideOffset={4} collisionPadding={8}>
+                  <DropdownItems items={item.children} showShortcuts={showShortcuts} />
+                </DropdownMenu.SubContent></DropdownMenu.Portal>
+              </DropdownMenu.Sub> : item.checked !== undefined ? (
                 <DropdownMenu.CheckboxItem
                   className="menu-item"
                   checked={item.checked}
@@ -87,8 +97,5 @@ export function Dropdown({
               </DropdownMenu.Item>}
             </Fragment>
           ))}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
-  );
+  </>;
 }

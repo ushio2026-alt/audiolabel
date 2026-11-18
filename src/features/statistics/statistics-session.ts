@@ -5,7 +5,7 @@ export type Condition = {
   value: string | null;
   operator?: "containsAny" | "containsAll" | "setEquals";
 };
-export type StatisticsQuery = { fields: string[]; conditions: Condition[] };
+export type StatisticsQuery = { dateRange?: import("../../components/ui/date-range").DateWindow; dates?: import("../../components/ui/date-range").CalendarRange; fields: string[]; conditions: Condition[] };
 export type StatisticsGroup = {
   values: (string | null)[];
   rows: number;
