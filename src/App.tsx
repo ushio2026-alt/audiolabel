@@ -5,7 +5,7 @@ import { AnnotationHistory } from "./features/workbench/AnnotationHistory";
 import { BetweenVerticalStart } from "lucide-react";
 import configDefaults from "../config/defaults.json";
 import type { CheckResult } from "./features/checks/checks-session";
-import { blockMenus, menuLeaves } from "./components/ui/Menubar";
+import { bindMenuShortcuts, blockMenus, menuLeaves } from "./components/ui/Menubar";
 import { QuickAnnotations } from "./features/quick-annotations/QuickAnnotations";
 import { quickAnnotationError } from "./features/quick-annotations/quick-annotations";
 import { AnnotationFilePreview } from "./features/workbench/AnnotationFilePreview";
@@ -94,7 +94,8 @@ import { Spinner } from "./components/ui/spinner";
 import { notify, useNotice } from "./features/notifications/notifications";
 import { Settings } from "./components/Settings";
 import { AnnotationSession } from "./features/session/annotation-session";
-import { WorkspaceSession } from "./features/session/workspace-session";
+import { AnnotationExportSession } from "./features/annotation-export/export-session";
+import { WorkspaceSession, workspaceKey } from "./features/session/workspace-session";
 import { AnnotationDialog } from "./features/workbench/AnnotationDialog";
 import { AnnotationTable } from "./features/workbench/AnnotationTable";
 import { FilePanel } from "./features/workbench/FilePanel";
@@ -136,6 +137,11 @@ export default function App() {
     () => new WorkspaceSession(client, session),
     [session],
   );
+  const annotationExport = useMemo(() => new AnnotationExportSession(client, async () => {
+    const directory = await open({ directory: true, multiple: false, title: t("标注导出目录") });
+    return typeof directory === "string" ? directory : null;
+  }, key => workspace.getSnapshot().tabs.some(tab => workspaceKey(tab) === key)), [workspace]);
+  const exportingAnnotations = useSyncExternalStore(annotationExport.subscribe, annotationExport.getSnapshot);
   const pomodoro = useMemo(() => new PomodoroCollection(focusStorage, focusNotice, (id, message) => notify("error",message,`pomodoro-storage-${id}`)), []);
   useEffect(() => {
     void pomodoro.initialize().catch(() => notify("error",t("专注记录读取失败，请重试"),"pomodoro-load"));
@@ -536,6 +542,12 @@ export default function App() {
       ];
     if (next) select(next.index);
   };
+  const exportWorkspace = async (scope: "saved" | "all") => {
+    if (!tab || locked || exportingAnnotations) return;
+    const result = await annotationExport.run(workspaceKey(tab), scope, boot.config.annotationExport?.directory);
+    if (result.kind === "exported") notify("success", t("已导出 {0} 份标注文件到 {1}", [result.value.files, result.value.path]), "annotation-export");
+    else if (result.kind === "error") notify("error", result.error, "annotation-export");
+  };
   const menus: AppMenu = [
     {
       label: t("文件"),
@@ -603,6 +615,14 @@ export default function App() {
         },
         { id: "templates", label: t("标注模板…"), action: () => setTemplatesOpen(true), disabled: locked },
         { id: "previewLabels", label: t("预览标注文件"), action: () => setPreviewOpen(true), disabled: locked || !active || !opened },
+        {
+          label: t(exportingAnnotations ? "正在导出…" : "导出"), action: () => {},
+          disabled: !native || locked || !tab?.files.length || exportingAnnotations,
+          children: [
+            { id: "exportSavedAnnotations", label: t("新增标注文件"), action: () => void exportWorkspace("saved") },
+            { id: "exportAllAnnotations", label: t("所有标注文件"), action: () => void exportWorkspace("all") },
+          ],
+        },
         {
           separatorBefore: true,
           id: "settings",
@@ -1066,10 +1086,7 @@ export default function App() {
   );
   const bindings = resolveBindings(boot.config.shortcuts);
   for (const preset of boot.config.quickAnnotations ?? []) bindings[`quick:${preset.id}`] = preset.binding;
-  for (const menu of menus)
-    for (const item of menu.items) {
-      if (item.id) item.shortcut = bindings[item.id];
-    }
+  for (const menu of menus) bindMenuShortcuts(menu.items, bindings);
   const modalMenus = blockMenus(menus, !!boot.migrationRecovery || settings || templatesOpen || previewOpen || search || deleteConfirm || closePomodoroIds.length > 0 || closingRightPages);
   const newItems = [
     {
@@ -1689,7 +1706,6 @@ export default function App() {
                             maxGroupFields={
                               boot.config.statistics?.maxGroupFields ?? 4
                             }
-                            exportSettings={boot.config.annotationExport}
                             maxFiles={boot.config.statistics?.maxFiles ?? 50000}
                             version={state.documentVersion}
                             dirty={!!draft?.changed} paused={state.phase === "saving" || !!boot.migrationRecovery}

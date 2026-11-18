@@ -40,6 +40,7 @@ import {
   pageLabels,
   searchSettings,
   settingsGroups,
+  settingPrerequisite,
   type SettingId,
   type SettingsPage,
 } from "../features/settings/settings-model";
@@ -147,7 +148,7 @@ export function Settings({
   const navigate = (id: SettingId, targetPage: SettingsPage) => {
     setQuery("");
     setPage(targetPage);
-    setFocusedSetting(id);
+    setFocusedSetting(settingPrerequisite(id, draft) ?? id);
   };
   const capabilities = boot.ioCapabilities ?? ioCapabilities();
   const playback = { ...defaultPlaybackPreferences, ...draft.playback };
@@ -370,11 +371,11 @@ export function Settings({
         }}
       />
     ),
-    leftWidth: number("左侧栏宽度", draft.workspace.leftWidth, 180, 400, (v) =>
+    leftWidth: number("左侧栏宽度 / px", draft.workspace.leftWidth, 180, 400, (v) =>
       setDraft({ ...draft, workspace: { ...draft.workspace, leftWidth: v } }),
     ),
     rightWidth: number(
-      "右侧栏宽度",
+      "右侧栏宽度 / px",
       draft.workspace.rightWidth,
       240,
       480,
@@ -454,7 +455,7 @@ export function Settings({
       />
     ),
     annotationExportDirectory: <AnnotationExportDirectory value={draft.annotationExport?.directory} onChange={directory => setDraft({ ...draft, annotationExport: { ...draft.annotationExport, directory } })} onError={message => notify("error", message)} />,
-    annotationExportGrouping: <Select label={t("导出分类方式")} value={draft.annotationExport?.groupBy ?? "date"} onChange={groupBy => setDraft({ ...draft, annotationExport: { ...draft.annotationExport, groupBy: groupBy as "date" | "fields" } })} options={[{ value: "date", label: t("标注修改日期") }, { value: "fields", label: t("当前统计分组字段") }]} />,
+    annotationExportDepth: number("导出目录层级", draft.annotationExport?.directoryDepth ?? 1, 0, 16, directoryDepth => setDraft({ ...draft, annotationExport: { ...draft.annotationExport, directoryDepth } })),
     annotationExportBudget: number("导出副本总量上限 / MiB", draft.annotationExport?.maxMiB ?? 1024, 1, 102400, maxMiB => setDraft({ ...draft, annotationExport: { ...draft.annotationExport, maxMiB } })),
     statisticsMaxGroupFields: number("分组字段上限", draft.statistics?.maxGroupFields ?? 4, 1, 12, (maxGroupFields) => setDraft({ ...draft, statistics: { maxFiles: 50000, ...draft.statistics, maxGroupFields } })),
     catalogConcurrency: number("目录摘要读取并发数", (draft.performance?.catalogConcurrency ?? capabilities.recommended.catalogConcurrency), 1, capabilities.maxConcurrency, catalogConcurrency => setDraft({ ...draft, performance: { ...draft.performance, catalogConcurrency } })),
@@ -768,7 +769,7 @@ export function Settings({
                   >
                     <span>
                       <span>{t(label)}</span>
-                      <small>{t(pageLabels[targetPage])}</small>
+                      <small>{t(pageLabels[targetPage])}{settingPrerequisite(id, draft) && ` · ${t("先开启对应网格线")}`}</small>
                     </span>
                     <ArrowRight size={16} aria-hidden="true" />
                   </Button>
@@ -794,13 +795,13 @@ export function Settings({
                         : `settings-group ${group.id === "theme" ? "settings-group-bare" : ""}`
                     }
                   >
-                    {group.items.map(([id, , label]) => (
+                    {group.items.filter(([id]) => !settingPrerequisite(id, draft)).map(([id, , label]) => (
                       <section
                         key={id}
                         data-setting={id}
                         data-search-focus={focusedSetting === id || undefined}
                         tabIndex={-1}
-                        className={`settings-field ${["bindings", "paths", "annotationReadLocations", "annotationDirectory", "appearancePreview", "fileStatusIcons", "theme", "appInfo"].includes(id) ? "settings-field-wide" : ""}`}
+                        className={`settings-field ${["bindings", "paths", "annotationReadLocations", "annotationDirectory", "annotationExportDirectory", "appearancePreview", "fileStatusIcons", "theme", "appInfo"].includes(id) ? "settings-field-wide" : ""}`}
                         aria-label={t(label)}
                       >
                         {id !== "bindings" && id !== "theme" && id !== "appInfo" && (
@@ -821,6 +822,8 @@ export function Settings({
                             {id === "repairPreflightConcurrency" && <p className="setting-hint">{t("检测到 {0} 个逻辑处理器，后台并发范围 1–{1}。各项共享线程池，为音频预留容量；磁盘繁忙时可降低并发。", [capabilities.logicalProcessors, capabilities.maxConcurrency])}</p>}
                             {id === "checksMaxIssues" && <p className="setting-hint">{t("默认 1000，最多 50000 项；保存后重新检查生效。数量越大，内存占用越高。")}</p>}
                             {id === "annotationReadLocations" && <p className="setting-hint">{t("按顺序查找，多个匹配时提示冲突。深度 0 仅当前目录，最多 16 层、8 个位置。")}</p>}
+                            {id === "annotationExportDepth" && <p className="setting-hint">{t("默认保留最近 1 层父目录，不含工作区根目录；0 为平铺，最多 16 层，不足时取实际层级。")}</p>}
+                            {id === "annotationExportDirectory" && <p className="setting-hint">{t("文件菜单导出当前工作区的新增或所有标注；每次建立独立副本目录，原文件保留。")}</p>}
                             {id === "annotationDirectory" && <p className="setting-hint">{t("默认保存在音频旁。指定目录后可设置目录结构；同名冲突时停止保存。")}</p>}
                             {id === "referenceMaxLines" && <p className="setting-hint">{t("默认保留最近 2 条，最多 20 条；达到上限时删除最旧的一条。切换文件或工作区后清空。")}</p>}
                             {id === "selectionBoundaryColor" && <p className="setting-hint">{t("选区覆盖色随边界颜色同步，保持半透明。")}</p>}

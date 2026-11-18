@@ -77,7 +77,7 @@ const nativeClient: DesktopClient = {
     try { return (await invoke<FileItem[]>("import_local", { paths, onProgress: channel })).map(file => ({ ...file, summaryPending: !file.summary })); }
     finally { channel.onmessage = () => {}; }
   },
-  exportAnnotations: (fileIds, query, template, destination) => invoke("export_annotations", { fileIds, query, template, destination }),
+  exportWorkspaceAnnotations: (workspace, scope, destination) => invoke("export_workspace_annotations", { workspace, scope, destination }),
   removeLocal: (fileId) => invoke("remove_local", { fileId }),
   openAudio: (fileId) => invoke("open_audio", { fileId }),
   saveLabels: (fileId, expectedRevision, rows, template, action) =>

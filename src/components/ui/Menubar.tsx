@@ -119,3 +119,11 @@ export function blockMenus(menus: { label: string; items: MenuAction[] }[], bloc
     ...(item.children ? { children: item.children.map(block) } : {}) });
   return menus.map((menu) => ({ ...menu, items: menu.items.map(block) }));
 }
+
+/** Apply bindings to actual nodes, including nested commands, before menu snapshots. */
+export function bindMenuShortcuts(items: MenuAction[], bindings: Partial<Record<NonNullable<MenuAction["id"]>, string>>) {
+  for (const item of items) {
+    if (item.id) item.shortcut = bindings[item.id];
+    if (item.children) bindMenuShortcuts(item.children, bindings);
+  }
+}

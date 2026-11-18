@@ -462,4 +462,4 @@
   }
 }
 
-.statistics-date-export .date-range-trigger { min-width: 0; max-width: 100%; overflow: hidden; }
+.statistics-date-filter .date-range-trigger { min-width: 0; max-width: 100%; overflow: hidden; }

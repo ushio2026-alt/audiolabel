@@ -206,6 +206,13 @@ impl Database {
         let rows = query.query_map([], |r| Ok(AnnotationActivity { id:r.get(0)?, file_id:r.get(1)?, file_name:r.get(2)?, path:r.get(3)?, action:r.get(4)?, time:r.get(5)?, rows:r.get(6)?, changes:r.get::<_,Option<String>>(7)?.and_then(|value| serde_json::from_str(&value).ok()) }))?;
         Ok(rows.collect::<std::result::Result<Vec<_>,_>>()?)
     }
+    /// Recency is retained independently from the bounded operation-history list.
+    pub fn annotated_files(&self, ids: &[String]) -> Result<Vec<String>> {
+        if ids.len() > crate::annotation_export::MAX_FILES { return Err(crate::AppError::new("ExportLimit", "导出最多 100000 个文件")); }
+        let mut query = self.connection.prepare("SELECT asset_id FROM annotation_recency WHERE asset_id IN (SELECT value FROM json_each(?1)) ORDER BY asset_id")?;
+        let rows = query.query_map([serde_json::to_string(ids)?], |row| row.get(0))?;
+        Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
     pub fn latest_annotated(&self, ids: &[String]) -> Result<Option<String>> {
         if ids.len() > 50000 { return Err(crate::AppError::new("ActivityLimit", "最近标注查询最多 50000 个文件")); }
         use rusqlite::OptionalExtension;

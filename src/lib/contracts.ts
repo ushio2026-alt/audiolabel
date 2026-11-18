@@ -88,7 +88,7 @@ export type AppConfig = {
     level: "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR";
     retainedFiles: number;
   };
-  annotationExport?: { directory?: string | null; groupBy?: "date" | "fields"; maxMiB?: number };
+  annotationExport?: { directory?: string | null; directoryDepth?: number; maxMiB?: number };
   statistics?: { maxFiles: number; maxGroupFields?: number };
   annotationChecks?: { maxIssues: number };
   performance?: Partial<import("./io-concurrency").IoConcurrency>;
@@ -264,7 +264,7 @@ export interface DesktopClient {
   audioDevices(rescan: boolean): Promise<AudioDevices>;
   selectAudioDevice(id: string | null): Promise<void>;
   bootstrap(): Promise<Boot>;
-  exportAnnotations?(fileIds: string[], query: import("../features/statistics/statistics-session").StatisticsQuery, template: TemplateRef, destination?: string): Promise<{ path: string; files: number; copies: number; bytes: number }>;
+  exportWorkspaceAnnotations?(workspace: string, scope: "saved" | "all", destination?: string): Promise<{ path: string; files: number; bytes: number }>;
   readFileSummaries?(workspace: string, fileIds: string[]): Promise<FileItem[]>;
   importLocal(paths: string[], onProgress?: (progress: ImportProgress) => void): Promise<FileItem[]>;
   removeLocal(fileId: string): Promise<FileItem[]>;

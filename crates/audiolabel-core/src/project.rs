@@ -132,6 +132,29 @@ impl Project {
         self.workspace_roots.insert(workspace, roots);
         self.refresh_roots();
     }
+    pub fn annotation_export_sources(&self, workspace: &str, authorized: &[String], scope: crate::annotation_export::Scope, db: &Database) -> Result<Vec<crate::annotation_export::Source>> {
+        use crate::annotation_export::{Scope, Source, MAX_FILES};
+        if authorized.len() > MAX_FILES { return Err(AppError::new("ExportLimit", "导出最多 100000 个文件")); }
+        let roots = self.workspace_roots(workspace)?;
+        let saved = match scope { Scope::Saved => Some(db.annotated_files(authorized)?.into_iter().collect::<std::collections::HashSet<_>>()), Scope::All => None };
+        let mut sources = Vec::new();
+        let mut path_bytes = 0;
+        for id in authorized {
+            let audio = self.path(id)?;
+            let workspace_root = roots.get(&audio).ok_or_else(|| AppError::new("StaleWorkspace", "工作区文件已变化，请重新打开后导出"))?.clone();
+            if saved.as_ref().is_some_and(|ids| !ids.contains(id)) { continue; }
+            let labels = self.annotation_files.resolve_fresh(&audio)?;
+            if !labels.try_exists()? { continue; }
+            path_bytes += audio.as_os_str().len() + labels.as_os_str().len() + workspace_root.as_os_str().len();
+            if path_bytes > 32 * 1024 * 1024 { return Err(AppError::new("ExportLimit", "导出路径超过容量，请缩小范围")); }
+            sources.push(Source { audio, labels, workspace_root });
+        }
+        Ok(sources)
+    }
+    fn workspace_roots(&self, workspace: &str) -> Result<BTreeMap<PathBuf, PathBuf>> {
+        let roots = self.workspace_roots.get(workspace).ok_or_else(|| AppError::new("StaleWorkspace", "工作区已关闭，请重新打开后导出"))?;
+        Ok(roots.iter().cloned().collect())
+    }
     pub fn retain_workspaces(&mut self, workspaces: &[String]) {
         let before = self.workspace_roots.len();
         self.workspace_roots.retain(|key, _| workspaces.contains(key));
@@ -308,6 +331,34 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exports_saved_or_all_annotations_with_workspace_authorization_and_persistent_history() {
+        use crate::annotation_export::Scope;
+        let dir = tempfile::tempdir().unwrap(); let root = dir.path().join("workspace"); let other = dir.path().join("other");
+        std::fs::create_dir(&root).unwrap(); std::fs::create_dir(&other).unwrap();
+        for (folder, name) in [(&root,"saved"),(&root,"input"),(&root,"missing"),(&other,"foreign")] {
+            std::fs::write(folder.join(format!("{name}.wav")), b"audio").unwrap();
+            if name != "missing" { std::fs::write(folder.join(format!("{name}.txt")), b"original bytes").unwrap(); }
+        }
+        let db_path = dir.path().join("index.db"); let db = Database::open(&db_path).unwrap();
+        let mut project = Project::default();
+        let files = project.import_files_with_progress(vec![root.to_string_lossy().into()], &db, |_| {}).unwrap();
+        let foreign = project.import_files_with_progress(vec![other.to_string_lossy().into()], &db, |_| {}).unwrap().remove(0);
+        let ids: Vec<_> = files.iter().map(|f| f.id.clone()).collect();
+        let key = serde_json::to_string(&vec![&root]).unwrap();
+        project.register_workspace(key.clone(), ids.iter().map(|id| project.path(id).unwrap()).collect());
+        let saved = files.iter().find(|f| f.name == "saved.wav").unwrap();
+        db.record_annotation(&saved.id,"revision",1,"新增标注").unwrap();
+        // Audit-history truncation does not remove eligibility for saved-file export.
+        for _ in 0..1002 { db.record_annotation(&foreign.id,"revision",1,"修改标注").unwrap(); }
+        drop(db); let db = Database::open(&db_path).unwrap();
+        let recent = project.annotation_export_sources(&key,&ids,Scope::Saved,&db).unwrap();
+        assert_eq!(recent.len(),1); assert!(recent[0].labels.ends_with("saved.txt"));
+        assert_eq!(project.annotation_export_sources(&key,&ids,Scope::All,&db).unwrap().len(),2);
+        assert!(project.annotation_export_sources(&key,&[foreign.id],Scope::All,&db).is_err());
+        project.retain_workspaces(&[]);
+        assert!(project.annotation_export_sources(&key,&ids,Scope::All,&db).is_err());
+    }
     #[test]
     fn directory_import_records_source_including_drag_drop() {
         let dir = tempfile::tempdir().unwrap();

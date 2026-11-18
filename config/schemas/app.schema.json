@@ -88,6 +88,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "exportSavedAnnotations": { "type": "string", "maxLength": 256 },
+        "exportAllAnnotations": { "type": "string", "maxLength": 256 },
         "newWindow": {
           "type": "string",
           "maxLength": 256
@@ -949,12 +951,7 @@
           ],
           "maxLength": 4096
         },
-        "groupBy": {
-          "enum": [
-            "date",
-            "fields"
-          ]
-        },
+        "directoryDepth": { "type": "integer", "minimum": 0, "maximum": 16 },
         "maxMiB": {
           "type": "integer",
           "minimum": 1,

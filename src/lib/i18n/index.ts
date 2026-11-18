@@ -48,6 +48,7 @@ export function translate(
     translated = english[message] ?? message;
     if (!english[message]) {
       const rules: [RegExp, (parts: RegExpMatchArray) => string][] = [
+        [/^导出存在同名目标：(.+)；请增加导出目录层级$/, m => `Export target collision: ${m[1]}. Keep more parent-folder levels.`],
         [/^当前选择 (\d+) 个分组字段，允许 1–(\d+) 个；请调整分组字段或设置中的分组字段上限$/, (m) => `${m[1]} grouping fields selected; 1–${m[2]} allowed. Adjust the grouping fields or the grouping field limit in Settings.`],
         [
           /^统计范围包含 (\d+) 个文件，超过设置上限 (\d+)；请在设置中调整统计文件上限或缩小范围$/,

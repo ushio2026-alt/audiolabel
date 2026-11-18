@@ -62,7 +62,7 @@
   "performance": {},
   "annotationExport": {
     "directory": null,
-    "groupBy": "date",
+    "directoryDepth": 1,
     "maxMiB": 1024
   }
 }

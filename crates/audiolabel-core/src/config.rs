@@ -707,6 +707,8 @@ pub fn load_config(path: &Path) -> Result<Value> {
 }
 /// Share normalization and validation with snapshot-based write checks.
 pub(crate) fn normalize_loaded_config(mut value: Value) -> Result<Value> {
+    // Remove retired statistics grouping while preserving the output directory and budget.
+    if let Some(export) = value.get_mut("annotationExport").and_then(Value::as_object_mut) { export.remove("groupBy"); }
     if let Some(appearance) = value.get_mut("appearance").and_then(Value::as_object_mut) {
         for key in ["iconSize", "iconStroke", "iconColor", "customIcons"] {
             appearance.remove(key);
@@ -747,6 +749,19 @@ pub fn load_or_create(path: &Path, default: &str) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retires_statistics_export_grouping_without_losing_output_preferences() {
+        let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("settings.json");
+        let mut value: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+        value["annotationExport"] = serde_json::json!({"directory":dir.path(),"groupBy":"fields","maxMiB":64});
+        let original = serde_json::to_vec(&value).unwrap(); std::fs::write(&path,&original).unwrap();
+        let loaded = load_config(&path).unwrap();
+        assert!(loaded["annotationExport"].get("groupBy").is_none());
+        assert_eq!(loaded["annotationExport"]["directory"], value["annotationExport"]["directory"]);
+        assert_eq!(loaded["annotationExport"]["maxMiB"],64);
+        assert_eq!(std::fs::read(path).unwrap(),original);
+        assert_eq!(normalize_loaded_config(loaded.clone()).unwrap(),loaded);
+    }
     #[test]
     fn io_limits_follow_hardware_and_migrate_older_preferences() {
         for (cores, maximum, catalog, checks) in [(1,1,1,1), (2,1,1,1), (8,7,4,2), (32,31,16,8), (64,63,32,16)] {

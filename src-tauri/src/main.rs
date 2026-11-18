@@ -585,29 +585,16 @@ fn cancel_annotation_repair(state: tauri::State<'_, State>, request_id: String) 
 }
 
 #[tauri::command]
-async fn export_annotations(state: tauri::State<'_, State>, file_ids: Vec<String>, query: audiolabel_core::statistics::Query, template: audiolabel_core::templates::TemplateRef, destination: Option<String>) -> Result<audiolabel_core::annotation_export::Exported> {
-    let (sources, template, settings, target, limits) = job(&state, "prepare_annotation_export", move |r| {
-        if audiolabel_core::templates::TemplateRef::from(&r.template) != template { return Err(AppError::new("TemplateConflict", "模板已切换，请刷新统计后重试导出")); }
-        let limits = audiolabel_core::statistics::Limits {
-            max_files: r.config["statistics"]["maxFiles"].as_u64().unwrap_or(50_000) as usize,
-            max_group_fields: r.config["statistics"]["maxGroupFields"].as_u64().unwrap_or(4) as usize,
-        };
-        audiolabel_core::statistics::validate_scope_size(file_ids.len(), limits.max_files)?;
+async fn export_workspace_annotations(state: tauri::State<'_, State>, workspace: String, scope: audiolabel_core::annotation_export::Scope, destination: Option<String>) -> Result<audiolabel_core::annotation_export::Exported> {
+    let (sources, settings, target) = job(&state, "prepare_workspace_export", move |r| {
+        let (_, authorized) = r.template_workspaces.get(&workspace).ok_or_else(|| AppError::new("StaleWorkspace", "工作区已关闭，请重新打开后导出"))?;
         let settings: audiolabel_core::annotation_export::Settings = serde_json::from_value(r.config.get("annotationExport").cloned().unwrap_or(serde_json::json!({})))?;
         let target = destination.map(std::path::PathBuf::from).or_else(|| settings.directory.clone()).ok_or_else(|| AppError::new("ExportDirectory", "请先选择标注导出目录"))?;
-        let mut sources = Vec::with_capacity(file_ids.len());
-        let mut path_bytes = 0;
-        for id in file_ids {
-            let audio = r.project.path(&id)?;
-            let labels = r.project.annotation_files().resolve_fresh(&audio)?;
-            path_bytes += audio.as_os_str().len() + labels.as_os_str().len();
-            if path_bytes > 32 * 1024 * 1024 { return Err(AppError::new("ExportLimit", "导出路径超过容量，请缩小范围")); }
-            sources.push(audiolabel_core::annotation_export::Source { audio, labels });
-        }
-        Ok((sources, r.template.clone(), settings, target, limits))
+        let sources = r.project.annotation_export_sources(&workspace, authorized, scope, &r.database)?;
+        Ok((sources, settings, target))
     }).await?;
-    let input_bytes = sources.iter().map(|s| s.audio.as_os_str().len() + s.labels.as_os_str().len() + 64).sum();
-    state.export_tasks.spawn(input_bytes, Priority::Background, move |context| audiolabel_core::annotation_export::copy_matching(sources, &query, &template, &settings, &target, limits, || context.checkpoint()))?.await
+    let input_bytes = sources.iter().map(|s| s.audio.as_os_str().len() + s.labels.as_os_str().len() + s.workspace_root.as_os_str().len() + 64).sum();
+    state.export_tasks.spawn(input_bytes, Priority::Background, move |context| audiolabel_core::annotation_export::copy_files(sources, &settings, &target, || context.checkpoint()))?.await
 }
 #[tauri::command]
 async fn export_logs(state: tauri::State<'_, State>, path: String) -> Result<log_export::Exported> {
@@ -1235,7 +1222,7 @@ fn main() {
             check_annotations,
             read_file_summaries,
             export_logs,
-            export_annotations,
+            export_workspace_annotations,
             play_audio,
             stop_audio,
             playback_status,

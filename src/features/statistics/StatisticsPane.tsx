@@ -1,9 +1,6 @@
-import { open } from "@tauri-apps/plugin-dialog";
-import { client, native } from "../../lib/desktop";
-import { notify } from "../notifications/notifications";
 import { DateRangeFilter, dateWindow } from "../../components/ui/date-range";
 import { ChoicePicker } from "../../components/ui/choice-picker";
-import { templateRef, displayField, multiValues, orderedFields } from "../templates/template-model";
+import { displayField, multiValues, orderedFields } from "../templates/template-model";
 import {
   useId,
   useRef,
@@ -62,7 +59,6 @@ export function StatisticsPane({
   maxFiles,
   maxGroupFields,
   dirty,
-  exportSettings,
   onMatch,
 }: {
   enabled: boolean;
@@ -75,14 +71,11 @@ export function StatisticsPane({
   maxFiles: number;
   maxGroupFields: number;
   dirty: boolean;
-  exportSettings?: import("../../lib/contracts").AppConfig["annotationExport"];
   onMatch: (value: StatisticsMatch) => void;
 }) {
   useLocale();
   const templateFields = orderedFields(template);
   const conditionId = useId();
-  const [exporting, setExporting] = useState(false);
-  const exportLock = useRef(false);
   const [metric, setMetric] = useState<ChartMetric>("rows");
   const displayOptions = (["pie", "donut", "column", "table"] as const).map(
     (value) => ({
@@ -294,24 +287,6 @@ export function StatisticsPane({
   };
   const report = queryUnavailable ? undefined : state.report;
   const usable = state.phase === "ready" && !state.stale;
-  const exportFiltered = async () => {
-    if (exportLock.current || dirty || paused || !usable || !report?.files || report.issueCount || !client.exportAnnotations) return;
-    exportLock.current = true; setExporting(true);
-    // Capture the verified report/query before an async directory picker or workspace change.
-    const fileIds = [...new Set(report.groups.flatMap(group => group.fileIds))];
-    const exportQuery = structuredClone(query);
-    try {
-      let destination = exportSettings?.directory ?? undefined;
-      if (!destination) {
-        const chosen = await open({ directory: true, multiple: false, title: t("标注导出目录") });
-        if (typeof chosen !== "string") return;
-        destination = chosen;
-      }
-      const result = await client.exportAnnotations(fileIds, exportQuery, templateRef(template), destination);
-      notify("success", t("已复制 {0} 份标注文件（{1} 个副本）到 {2}", [result.files, result.copies, result.path]));
-    } catch (error) { notify("error", errorText(error)); }
-    finally { exportLock.current = false; setExporting(false); }
-  };
   const results = (large = false) =>
     report && (
       <StatisticsResults
@@ -358,11 +333,9 @@ export function StatisticsPane({
         </IconButton>
       </div>
       <div className="statistics-scroll">
-        <div className="statistics-toolbar statistics-date-export">
+        <div className="statistics-toolbar statistics-date-filter">
           <DateRangeFilter value={query.dates} onChange={dates => setQuery(q => ({ ...q, dates, dateRange: dateWindow(dates) }))} />
-          <Button size="small" variant="outline" disabled={!native || !usable || !report?.files || !!report.issueCount || exporting || paused || dirty} onClick={() => void exportFiltered()}>{t(exporting ? "正在复制标注…" : "导出筛选标注")}</Button>
         </div>
-        <p className="statistics-scope">{t("按当前日期和字段条件复制整份标注文件，原文件保留。")}</p>
         {scope === "file" && <p className="statistics-scope">
           {tab.files.find((f) => f.id === activeId)?.name ?? t("没有当前文件")}
         </p>}

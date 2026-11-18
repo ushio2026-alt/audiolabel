@@ -15,8 +15,8 @@ export const settingItems = [
   ["fileStatusIcons", "appearance", "文件状态图标"],
   ["fileStatusIconSize", "appearance", "文件状态图标大小"],
   ["reducedMotion", "appearance", "减少动态效果"],
-  ["leftWidth", "appearance", "左侧栏宽度"],
-  ["rightWidth", "appearance", "右侧栏宽度"],
+  ["leftWidth", "appearance", "左侧栏宽度 / px"],
+  ["rightWidth", "appearance", "右侧栏宽度 / px"],
   ["annotationHeight", "appearance", "标注底栏高度 / px"],
   ["autoAdvance", "annotation", "保存后自动打开下一个文件"],
   ["quickSaveMode", "annotation", "快捷标注保存方式"],
@@ -32,7 +32,7 @@ export const settingItems = [
   ["statisticsMaxFiles", "annotation", "统计文件上限"],
   ["statisticsMaxGroupFields", "annotation", "分组字段上限"],
   ["annotationExportDirectory", "annotation", "标注导出目录"],
-  ["annotationExportGrouping", "annotation", "导出分类方式"],
+  ["annotationExportDepth", "annotation", "导出目录层级"],
   ["annotationExportBudget", "annotation", "导出副本总量上限 / MiB"],
   ["budget", "audio", "解码缓存上限 / MiB"],
   ["bins", "audio", "波形概览采样数"],
@@ -131,7 +131,7 @@ export const settingGroupStarts: Partial<Record<SettingId, string>> = {
   selectionChannel: "多通道标注",
   snap: "编辑行为",
   statisticsMaxFiles: "标注统计",
-  annotationExportDirectory: "筛选导出",
+  annotationExportDirectory: "标注文件导出",
   checksMaxIssues: "标注检查",
   theme: "主题模式",
   appearanceProfile: "主题配色与字体",
@@ -172,4 +172,11 @@ export function settingsGroups(page: SettingsPage) {
     groups[groups.length - 1].items.push(item);
   }
   return groups;
+}
+
+/** Dependent controls remain searchable; navigation targets their enabling setting. */
+export function settingPrerequisite(id: SettingId, config: AppConfig): SettingId | undefined {
+  const display = editorDefaults(config).display;
+  if (id === "waveGridColor" && !display.waveGrid) return "waveGrid";
+  if (id === "spectrumGridColor" && !display.spectrumGrid) return "spectrumGrid";
 }

@@ -1,5 +1,7 @@
 {
   "bindings": {
+    "exportSavedAnnotations": "",
+    "exportAllAnnotations": "",
     "newWindow": "Control+Shift+KeyN",
     "closeWindow": "Control+Shift+KeyW",
     "openDirectory": "Control+Shift+KeyO",

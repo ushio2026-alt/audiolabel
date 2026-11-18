@@ -30,6 +30,7 @@ export type WorkspaceTab = {
   visits: string[];
   cursor: number;
 };
+export const workspaceKey = (tab: Pick<WorkspaceTab, "sourcePaths">) => JSON.stringify([...tab.sourcePaths].sort());
 export type WorkspaceProgress = Omit<ImportProgress, "phase"> & {
   phase: ImportProgress["phase"] | "preparing" | "opening";
 };
@@ -146,7 +147,7 @@ export class WorkspaceSession {
     return result;
   }
   private templateWorkspace(tab: WorkspaceTab) {
-    return JSON.stringify([...tab.sourcePaths].sort());
+    return workspaceKey(tab);
   }
   async planTemplateMigration(request: TemplateMigrationRequest): Promise<TemplateMigrationPlan> {
     let plan: TemplateMigrationPlan | undefined; let failure: unknown;

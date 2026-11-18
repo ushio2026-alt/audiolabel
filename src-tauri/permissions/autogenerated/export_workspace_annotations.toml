@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-export-workspace-annotations"
+description = "Enables the export_workspace_annotations command without any pre-configured scope."
+commands.allow = ["export_workspace_annotations"]
+
+[[permission]]
+identifier = "deny-export-workspace-annotations"
+description = "Denies the export_workspace_annotations command without any pre-configured scope."
+commands.deny = ["export_workspace_annotations"]

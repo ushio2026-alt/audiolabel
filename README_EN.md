@@ -26,7 +26,7 @@ Windows downloads WebView2 if needed. Windows packages are not publisher-signed;
 - [x] **Listening**: native playback, output devices, channel selection, Solo/Mute, gain, pan, speed, looping and boundary audition.
 - [x] **Template annotation**: mono/multichannel editing, undo/redo, fields, groups, defaults, live previews, revisions, JSON import/export and quick presets.
 - [x] **Storage**: TXT/TSV, CSV and JSON; ordered read locations with independent depths and a separate save directory with optional parent-folder levels; preservation of unknown columns and historical empty values, conflict checks and atomic writes.
-- [x] **Checks and statistics**: time/template checks, explicit backed-up repair, date and field filtering, and copying whole matching annotation files into date/category folders.
+- [x] **Checks and statistics**: time/template checks, explicit backed-up repair, date and field filtering.
 - [x] **Preferences**: Chinese/English, light/dark themes, fonts, shortcuts, sidebar widths, annotation dock height, operation history, focus timer, analysis budgets and log export.
 
 ### Not implemented
@@ -44,9 +44,9 @@ See [feature scope](docs/design/feature-parity.md) for contracts and limitations
 2. Select a template and explicitly apply it to the workspace. Browsing and playback work without a binding; annotation changes require one.
 3. Select a time range and audition it. New multichannel annotations require the configured annotation channel in the selection (CH1 by default).
 4. Save the fields. By default, `audio.wav` uses adjacent `audio.txt`: UTF-8 TSV with a header. Annotations remain file-level time segments without an added channel column.
-5. Add a checks/statistics tab. Date filters use the annotation file's last modification date. Export copies each matching file in full, including rows outside the field filter; it does not move or rewrite the original.
+5. Add a checks/statistics tab. Date filters use the annotation file's last modification date. File → Export copies new or all annotation files in the current workspace, without moving or rewriting originals.
 
-Settings → Annotations provides ordered input locations, output and filtered-export options. Existing saved output takes priority over read locations; ambiguous matches report a conflict. Each export creates a unique batch folder and groups by source directory to avoid filename collisions. See [storage](docs/design/storage.md).
+Settings → Annotations provides ordered input locations, output and file-export options. Existing saved output takes priority over read locations; ambiguous matches report a conflict. File → Export copies new (previously saved by this app) or all annotation files in the current workspace. Each batch keeps the nearest parent folder by default, with configurable depth and collision checks. See [storage](docs/design/storage.md).
 
 ## Development
 
@@ -66,7 +66,7 @@ Run packaging on the target platform. `npm run dev` is an in-memory browser demo
 ## Documentation
 
 - [Product layout](docs/product/workspace.md) · [Style](STYLE.md) · [Contributing](CONTRIBUTING.md)
-- [Templates](docs/design/configurable-annotation-templates.md) · [Statistics and export](docs/design/annotation-statistics.md) · [Storage](docs/design/storage.md)
+- [Templates](docs/design/configurable-annotation-templates.md) · [Statistics](docs/design/annotation-statistics.md) · [Storage](docs/design/storage.md)
 - [Feature scope](docs/design/feature-parity.md) · [Implementation and validation](docs/design/implementation.md)
 - [Build/release rules](packaging/README.md) · [v0.0.9 notes](docs/releases/v0.0.9.md)
 

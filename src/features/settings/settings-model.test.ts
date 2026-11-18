@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { searchSettings, editorDefaults, settingsGroups } from "./settings-model";
+import { searchSettings, editorDefaults, settingsGroups, settingPrerequisite } from "./settings-model";
 import config from "../../../config/defaults.json";
 import type { AppConfig } from "../../lib/contracts";
 it("finds exact names, multiple search terms and English labels rather than only category keywords", () => {
@@ -62,5 +62,15 @@ it("places viewport analysis delay with analysis performance, not navigation", (
 
 it("keeps panel dimensions together and export preferences in their own annotation group", () => {
   expect(settingsGroups("appearance").find(group => group.title === "面板布局")?.items.map(([id]) => id)).toEqual(["leftWidth", "rightWidth", "annotationHeight"]);
-  expect(settingsGroups("annotation").find(group => group.title === "筛选导出")?.items.map(([id]) => id)).toEqual(["annotationExportDirectory", "annotationExportGrouping", "annotationExportBudget"]);
+  expect(settingsGroups("annotation").find(group => group.title === "标注文件导出")?.items.map(([id]) => id)).toEqual(["annotationExportDirectory", "annotationExportDepth", "annotationExportBudget"]);
+});
+
+it("hides disabled grid colors while keeping their enabling settings reachable from search", () => {
+  const draft = { ...config, editor: { display: { waveGrid: false, spectrumGrid: false } } } as AppConfig;
+  expect(settingPrerequisite("waveGridColor", draft)).toBe("waveGrid");
+  expect(settingPrerequisite("spectrumGridColor", draft)).toBe("spectrumGrid");
+  expect(searchSettings("波形网格颜色").map(([id]) => settingPrerequisite(id, draft) ?? id)).toEqual(["waveGrid"]);
+  draft.editor!.display!.waveGrid = true;
+  expect(settingPrerequisite("waveGridColor", draft)).toBeUndefined();
+  expect(settingsGroups("appearance").find(group => group.title === "面板布局")?.items.every(([, , label]) => label.endsWith(" / px"))).toBe(true);
 });

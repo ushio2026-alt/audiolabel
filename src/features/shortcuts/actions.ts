@@ -1,4 +1,6 @@
 export const actions = [
+  { id: "exportSavedAnnotations", label: "新增标注文件", category: "文件" },
+  { id: "exportAllAnnotations", label: "所有标注文件", category: "文件" },
   { id: "focusView", label: "聚焦显示", category: "视图" },
   { id: "newChecks", label: "新建标注检查", category: "窗口" },
   { id: "auditionStart", label: "试听选区起点", category: "播放" },
