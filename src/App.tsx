@@ -544,7 +544,12 @@ export default function App() {
   };
   const exportWorkspace = async (scope: "saved" | "all") => {
     if (!tab || locked || exportingAnnotations) return;
-    const result = await annotationExport.run(workspaceKey(tab), scope, boot.config.annotationExport?.directory);
+    const result = await annotationExport.run(workspaceKey(tab), scope, boot.config.annotationExport?.directory, progress => {
+      const message = progress.phase === "preparing" ? t("正在准备导出标注…")
+        : progress.phase === "finalizing" || progress.completed === progress.total ? t("正在完成导出…")
+        : t("正在导出标注：{0}/{1} 个文件（{2}%）", [progress.completed, progress.total, Math.floor(progress.completed / progress.total * 100)]);
+      notify("loading", message, "annotation-export");
+    });
     if (result.kind === "exported") notify("success", t("已导出 {0} 份标注文件到 {1}", [result.value.files, result.value.path]), "annotation-export");
     else if (result.kind === "error") notify("error", result.error, "annotation-export");
   };

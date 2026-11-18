@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import type { AnnotationExportProgress } from "../../lib/contracts";
 import { AnnotationExportSession } from "./export-session";
 const exported = { path: "/out/batch", files: 2, bytes: 42 };
 it("captures the workspace and scope and suppresses duplicate submissions through the picker", async () => {
@@ -10,7 +11,7 @@ it("captures the workspace and scope and suppresses duplicate submissions throug
   expect(await session.run("other", "all")).toEqual({ kind: "busy" });
   choose("/out");
   expect(await first).toEqual({ kind: "exported", value: exported });
-  expect(client.exportWorkspaceAnnotations).toHaveBeenCalledExactlyOnceWith("original", "saved", "/out");
+  expect(client.exportWorkspaceAnnotations).toHaveBeenCalledExactlyOnceWith("original", "saved", "/out", expect.any(Function));
   expect(session.getSnapshot()).toBe(false);
 });
 it("does not submit cancelled or closed workspace exports and can retry failures", async () => {
@@ -24,4 +25,40 @@ it("does not submit cancelled or closed workspace exports and can retry failures
   expect(await session.run("a", "all", "/out")).toEqual({ kind: "error", error: "disk full" });
   expect(session.getSnapshot()).toBe(false);
   expect((await session.run("a", "all", "/out")).kind).toBe("exported");
+});
+
+it("reports real progress and ignores completed or failed requests after a new export starts", async () => {
+  const callbacks: ((progress: AnnotationExportProgress) => void)[] = [];
+  let finish!: (value: typeof exported) => void;
+  let fail!: (reason: Error) => void;
+  const client = { exportWorkspaceAnnotations: vi.fn((_workspace: string, _scope: "saved" | "all", _directory: string, progress: (value: AnnotationExportProgress) => void) => {
+    callbacks.push(progress);
+    return new Promise<typeof exported>((resolve, reject) => { finish = resolve; fail = reject; });
+  }) };
+  const session = new AnnotationExportSession(client, async () => null, () => true);
+  const observe = vi.fn();
+  expect(await session.run("a", "saved", null, observe)).toEqual({ kind: "cancelled" });
+  expect(observe).not.toHaveBeenCalled();
+  const first = session.run("a", "saved", "/out", observe);
+  expect(observe).toHaveBeenLastCalledWith({ phase: "preparing", completed: 0, total: 0 });
+  const copying: AnnotationExportProgress = { phase: "copying", completed: 1, total: 2 };
+  callbacks[0](copying);
+  expect(observe).toHaveBeenLastCalledWith(copying);
+  finish(exported);
+  await first;
+  observe.mockClear();
+  callbacks[0](copying);
+  expect(observe).not.toHaveBeenCalled();
+  const second = session.run("a", "all", "/out", observe);
+  observe.mockClear();
+  callbacks[0](copying);
+  expect(observe).not.toHaveBeenCalled();
+  callbacks[1](copying);
+  expect(observe).toHaveBeenCalledExactlyOnceWith(copying);
+  fail(new Error("disk full"));
+  expect(await second).toEqual({ kind: "error", error: "disk full" });
+  observe.mockClear();
+  callbacks[1]({ phase: "finalizing", completed: 2, total: 2 });
+  expect(observe).not.toHaveBeenCalled();
+  expect(session.getSnapshot()).toBe(false);
 });

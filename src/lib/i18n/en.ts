@@ -1,4 +1,7 @@
 export const english: Record<string, string> = {
+  "正在准备导出标注…": "Preparing annotation export…",
+  "正在完成导出…": "Finishing export…",
+  "正在导出标注：{0}/{1} 个文件（{2}%）": "Exporting annotations: {0}/{1} files ({2}%)",
   "新增标注文件": "New annotation files",
   "所有标注文件": "All annotation files",
   "标注文件导出": "Annotation file export",

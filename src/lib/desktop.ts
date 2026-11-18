@@ -17,6 +17,7 @@ import type { CheckFile, CheckReport } from "../features/checks/checks-session";
 import template from "../../config/templates/wake-word.json";
 import type {
   AppConfig,
+  AnnotationExportProgress,
   RepairBatchItem,
   ImportProgress,
   FileItem,
@@ -77,7 +78,12 @@ const nativeClient: DesktopClient = {
     try { return (await invoke<FileItem[]>("import_local", { paths, onProgress: channel })).map(file => ({ ...file, summaryPending: !file.summary })); }
     finally { channel.onmessage = () => {}; }
   },
-  exportWorkspaceAnnotations: (workspace, scope, destination) => invoke("export_workspace_annotations", { workspace, scope, destination }),
+  exportWorkspaceAnnotations: async (workspace, scope, destination, onProgress) => {
+    const channel = new Channel<AnnotationExportProgress>();
+    channel.onmessage = onProgress;
+    try { return await invoke("export_workspace_annotations", { workspace, scope, destination, onProgress: channel }); }
+    finally { channel.onmessage = () => {}; }
+  },
   removeLocal: (fileId) => invoke("remove_local", { fileId }),
   openAudio: (fileId) => invoke("open_audio", { fileId }),
   saveLabels: (fileId, expectedRevision, rows, template, action) =>

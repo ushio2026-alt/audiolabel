@@ -585,7 +585,7 @@ fn cancel_annotation_repair(state: tauri::State<'_, State>, request_id: String) 
 }
 
 #[tauri::command]
-async fn export_workspace_annotations(state: tauri::State<'_, State>, workspace: String, scope: audiolabel_core::annotation_export::Scope, destination: Option<String>) -> Result<audiolabel_core::annotation_export::Exported> {
+async fn export_workspace_annotations(state: tauri::State<'_, State>, workspace: String, scope: audiolabel_core::annotation_export::Scope, destination: Option<String>, on_progress: tauri::ipc::Channel<audiolabel_core::annotation_export::Progress>) -> Result<audiolabel_core::annotation_export::Exported> {
     let (sources, settings, target) = job(&state, "prepare_workspace_export", move |r| {
         let (_, authorized) = r.template_workspaces.get(&workspace).ok_or_else(|| AppError::new("StaleWorkspace", "工作区已关闭，请重新打开后导出"))?;
         let settings: audiolabel_core::annotation_export::Settings = serde_json::from_value(r.config.get("annotationExport").cloned().unwrap_or(serde_json::json!({})))?;
@@ -594,7 +594,18 @@ async fn export_workspace_annotations(state: tauri::State<'_, State>, workspace:
         Ok((sources, settings, target))
     }).await?;
     let input_bytes = sources.iter().map(|s| s.audio.as_os_str().len() + s.labels.as_os_str().len() + s.workspace_root.as_os_str().len() + 64).sum();
-    state.export_tasks.spawn(input_bytes, Priority::Background, move |context| audiolabel_core::annotation_export::copy_files(sources, &settings, &target, || context.checkpoint()))?.await
+    state.export_tasks.spawn(input_bytes, Priority::Background, move |context| {
+        let mut last = std::time::Instant::now();
+        let mut phase = None;
+        audiolabel_core::annotation_export::copy_files(sources, &settings, &target, || context.checkpoint(), |progress| {
+            if phase != Some(progress.phase) || progress.completed == progress.total || last.elapsed() >= std::time::Duration::from_millis(100) {
+                phase = Some(progress.phase);
+                last = std::time::Instant::now();
+                // UI observation must not determine whether an authorized file copy commits.
+                let _ = on_progress.send(progress);
+            }
+        })
+    })?.await
 }
 #[tauri::command]
 async fn export_logs(state: tauri::State<'_, State>, path: String) -> Result<log_export::Exported> {

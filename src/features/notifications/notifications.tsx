@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { t, useLocale } from "../../lib/i18n";
-export type NoticeKind = "success" | "info" | "warning" | "error";
+export type NoticeKind = "success" | "info" | "warning" | "error" | "loading";
 const active = new Map<
   string,
   { toastId: string | number; kind: NoticeKind; message: string }
@@ -20,7 +20,7 @@ export function notify(kind: NoticeKind, message: string, id = message) {
       return;
   }
   if (!active.has(id) && active.size >= 8) {
-    const oldest = active.keys().next().value!;
+    const oldest = [...active].find(([, notice]) => notice.kind !== "loading")?.[0] ?? active.keys().next().value!;
     toast.dismiss(active.get(oldest)!.toastId);
     active.delete(oldest);
   }
@@ -32,7 +32,9 @@ export function notify(kind: NoticeKind, message: string, id = message) {
     message,
     toastId: toast[kind](<Message message={message} />, {
       id,
-      duration: kind === "error" ? 9000 : 6000,
+      duration: kind === "loading" ? Infinity : kind === "error" ? 9000 : 6000,
+      dismissible: kind !== "loading",
+      closeButton: kind !== "loading",
       onDismiss: remove,
       onAutoClose: remove,
     }),

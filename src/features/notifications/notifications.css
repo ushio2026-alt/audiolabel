@@ -37,6 +37,11 @@
   transition-duration: 180ms;
 }
 [data-sonner-toast].app-toast [data-icon] {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
   display: flex;
   order: 0;
   flex-shrink: 0;

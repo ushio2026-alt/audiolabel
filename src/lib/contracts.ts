@@ -236,6 +236,7 @@ export type AudioDevices = {
   devices: { id: string; name: string }[];
   selected: string | null;
 };
+export type AnnotationExportProgress = { phase: "preparing" | "copying" | "finalizing"; completed: number; total: number };
 export interface DesktopClient {
   planTemplateMigration?(workspace: string, fileIds: string[], request: TemplateMigrationRequest, config?: AppConfig): Promise<TemplateMigrationPlan>;
   applyTemplateMigration?(planId: string): Promise<TemplateMigrationApplied>;
@@ -264,7 +265,7 @@ export interface DesktopClient {
   audioDevices(rescan: boolean): Promise<AudioDevices>;
   selectAudioDevice(id: string | null): Promise<void>;
   bootstrap(): Promise<Boot>;
-  exportWorkspaceAnnotations?(workspace: string, scope: "saved" | "all", destination?: string): Promise<{ path: string; files: number; bytes: number }>;
+  exportWorkspaceAnnotations?(workspace: string, scope: "saved" | "all", destination: string, onProgress: (progress: AnnotationExportProgress) => void): Promise<{ path: string; files: number; bytes: number }>;
   readFileSummaries?(workspace: string, fileIds: string[]): Promise<FileItem[]>;
   importLocal(paths: string[], onProgress?: (progress: ImportProgress) => void): Promise<FileItem[]>;
   removeLocal(fileId: string): Promise<FileItem[]>;
