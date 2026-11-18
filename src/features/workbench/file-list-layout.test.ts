@@ -9,7 +9,7 @@ it("reuses geometry and numeric order across fresh summaries and sort direction 
   const catalog = files("10.wav", "2.wav", "2.wav");
   const first = cache.measure(catalog, "12px sans-serif", measure);
   expect(first.ascending).toEqual([1, 2, 0]);
-  expect(first.descending).toEqual([0, 1, 2]);
+  expect(first.descending).toEqual([0, 2, 1]);
   expect(measure).toHaveBeenCalledTimes(2);
   const updated = catalog.map(file => ({ ...file, summary: { rows: 1, duration: 3, error: null } }));
   expect(cache.measure(updated, "12px sans-serif", measure)).toBe(first);
@@ -39,4 +39,15 @@ it("remeasures after font changes while preserving the name order", () => {
   expect(next.nameWidth).toBe(72);
   expect(next.ascending).toBe(initial.ascending);
   expect(next.descending).toBe(initial.descending);
+});
+
+it("orders duplicate names deterministically regardless of discovery order or cached paths", () => {
+  const first = [
+    { ...files("same.wav")[0], id: "b", path: "/root/b/same.wav" },
+    { ...files("same.wav")[0], id: "a", path: "/root/a/same.wav" },
+  ];
+  const cache = new FileListLayout();
+  expect(cache.measure(first, "font", () => 1).ascending.map(i => first[i].id)).toEqual(["a", "b"]);
+  const reversed = [...first].reverse();
+  expect(cache.measure(reversed, "font", () => 1).ascending.map(i => reversed[i].id)).toEqual(["a", "b"]);
 });

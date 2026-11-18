@@ -5,13 +5,15 @@ use crate::{
 };
 use serde::Serialize;
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::PathBuf,
 };
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FileItem {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sort_path: Option<String>,
     pub id: String,
     pub name: String,
     pub path: String,
@@ -42,6 +44,7 @@ pub struct ImportProgress {
 pub struct Project {
     files: HashMap<String, PathBuf>,
     annotation_files: crate::annotation_files::AnnotationFiles,
+    workspace_roots: HashMap<String, Vec<(PathBuf, PathBuf)>>,
 }
 pub struct LocalSource;
 impl LocalSource {
@@ -115,7 +118,32 @@ impl Project {
     }
     pub fn annotation_files(&self) -> &crate::annotation_files::AnnotationFiles { &self.annotation_files }
     pub fn set_annotation_files(&mut self, value: crate::annotation_files::AnnotationFiles) {
-        self.annotation_files = value;
+        self.annotation_files = value.with_context_from(&self.annotation_files);
+    }
+    pub fn register_workspace(&mut self, workspace: String, audio: Vec<PathBuf>) {
+        let sources: Vec<PathBuf> = serde_json::from_str::<Vec<String>>(&workspace).unwrap_or_default().into_iter()
+            .map(|path| { let path = PathBuf::from(path); path.canonicalize().unwrap_or(path) }).collect();
+        let roots: Vec<_> = audio.into_iter().map(|path| {
+            let root = sources.iter().filter(|source| **source != path && path.starts_with(source)).max_by_key(|source| source.components().count())
+                .cloned().unwrap_or_else(|| path.parent().unwrap_or(std::path::Path::new("")).to_path_buf());
+            (path, root)
+        }).collect();
+        if self.workspace_roots.get(&workspace) == Some(&roots) { return; }
+        self.workspace_roots.insert(workspace, roots);
+        self.refresh_roots();
+    }
+    pub fn retain_workspaces(&mut self, workspaces: &[String]) {
+        let before = self.workspace_roots.len();
+        self.workspace_roots.retain(|key, _| workspaces.contains(key));
+        if before != self.workspace_roots.len() { self.refresh_roots(); }
+    }
+    fn refresh_roots(&mut self) {
+        let mut roots = BTreeMap::<PathBuf, BTreeSet<PathBuf>>::new();
+        let known: std::collections::HashSet<_> = self.files.values().collect();
+        for (audio, root) in self.workspace_roots.values().flatten() {
+            if known.contains(audio) { roots.entry(audio.clone()).or_default().insert(root.clone()); }
+        }
+        self.annotation_files = self.annotation_files.clone().with_roots(roots);
     }
     pub fn catalog_for(
         &self,
@@ -153,8 +181,20 @@ impl Project {
     /// Summaries can be read separately after the workspace becomes usable.
     pub fn import_files_with_progress(&mut self, paths: Vec<String>, db: &Database, mut notify: impl FnMut(ImportProgress)) -> Result<Vec<FileItem>> {
         let directories: Vec<_> = paths.iter().map(PathBuf::from).filter(|path| path.is_dir()).collect();
+        let sources = paths.iter().map(|path| PathBuf::from(path).canonicalize()).collect::<std::io::Result<Vec<_>>>()?;
         let mut batch = Self::with_annotation_files(self.annotation_files.clone());
-        let files = batch.import_with_progress(paths, db, &mut notify)?;
+        let mut files = batch.import_with_progress(paths, db, &mut notify)?;
+        for file in &mut files {
+            let audio = PathBuf::from(&file.path);
+            if let Some(root) = sources.iter().filter(|source| audio.starts_with(source)).max_by_key(|source| source.components().count()) {
+                let relative = if *root == audio { PathBuf::from(&file.name) } else { audio.strip_prefix(root).unwrap().to_path_buf() };
+                let key = if sources.len() > 1 {
+                    let group = if *root == audio { root.parent().unwrap_or(root) } else { root.as_path() };
+                    PathBuf::from(group.file_name().unwrap_or_default()).join(relative)
+                } else { relative };
+                file.sort_path = Some(key.to_string_lossy().replace('\\', "/"));
+            }
+        }
         for directory in directories { db.record_directory(&directory)?; }
         self.files.extend(batch.files);
         Ok(files)
@@ -196,7 +236,9 @@ impl Project {
         Ok(catalog)
     }
     pub fn retain(&mut self, ids: &std::collections::HashSet<String>) {
+        let before = self.files.len();
         self.files.retain(|id, _| ids.contains(id));
+        if before != self.files.len() { self.refresh_roots(); }
     }
     pub fn contains_path(&self, path: &std::path::Path) -> bool {
         self.files.values().any(|p| p == path)
@@ -206,6 +248,7 @@ impl Project {
             .files
             .iter()
             .map(|(id, path)| FileItem {
+                sort_path: None,
                 id: id.clone(),
                 name: path
                     .file_name()
@@ -251,6 +294,7 @@ impl Project {
     pub fn remove(&mut self, id: &str) -> Result<Vec<FileItem>> {
         self.path(id)?;
         self.files.remove(id);
+        self.refresh_roots();
         Ok(self.items())
     }
     pub fn path(&self, id: &str) -> Result<PathBuf> {
@@ -272,7 +316,11 @@ mod tests {
         std::fs::write(source.join("语音.wav"), b"header read happens later").unwrap();
         let db = Database::open(&dir.path().join("index.db")).unwrap();
         let mut project = Project::default();
-        project.import_files_with_progress(vec![source.to_string_lossy().into()], &db, |_| {}).unwrap();
+        std::fs::create_dir(source.join("子目录")).unwrap();
+        std::fs::write(source.join("子目录/语音.wav"), b"header read happens later").unwrap();
+        let files = project.import_files_with_progress(vec![source.to_string_lossy().into()], &db, |_| {}).unwrap();
+        let keys: BTreeSet<_> = files.iter().map(|file| file.sort_path.as_deref().unwrap()).collect();
+        assert_eq!(keys, BTreeSet::from(["语音.wav", "子目录/语音.wav"]));
         let recent = db.recent_sources().unwrap();
         assert_eq!(recent.len(), 1);
         assert_eq!(recent[0].kind, "directory");

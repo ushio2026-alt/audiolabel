@@ -821,7 +821,7 @@ export function Settings({
                             {id === "repairPreflightConcurrency" && <p className="setting-hint">{t("检测到 {0} 个逻辑处理器，后台并发范围 1–{1}。各项共享线程池，为音频预留容量；磁盘繁忙时可降低并发。", [capabilities.logicalProcessors, capabilities.maxConcurrency])}</p>}
                             {id === "checksMaxIssues" && <p className="setting-hint">{t("默认 1000，最多 50000 项；保存后重新检查生效。数量越大，内存占用越高。")}</p>}
                             {id === "annotationReadLocations" && <p className="setting-hint">{t("按顺序查找同名标注；深度 0 仅当前目录，1 包含一层子目录。同一位置有多个同名文件时提示冲突。最多 8 个位置，深度最多 16 层。")}</p>}
-                            {id === "annotationDirectory" && <p className="setting-hint">{t("默认与音频同目录；自定义保存目录按音频原目录分组，避免同名覆盖。保存成功后优先读取输出，读取源文件保留。")}</p>}
+                            {id === "annotationDirectory" && <p className="setting-hint">{t("默认与音频同目录；自定义保存目录可选择保留的父目录层级。同名目标冲突时停止保存。保存成功后优先读取输出，读取源文件保留。")}</p>}
                             {id === "referenceMaxLines" && <p className="setting-hint">{t("默认保留最近 2 条，最多 20 条；达到上限时删除最旧的一条。切换文件或工作区后清空。")}</p>}
                             {id === "selectionBoundaryColor" && <p className="setting-hint">{t("选区覆盖色随边界颜色同步，保持半透明。")}</p>}
                             {id === "analysisBudget" && <p className="setting-hint">{t("共享于最近文件的频谱与波形分析缓存，保存后生效。增大可加速回访与平移，不减少首次 FFT 计算；不改变频谱清晰度。")}</p>}

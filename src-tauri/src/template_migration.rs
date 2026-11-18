@@ -163,7 +163,7 @@ pub async fn plan_template_migration(
                 ));
             }
         }
-        let settings = AnnotationFiles::from_config(&r.config)?;
+        let settings = r.project.annotation_files().clone();
         let paths = file_ids
             .iter()
             .map(|id| r.project.path(id).and_then(|audio| settings.resolve(&audio)))

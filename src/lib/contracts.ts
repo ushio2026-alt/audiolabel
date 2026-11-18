@@ -92,7 +92,7 @@ export type AppConfig = {
   statistics?: { maxFiles: number; maxGroupFields?: number };
   annotationChecks?: { maxIssues: number };
   performance?: Partial<import("./io-concurrency").IoConcurrency>;
-  annotation?: { selectionChannel?: number; timePrecision: "milliseconds" | "samples"; format?: "txt" | "tsv" | "csv" | "json"; directory?: string | null; readLocations?: { directory: string | null; depth: number }[]; saveDirectory?: string | null; quickSaveMode?: "direct" | "confirm" };
+  annotation?: { selectionChannel?: number; timePrecision: "milliseconds" | "samples"; format?: "txt" | "tsv" | "csv" | "json"; directory?: string | null; readLocations?: { directory: string | null; depth: number }[]; saveDirectory?: string | null; preserveDirectoryStructure?: boolean; directoryDepth?: number; quickSaveMode?: "direct" | "confirm" };
   audio: { maxDecodedMiB: number; maxAnalysisMiB?: number; analysisThreads?: number; waveformBins: number };
   workspace: {
     theme: import("../features/settings/appearance").ThemeMode;
@@ -158,6 +158,7 @@ export type Boot = {
   taskSourceAvailable: boolean;
 };
 export type FileItem = {
+  sortPath?: string;
   summaryPending?: boolean;
   id: string;
   name: string;

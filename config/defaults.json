@@ -45,7 +45,9 @@
     "timePrecision": "milliseconds",
     "format": "txt",
     "readLocations": [{ "directory": null, "depth": 0 }],
-    "saveDirectory": null
+    "saveDirectory": null,
+    "preserveDirectoryStructure": false,
+    "directoryDepth": 1
   },
   "quickAnnotations": [],
   "editor": {

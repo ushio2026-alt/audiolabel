@@ -453,3 +453,8 @@
 .annotation-location-actions label { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
 .settings-field .annotation-location-actions input { width: 56px; flex-shrink: 0; }
 .annotation-read-locations > .button { justify-self: start; }
+
+.annotation-save-location { display: grid; gap: 8px; }
+.annotation-save-structure { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.annotation-save-structure > label { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; white-space: nowrap; }
+.settings-field .annotation-save-structure input { width: 64px; flex-shrink: 0; }

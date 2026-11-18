@@ -1,11 +1,12 @@
+import { Popover, PopoverAnchor, PopoverContent } from "../../components/ui/popover";
 import { Dropdown } from "../../components/ui/Dropdown";
 import { DateRangeCalendar, matchesDate, rangeLabel } from "../../components/ui/date-range";
 import { calendarValue } from "../../components/ui/calendar-date";
 import { useInterfaceFont } from "../../components/ui/use-theme-color";
 import { t, useLocale } from "../../lib/i18n";
-import { memo, useMemo, useState, useEffect, type CSSProperties } from "react";
+import { memo, useMemo, useState, useEffect, useRef, type CSSProperties } from "react";
 import { FileAudio2, Search, ListFilter, ArrowUpDown, FolderOpen, ListMinus, Trash2 } from "lucide-react";
-import { Input, Dialog } from "../../components/ui/controls";
+import { Input } from "../../components/ui/controls";
 import { Button } from "../../components/ui/button";
 import { ContextMenu, ContextMenuTrigger, ContextMenuPortal, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from "../../components/ui/context-menu";
 import { VirtualList } from "../../components/ui/VirtualList";
@@ -51,6 +52,10 @@ export const FilePanel = memo(function FilePanel({
   ) => void;
 }) {
   const [dateOpen, setDateOpen] = useState(false);
+  const dateRequested = useRef(false);
+  const restoreDateFocus = useRef(true);
+  const filterAnchor = useRef<HTMLDivElement>(null);
+  useEffect(() => { setDateOpen(false); dateRequested.current = false; }, [tab.id]);
   const [deletion, setDeletion] = useState<{ tabId: string; file: FileItem }>();
   useEffect(() => setDeletion(undefined), [tab.id]);
   const locale = useLocale();
@@ -122,17 +127,18 @@ export const FilePanel = memo(function FilePanel({
             onChange={(e) => onChange({ query: e.target.value })}
           />
         </div>
-        <Dropdown label={t("文件状态筛选")} icon={<ListFilter size={16} />} showShortcuts={false} items={[
+        <Popover open={dateOpen} onOpenChange={setDateOpen}><PopoverAnchor asChild><div ref={filterAnchor}><Dropdown onCloseAutoFocus={event => { if (dateRequested.current) { event.preventDefault(); dateRequested.current = false; } }} label={t("文件状态筛选")} icon={<ListFilter size={16} />} showShortcuts={false} items={[
           { label: t("全部文件"), checked: tab.filter === "all", action: () => onChange({ filter: "all" }) },
           ...Object.entries(statusLabels).map(([value, label]) => ({ label: t(label), checked: tab.filter === value, action: () => onChange({ filter: value }) })),
           { label: t("标注日期筛选"), action: () => {}, separatorBefore: true, children: [
             { label: t("不限日期"), checked: !tab.annotationDates, action: () => onChange({ annotationDates: undefined }) },
             { label: t("今天"), action: () => { const today = calendarValue(new Date()); onChange({ annotationDates: { from: today, to: today } }); } },
-            { label: t("选择日期范围…"), action: () => setDateOpen(true) },
+            { label: t("选择日期范围…"), action: () => { dateRequested.current = true; restoreDateFocus.current = true; setDateOpen(true); } },
           ] },
-        ]} />
+        ]} /></div></PopoverAnchor><PopoverContent className="date-range-popover" align="end" aria-label={t("标注日期筛选")} onInteractOutside={() => { restoreDateFocus.current = false; }} onCloseAutoFocus={event => { event.preventDefault(); if (restoreDateFocus.current) filterAnchor.current?.querySelector("button")?.focus(); }}>
+          <DateRangeCalendar value={tab.annotationDates} onChange={annotationDates => { onChange({ annotationDates }); setDateOpen(false); }} />
+        </PopoverContent></Popover>
       </div>
-      {dateOpen && <Dialog open className="date-range-dialog" description={t("按标注文件最后修改日期筛选")} title={t("标注日期筛选")} onClose={() => setDateOpen(false)}><DateRangeCalendar description={false} value={tab.annotationDates} onChange={annotationDates => { onChange({ annotationDates }); setDateOpen(false); }} /></Dialog>}
       {tab.annotationDates && <div className="statistics-filter"><span>{rangeLabel(tab.annotationDates)}</span><Button size="small" variant="ghost" onClick={() => onChange({ annotationDates: undefined })}>{t("清除")}</Button></div>}
       {matchedFiles && (
         <div className="statistics-filter">

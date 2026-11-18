@@ -1,3 +1,4 @@
+import { orderFiles } from "../../lib/file-order";
 import { storageIdentity } from "../settings/annotation-storage";
 import { RepairBatchError, type RepairBatchControl, type RepairEntry } from "../checks/repair-batch";
 import { errorText } from "../../lib/errors";
@@ -338,7 +339,7 @@ export class AnnotationSession {
     if (!this.available()) return { ok: false, error: this.state.error! };
     this.patch({ phase: "loading", error: undefined });
     try {
-      const files = await this.client.importLocal(paths);
+      const files = orderFiles(await this.client.importLocal(paths), paths);
       this.patch({
         files,
         counts: Object.fromEntries(
@@ -922,7 +923,7 @@ export class AnnotationSession {
           ...this.historyState(), selected: null,
           documentVersion: this.state.documentVersion + 1,
           ...(refreshed?.files ? {
-            files: this.state.files.map(file => catalog.get(file.id) ?? file),
+            files: this.state.files.map(file => catalog.has(file.id) ? { ...catalog.get(file.id)!, sortPath: file.sortPath } : file),
             counts: Object.fromEntries(refreshed.files.map(f => [f.id, f.summary?.rows ?? 0])),
             fileErrors: Object.fromEntries(refreshed.files.map(f => [f.id, f.summary?.error ?? undefined])),
           } : {}),

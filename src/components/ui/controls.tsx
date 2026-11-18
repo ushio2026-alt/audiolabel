@@ -264,10 +264,10 @@ export function Dialog({
             const input = content.current?.querySelector<HTMLElement>(
               ".dialog-body input,.dialog-body textarea,.dialog-body [data-dialog-autofocus]",
             );
-            if (input) {
-              e.preventDefault();
-              input.focus();
-            }
+            // Radix otherwise focuses the header close button and opens its tooltip.
+            // Keep automatic focus on a meaningful field, or the dialog itself.
+            e.preventDefault();
+            (input ?? content.current)?.focus();
           }}
           onCloseAutoFocus={(e) => {
             if (returnFocus.current?.isConnected) {

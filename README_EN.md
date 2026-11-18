@@ -25,7 +25,7 @@ Windows downloads WebView2 if needed. Windows packages are not publisher-signed;
 - [x] **Multichannel views**: waveforms, spectrograms and combined views; channel order and individual view modes; wheel/modifier-wheel/pinch zoom, horizontal panning, vertical trackpad scrolling and selection focus.
 - [x] **Listening**: native playback, output devices, channel selection, Solo/Mute, gain, pan, speed, looping and boundary audition.
 - [x] **Template annotation**: mono/multichannel editing, undo/redo, fields, groups, defaults, live previews, revisions, JSON import/export and quick presets.
-- [x] **Storage**: TXT/TSV, CSV and JSON; ordered read locations with independent depths and a separate save directory; preservation of unknown columns and historical empty values, conflict checks and atomic writes.
+- [x] **Storage**: TXT/TSV, CSV and JSON; ordered read locations with independent depths and a separate save directory with optional parent-folder levels; preservation of unknown columns and historical empty values, conflict checks and atomic writes.
 - [x] **Checks and statistics**: time/template checks, explicit backed-up repair, date and field filtering, and copying whole matching annotation files into date/category folders.
 - [x] **Preferences**: Chinese/English, light/dark themes, fonts, shortcuts, sidebar widths, annotation dock height, operation history, focus timer, analysis budgets and log export.
 

@@ -5,24 +5,31 @@ import { errorText } from "../../lib/errors";
 import { native } from "../../lib/desktop";
 import { t } from "../../lib/i18n";
 import { Button } from "../../components/ui/button";
-import { IconButton, Input } from "../../components/ui/controls";
+import { Checkbox, IconButton, Input } from "../../components/ui/controls";
 import { annotationStorage } from "./annotation-storage";
 type Annotation = NonNullable<AppConfig["annotation"]>;
 type Props = { value: Annotation | undefined; onChange: (value: Annotation) => void; onError: (error: string) => void; mode: "read" | "save" };
 export function AnnotationLocationSettings({ value, onChange, onError, mode }: Props) {
   const storage = annotationStorage(value);
-  const update = (patch: Partial<typeof storage>) => onChange({ timePrecision: "milliseconds", ...value, ...storage, ...patch, directory: null });
+  const update = (patch: Partial<typeof storage>) => onChange({ timePrecision: "milliseconds", ...value, ...storage, ...(patch.saveDirectory && !storage.saveDirectory && storage.preserveDirectoryStructure === undefined ? { preserveDirectoryStructure: false } : {}), ...patch, directory: null });
   const choose = async (directory: string | null, accept: (directory: string) => void) => {
     try {
       const result = await open({ directory: true, multiple: false, title: t(mode === "read" ? "标注文件读取位置" : "标注文件保存位置"), defaultPath: directory ?? undefined });
       if (typeof result === "string") accept(result);
     } catch (error) { onError(errorText(error)); }
   };
-  if (mode === "save") return <div className="annotation-directory-setting">
+  if (mode === "save") return <div className="annotation-save-location"><div className="annotation-directory-setting">
     <Input aria-label={t("标注文件保存位置")} placeholder={t("音频所在目录（默认）")} value={storage.saveDirectory ?? ""}
       onChange={event => update({ saveDirectory: event.target.value || null })} />
     <div><Button variant="outline" size="small" disabled={!native} onClick={() => void choose(storage.saveDirectory, saveDirectory => update({ saveDirectory }))}><FolderOpen size={14} />{t("选择目录")}</Button>
       <Button variant="ghost" size="small" onClick={() => update({ saveDirectory: null })}>{t("恢复默认")}</Button></div>
+  </div>
+    <div className="annotation-save-structure">
+      <Checkbox label={t("保留音频所在目录结构")} checked={storage.preserveDirectoryStructure ?? !!storage.saveDirectory} disabled={!storage.saveDirectory} onChange={preserveDirectoryStructure => update({ preserveDirectoryStructure })} />
+      {(storage.preserveDirectoryStructure ?? !!storage.saveDirectory) && <label>{t("保留层级")}<Input aria-label={t("保留层级")} type="number" min={1} max={16} step={1} disabled={!storage.saveDirectory} value={storage.directoryDepth} onChange={event => update({ preserveDirectoryStructure: true, directoryDepth: Number(event.target.value) })} /></label>}
+    </div>
+    <p className="setting-hint">{t("保留离音频最近的父目录，工作区根目录不计入；不足时保留实际层级。关闭后直接保存到目标目录。")}</p>
+    {storage.saveDirectory && storage.preserveDirectoryStructure === undefined && <p className="setting-hint">{t("当前沿用旧版目录分组；调整开关或层级后启用新规则，旧标注不会移动。")}</p>}
   </div>;
   const locations = storage.readLocations;
   const replace = (index: number, patch: Partial<(typeof locations)[number]>) => update({ readLocations: locations.map((location, i) => i === index ? { ...location, ...patch } : location) });

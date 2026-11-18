@@ -272,6 +272,7 @@ async fn activate_template(
         if let Some(reference) = template {
             library.bind(&path, &workspace, reference)?;
         }
+        r.project.register_workspace(workspace.clone(), file_ids.iter().map(|id| r.project.path(id)).collect::<Result<Vec<_>>>()?);
         r.active_template_workspace=Some(workspace.clone());
         r.template_workspaces
             .insert(workspace, (next.clone(), file_ids));
@@ -670,7 +671,7 @@ async fn read_file_summaries(state: tauri::State<'_, State>, workspace: String, 
             let (template, _) = r.template_workspaces.get(&workspace).ok_or_else(|| AppError::new("StaleWorkspace", "工作区已关闭或尚未绑定模板"))?;
             let items = file_ids.into_iter().map(|id| {
                 let path = r.project.path(&id)?;
-                Ok(FileItem { id, name: path.file_name().unwrap_or_default().to_string_lossy().into(), path: path.to_string_lossy().into(), source_id: "local".into(), summary: None })
+                Ok(FileItem { sort_path: None, id, name: path.file_name().unwrap_or_default().to_string_lossy().into(), path: path.to_string_lossy().into(), source_id: "local".into(), summary: None })
             }).collect::<Result<Vec<_>>>()?;
             (items, template.clone(), r.project.annotation_files().clone(), r.config_dir.clone())
         };
@@ -829,7 +830,7 @@ async fn save_configuration(state: tauri::State<'_, State>, value: Value) -> Res
         let policy = config::IoCapabilities::detect();
         policy.validate(&value)?;
         let limits = policy.resolve(&value)?;
-        let files = AnnotationFiles::from_config(&value)?;
+        let files = AnnotationFiles::from_config(&value)?.with_context_from(r.project.annotation_files());
         let changed = files != AnnotationFiles::from_config(&r.config)?;
         // Read the candidate document before publishing settings: bad sources preserve the old state.
         let mut refreshed = serde_json::json!({});
@@ -1052,6 +1053,7 @@ async fn retain_local(
             files.retain(|id| keep.contains(id));
             workspaces.as_ref().map_or(!files.is_empty(),|keys| keys.contains(key))
         });
+        r.project.retain_workspaces(&r.template_workspaces.keys().cloned().collect::<Vec<_>>());
         if r.active_template_workspace.as_ref().is_some_and(|key| !r.template_workspaces.contains_key(key)) {
             r.active_template_workspace = None;
             r.template_bound = false;

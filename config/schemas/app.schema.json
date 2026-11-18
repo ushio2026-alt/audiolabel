@@ -835,6 +835,8 @@
           }
         },
         "saveDirectory": { "type": ["string", "null"], "minLength": 1, "maxLength": 4096 },
+        "preserveDirectoryStructure": { "type": "boolean" },
+        "directoryDepth": { "type": "integer", "minimum": 1, "maximum": 16 },
         "directory": {
           "type": [
             "string",

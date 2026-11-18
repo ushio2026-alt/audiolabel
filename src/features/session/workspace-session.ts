@@ -1,3 +1,4 @@
+import { orderFiles } from "../../lib/file-order";
 import { storageIdentity } from "../settings/annotation-storage";
 import { ioConcurrency } from "../../lib/io-concurrency";
 import { t } from "../../lib/i18n";
@@ -357,7 +358,7 @@ export class WorkspaceSession {
         if (attempt === this.importAttempt) this.patch({ sourceProgress: progress });
       });
       this.patch({ sourceProgress: { phase: "preparing", completed: files.length, total: files.length, discovered: files.length } });
-      return files;
+      return orderFiles(files, paths);
     } finally {
       // A channel message already in flight must not overwrite the next stage or attempt.
       if (attempt === this.importAttempt) ++this.importAttempt;

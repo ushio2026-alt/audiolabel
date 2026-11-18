@@ -2,7 +2,7 @@
 use crate::{AppError, Result};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::path::{Path, PathBuf};
+use std::{path::{Path, PathBuf}, collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -45,6 +45,12 @@ pub struct AnnotationFiles {
     pub directory: Option<PathBuf>,
     pub read_locations: Option<Vec<ReadLocation>>,
     pub save_directory: Option<PathBuf>,
+    pub preserve_directory_structure: Option<bool>,
+    pub directory_depth: Option<usize>,
+    #[serde(skip)]
+    roots: Arc<BTreeMap<PathBuf, BTreeSet<PathBuf>>>,
+    #[serde(skip)]
+    conflicts: Arc<BTreeSet<PathBuf>>,
     #[serde(skip)]
     search: std::sync::Arc<std::sync::Mutex<crate::annotation_locations::SearchCache>>,
 }
@@ -54,6 +60,8 @@ impl PartialEq for AnnotationFiles {
             && self.directory == other.directory
             && self.read_locations == other.read_locations
             && self.save_directory == other.save_directory
+            && self.preserve_directory_structure == other.preserve_directory_structure
+            && self.directory_depth == other.directory_depth
     }
 }
 impl Eq for AnnotationFiles {}
@@ -65,7 +73,85 @@ impl AnnotationFiles {
         } else {
             &self.save_directory
         };
+        if let (Some(directory), Some(preserve)) = (directory, self.preserve_directory_structure) {
+            return self.layout_path(audio, directory, preserve, self.roots.get(audio).and_then(|roots| roots.first()).map(PathBuf::as_path));
+        }
         Self::grouped_path(audio, directory, &self.format)
+    }
+    fn layout_path(&self, audio: &Path, directory: &Path, preserve: bool, workspace_root: Option<&Path>) -> PathBuf {
+        let mut output = directory.to_path_buf();
+        if preserve {
+            let parent = audio.parent().unwrap_or(Path::new(""));
+            let relative = parent.strip_prefix(workspace_root.unwrap_or(parent)).unwrap_or(Path::new(""));
+            let parts: Vec<_> = relative.components().filter_map(|part| match part { std::path::Component::Normal(name) => Some(name), _ => None }).collect();
+            for part in parts.iter().skip(parts.len().saturating_sub(self.directory_depth.unwrap_or(1))) { output.push(part); }
+        }
+        output.join(audio.with_extension(self.format.extension()).file_name().unwrap_or_default())
+    }
+    /// Root provenance comes from imported workspaces, never guessed from absolute depth.
+    /// Rebuild only when configuration or open workspace scopes change, not per file read.
+    pub fn with_roots(mut self, roots: BTreeMap<PathBuf, BTreeSet<PathBuf>>) -> Self {
+        self.roots = Arc::new(roots);
+        let mut targets = BTreeMap::<String, PathBuf>::new();
+        let mut conflicts = BTreeSet::new();
+        let directory = if self.read_locations.is_none() && self.save_directory.is_none() { self.directory.as_ref() } else { self.save_directory.as_ref() };
+        if let (Some(_), Some(directory)) = (self.preserve_directory_structure, directory) {
+            for (audio, roots) in self.roots.iter() {
+                let output = self.output_path(audio);
+                if self.preserve_directory_structure == Some(true) && roots.iter().any(|root| self.layout_path(audio, directory, true, Some(root)) != output) {
+                    conflicts.insert(audio.clone());
+                }
+                // Conservatively protect case-insensitive destinations on every platform.
+                let key = output.to_string_lossy().to_lowercase();
+                if let Some(other) = targets.insert(key, audio.clone()) {
+                    if other != *audio { conflicts.insert(other); conflicts.insert(audio.clone()); }
+                }
+            }
+        }
+        self.conflicts = Arc::new(conflicts);
+        self
+    }
+    pub fn with_context_from(self, other: &Self) -> Self { self.with_roots((*other.roots).clone()) }
+    fn checked_output_path(&self, audio: &Path) -> Result<PathBuf> {
+        if self.conflicts.contains(audio) {
+            return Err(AppError::new("AnnotationOutputConflict", "标注保存位置存在同名目标或工作区根目录冲突，请增加保留层级、调整保存目录或关闭冲突工作区"));
+        }
+        let output = self.output_path(audio);
+        self.check_owner(audio, &output)?;
+        Ok(output)
+    }
+    fn owner(&self, audio: &Path, output: &Path) -> Option<(PathBuf, String)> {
+        if self.preserve_directory_structure.is_none() || (self.save_directory.is_none() && self.directory.is_none()) { return None; }
+        let name = output.file_name()?.to_string_lossy().to_lowercase();
+        let marker = output.with_file_name(format!(".{:x}.audiolabel-origin", Sha256::digest(name.as_bytes())));
+        let source = audio.canonicalize().unwrap_or_else(|_| audio.to_path_buf());
+        let source = source.to_string_lossy();
+        let identity = if cfg!(windows) { source.to_lowercase() } else { source.into_owned() };
+        Some((marker, format!("audiolabel-source-v1:{:x}", Sha256::digest(identity.as_bytes()))))
+    }
+    fn check_owner(&self, audio: &Path, output: &Path) -> Result<()> {
+        use std::io::Read;
+        if let Some((marker, expected)) = self.owner(audio, output) {
+            let file = match std::fs::File::open(&marker) {
+                Ok(file) => file,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(error) => return Err(error.into()),
+            };
+            let mut bytes = Vec::new(); file.take(257).read_to_end(&mut bytes)?;
+            if bytes.len() > 256 || serde_json::from_slice::<String>(&bytes).ok().as_deref() != Some(&expected) {
+                return Err(AppError::new("AnnotationOutputConflict", "保存目标已有其他音频的来源记录或记录损坏，请增加保留层级或更换保存目录"));
+            }
+        }
+        Ok(())
+    }
+    /// Called inside the destination document lock, immediately before its atomic commit.
+    /// A failed final rename keeps the reservation so retries remain safe across processes.
+    fn reserve_owner(&self, audio: &Path, output: &Path) -> Result<()> {
+        self.check_owner(audio, output)?;
+        if let Some((marker, identity)) = self.owner(audio, output) {
+            if !marker.try_exists()? { crate::config::atomic_json(&marker, &serde_json::json!(identity))?; }
+        }
+        Ok(())
     }
     pub fn resolve(&self, audio: &Path) -> Result<PathBuf> {
         self.resolve_with(audio, false)
@@ -74,12 +160,18 @@ impl AnnotationFiles {
         self.resolve_with(audio, true)
     }
     fn resolve_with(&self, audio: &Path, fresh: bool) -> Result<PathBuf> {
-        let output = self.output_path(audio);
+        let output = self.checked_output_path(audio)?;
         if output.try_exists()? {
             return Ok(output);
         }
+        if self.preserve_directory_structure.is_some() {
+            let directory = if self.read_locations.is_none() && self.save_directory.is_none() { &self.directory } else { &self.save_directory };
+            let legacy = Self::grouped_path(audio, directory, &self.format);
+            if legacy != output && legacy.try_exists()? { return Ok(legacy); }
+        }
         let Some(locations) = &self.read_locations else {
-            return Ok(self.path(audio));
+            let source = self.path(audio);
+            return if self.preserve_directory_structure.is_some() && !source.try_exists()? { Ok(output) } else { Ok(source) };
         };
         let file = audio.with_extension(self.format.extension());
         let name = file
@@ -118,7 +210,7 @@ impl AnnotationFiles {
     ) -> Result<crate::document::Document> {
         let source = self.resolve_fresh(audio)?;
         let mut document = crate::document::read_at(&source, template)?;
-        let output = self.output_path(audio);
+        let output = self.checked_output_path(audio)?;
         if source != output {
             let target = crate::document::read_at(&output, template)?;
             document.revision = format!(
@@ -143,7 +235,7 @@ impl AnnotationFiles {
                 "读取源或保存目标已变化，请重新加载；当前草稿仍保留",
             ));
         }
-        let output = self.output_path(audio);
+        let output = self.checked_output_path(audio)?;
         let target = crate::document::read_at(&output, template)?;
         let verify = || {
             if self.read(audio, template)?.revision != expected {
@@ -152,7 +244,7 @@ impl AnnotationFiles {
                     "保存期间读取源或目标发生变化，未覆盖原文件",
                 ));
             }
-            Ok(())
+            self.reserve_owner(audio, &output)
         };
         crate::document::save_with_origin_at(
             &output,
@@ -205,6 +297,9 @@ impl AnnotationFiles {
                 "InvalidConfiguration",
                 "标注读取位置为 1–8 项，读取深度为 0–16",
             ));
+        }
+        if value.directory_depth.is_some_and(|depth| !(1..=16).contains(&depth)) {
+            return Err(AppError::new("InvalidConfiguration", "保留目录层级须为 1–16"));
         }
         Ok(value)
     }
@@ -514,6 +609,7 @@ mod capacity_and_compatibility_tests {
             .as_object_mut()
             .unwrap()
             .remove("saveDirectory");
+        for key in ["preserveDirectoryStructure", "directoryDepth"] { config["annotation"].as_object_mut().unwrap().remove(key); }
         config["shortcuts"]["export"] = "KeyA".into();
         let original = serde_json::to_vec(&config).unwrap();
         std::fs::write(&path, &original).unwrap();

@@ -1,4 +1,12 @@
 export const english: Record<string, string> = {
+  "标注保存位置存在同名目标或工作区根目录冲突，请增加保留层级、调整保存目录或关闭冲突工作区": "Annotation output paths overlap or workspace roots conflict. Keep more parent levels, change the output directory or close the conflicting workspace.",
+  "保存目标已有其他音频的来源记录或记录损坏，请增加保留层级或更换保存目录": "The output belongs to another audio source or its source record is invalid. Keep more parent levels or choose a different output directory.",
+  "保留目录层级须为 1–16": "Parent levels must be between 1 and 16.",
+  "保留音频所在目录结构": "Preserve audio folder structure",
+  "保留层级": "Parent levels",
+  "保留离音频最近的父目录，工作区根目录不计入；不足时保留实际层级。关闭后直接保存到目标目录。": "Keep the nearest parent folders, excluding the workspace root. Use available levels if fewer exist. When off, save directly in the destination.",
+  "当前沿用旧版目录分组；调整开关或层级后启用新规则，旧标注不会移动。": "Legacy folder grouping is active. Change the toggle or depth to use the new layout; existing annotations stay in place.",
+
   "应用": "Apply",
   "模板已切换，请刷新统计后重试导出": "The template changed. Refresh statistics before exporting.",
   "标注底栏高度 / px": "Annotation dock height / px",
@@ -68,7 +76,7 @@ export const english: Record<string, string> = {
   "添加读取位置": "Add read location",
   "旧配置继续使用原分组目录；编辑路径后启用独立读写与按深度查找，原文件保留。": "Legacy settings keep their grouped directories. Editing paths enables separate input/output and depth-based search; original files are retained.",
   "按顺序查找同名标注；深度 0 仅当前目录，1 包含一层子目录。同一位置有多个同名文件时提示冲突。最多 8 个位置，深度最多 16 层。": "Search matching names in order. Depth 0 searches only the directory; 1 includes its immediate subdirectories. Duplicate matches in one location report a conflict. Up to 8 locations and 16 levels.",
-  "默认与音频同目录；自定义保存目录按音频原目录分组，避免同名覆盖。保存成功后优先读取输出，读取源文件保留。": "Save beside the audio by default. Custom output groups files by their audio directory to avoid name collisions. Saved output takes priority on reopening; input files are retained.",
+  "默认与音频同目录；自定义保存目录可选择保留的父目录层级。同名目标冲突时停止保存。保存成功后优先读取输出，读取源文件保留。": "Save beside the audio by default, or choose a custom output and how many parent folders to keep. Conflicting targets block saving. Saved output takes priority on reopening; input files are retained.",
 
   "分析缓存上限 / MiB": "Analysis cache limit / MiB",
   "控制整段解码缓存；超过上限自动分块读取。保存后重新打开音频生效。": "Limits full audio decoding; larger files use block reads. Reopen the audio after saving to apply.",
