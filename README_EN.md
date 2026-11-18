@@ -1,81 +1,75 @@
 <p align="center"><img src="src-tauri/icons/icon.png" alt="AudioLabel" width="112" /></p>
 <h1 align="center">AudioLabel</h1>
-<p align="center">Browse, listen, annotate, and check audio datasets on your own computer.</p>
-<p align="center">
-  <a href="https://github.com/ushio2026-alt/audiolabel/releases"><img src="https://img.shields.io/github/v/release/ushio2026-alt/audiolabel?style=flat-square" alt="GitHub release" /></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-475569?style=flat-square" alt="Windows, macOS and Linux" />
-  <img src="https://img.shields.io/badge/Tauri-2-24c8db?style=flat-square&amp;logo=tauri&amp;logoColor=white" alt="Tauri 2" />
-  <img src="https://img.shields.io/badge/Rust%20%2B%20React-local--first-6366f1?style=flat-square" alt="Rust and React, local first" />
-</p>
-<p align="center">
-  <a href="https://github.com/ushio2026-alt/audiolabel/releases/latest">Download</a> ·
-  <a href="#features">Features</a> · <a href="packaging/README.md">Build and release</a> ·
-  <a href="README.md">简体中文</a>
-</p>
+<p align="center">A local audio workspace for listening, annotation, checks and statistics.</p>
+<p align="center"><a href="https://github.com/ushio2026-alt/audiolabel/releases"><img src="https://img.shields.io/github/v/release/ushio2026-alt/audiolabel?style=flat-square" alt="Release" /></a> <img src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-Tauri%202-24c8db?style=flat-square" alt="Desktop platforms" /></p>
+<p align="center"><a href="README.md">简体中文</a> · <b>English</b></p>
+<p align="center"><a href="#download">Download</a> · <a href="#features">Features</a> · <a href="#getting-started">Getting started</a> · <a href="#development">Development</a> · <a href="#documentation">Documentation</a></p>
 
-AudioLabel is a cross-platform desktop workbench for speech annotation. Rust handles audio processing and file persistence locally; React provides waveforms, spectrograms, template forms, and an adjustable workspace. Source audio stays read-only, with annotations stored separately.
+Built with React, TypeScript and Rust / Tauri. Audio processing and annotation storage run locally; source audio remains read-only. This README describes the current source. Consult the corresponding release notes for features included in a published installer.
+
+## Download
+
+Download published installers from [GitHub Releases](https://github.com/ushio2026-alt/audiolabel/releases). A draft or failed build is not a completed release.
+
+| Platform | Architecture | Installer |
+| --- | --- | --- |
+| Windows | x64 | NSIS `.exe` |
+| macOS | Apple Silicon / Intel | Separate `.dmg` builds |
+| Linux | x64 | `.AppImage` / `.deb` |
+
+Windows downloads WebView2 if needed. Windows packages are not publisher-signed; macOS uses ad-hoc signing without Developer ID notarization. Linux uses an Ubuntu 22.04 build baseline; AppImages may need `chmod +x`. Save work and close the app before upgrading, retaining user data. See [packaging](packaging/README.md).
 
 ## Features
 
-| Workflow | Available capabilities |
-| --- | --- |
-| Browse and organize | Open WAV files or directories, drag and drop, search and status filters, recent sources, isolated workspace tabs |
-| Inspect audio | Waveform, spectrogram and combined views; zoom and pan, per-channel display, time selection, dividers and boundary snapping |
-| Listen precisely | Native playback, output device selection, channel Solo/Mute, monitoring gain and pan, playback speed, boundary audition |
-| Annotate with templates | Add, edit, delete, undo/redo; configurable fields and groups, template import/export, quick annotation presets |
-| Save and check | TXT/TSV, CSV and JSON, custom annotation directories, raw file preview, time-boundary checks, conflict detection and atomic saves |
-| Analyze and focus | Background grouped statistics, linked file filtering, focus timer and local records |
-| Customize | Chinese/English, light/dark themes, fonts, resizable panels, platform shortcuts and log export |
+- [x] **Workspaces**: WAV files, folders and drag-and-drop; isolated tabs; search, status and annotation modification-date filters; recent sources and last-annotated navigation. Filtering preserves original list numbers.
+- [x] **Multichannel views**: waveforms, spectrograms and combined views; channel order and individual view modes; wheel/modifier-wheel/pinch zoom, horizontal panning, vertical trackpad scrolling and selection focus.
+- [x] **Listening**: native playback, output devices, channel selection, Solo/Mute, gain, pan, speed, looping and boundary audition.
+- [x] **Template annotation**: mono/multichannel editing, undo/redo, fields, groups, defaults, live previews, revisions, JSON import/export and quick presets.
+- [x] **Storage**: TXT/TSV, CSV and JSON; ordered read locations with independent depths and a separate save directory; preservation of unknown columns and historical empty values, conflict checks and atomic writes.
+- [x] **Checks and statistics**: time/template checks, explicit backed-up repair, date and field filtering, and copying whole matching annotation files into date/category folders.
+- [x] **Preferences**: Chinese/English, light/dark themes, fonts, shortcuts, sidebar widths, annotation dock height, operation history, focus timer, analysis budgets and log export.
 
-**Current limits:** annotation editing targets mono audio; multichannel audio supports inspection and playback. AI annotation, remote tasks and cloud sync are not enabled. Quantitative PSD, complete migration of legacy settings, and persistent drafts are outside this release's complete support scope. See the [capability matrix](docs/design/feature-parity.md).
+### Not implemented
 
-## Install and use
+- [ ] Non-WAV audio import.
+- [ ] AI annotation, remote tasks, cloud sync or collaboration.
+- [ ] Unsaved draft recovery across restarts or cross-file undo.
+- [ ] Quantitative PSD or full legacy-tool configuration migration.
 
-Download an installer from [GitHub Releases](https://github.com/ushio2026-alt/audiolabel/releases). This private repository requires a GitHub account with access.
+See [feature scope](docs/design/feature-parity.md) for contracts and limitations.
 
-| System | Architecture | Package |
-| --- | --- | --- |
-| Windows | x64 | NSIS `.exe` setup wizard |
-| macOS | Apple Silicon / Intel | Separate ARM64 / x64 `.dmg` files |
-| Linux | x64 | `.AppImage` or `.deb`, built on Ubuntu 22.04 |
+## Getting started
 
-Windows installs for the current user and downloads WebView2 if needed. macOS builds are ad-hoc signed, without Developer ID notarization; Windows installers do not have a trusted publisher signature. OS security policies may restrict first launch. AppImages may need executable permission after download.
+1. Open WAV files or a folder, or drop them onto the file sidebar.
+2. Select a template and explicitly apply it to the workspace. Browsing and playback work without a binding; annotation changes require one.
+3. Select a time range and audition it. New multichannel annotations require the configured annotation channel in the selection (CH1 by default).
+4. Save the fields. By default, `audio.wav` uses adjacent `audio.txt`: UTF-8 TSV with a header. Annotations remain file-level time segments without an added channel column.
+5. Add a checks/statistics tab. Date filters use the annotation file's last modification date. Export copies each matching file in full, including rows outside the field filter; it does not move or rewrite the original.
 
-1. Open a WAV file or directory and select a recording.
-2. Find a region in the waveform or spectrogram, then listen to refine its boundaries.
-3. Choose a template, fill in its fields and save; inspect checks or statistics as needed.
+Settings → Annotations provides ordered input locations, output and filtered-export options. Existing saved output takes priority over read locations; ambiguous matches report a conflict. Each export creates a unique batch folder and groups by source directory to avoid filename collisions. See [storage](docs/design/storage.md).
 
-By default, annotations for `audio.wav` are saved beside it as `audio.txt`, using UTF-8 TSV with a header. Settings allow other formats and directories. Preferences, templates, logs and databases live in separate per-user locations; see [storage paths](docs/design/storage.md). Save your work and close the app before upgrading. On Windows, use the existing directory and default upgrade option, keeping application data.
+## Development
 
-## Develop locally
-
-Install Node.js 22.12+, stable Rust, and the [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/).
+Install Node.js 22.12+, Rust stable and [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/).
 
 ```sh
 npm ci
 npm run desktop
+npm run check:common
+npm run check:native
+npm run package:windows
+# On macOS/Linux: npm run package:macos / npm run package:linux
 ```
 
-`npm run dev` starts an in-memory browser demo, which does not validate native disk access or audio devices. The browser demo and desktop development use port 1420; run one at a time.
+Run packaging on the target platform. `npm run dev` is an in-memory browser demo, not proof of native filesystem or audio behavior. The default development port is 1420; avoid starting two servers on it.
 
-```sh
-npm run check:common   # Static checks, schemas, full frontend tests, shortcut builds
-npm run check:native   # Clippy, all Rust target tests and documentation tests
-npm run build          # TypeScript and production frontend build
-```
+## Documentation
 
-Run the packaging entry point on its target OS. For example, `node packaging/windows.mjs --check-env` checks prerequisites and `node packaging/windows.mjs` checks, compiles and packages the application. Equivalent macOS/Linux scripts share the same implementation. Missing prerequisites produce platform-specific installation commands without automatically changing the system. See [packaging](packaging/README.md).
-
-## Releases and documentation
-
-Changes enter `main` through rebase/cherry-pick from feature branches. A version tag triggers one common check job followed by native tests and builds on each platform. A release with feature notes is published only after every target and its assets pass validation. CI uploads native bundle outputs directly, without an extra out directory; manual builds retain Actions artifacts only.
-
-- [Workspace](docs/product/workspace.md) · [Implementation](docs/design/implementation.md) · [Capabilities](docs/design/feature-parity.md)
-- [Templates](docs/design/configurable-annotation-templates.md) · [Statistics](docs/design/annotation-statistics.md) · [Background tasks](docs/design/background-tasks.md)
-- [Visual guidelines](STYLE.md) · [Contributing](CONTRIBUTING.md) · [v0.0.2 release notes](docs/releases/v0.0.2.md)
+- [Product layout](docs/product/workspace.md) · [Style](STYLE.md) · [Contributing](CONTRIBUTING.md)
+- [Templates](docs/design/configurable-annotation-templates.md) · [Statistics and export](docs/design/annotation-statistics.md) · [Storage](docs/design/storage.md)
+- [Feature scope](docs/design/feature-parity.md) · [Implementation and validation](docs/design/implementation.md)
+- [Build/release rules](packaging/README.md) · [v0.0.9 notes](docs/releases/v0.0.9.md)
 
 ## Star History
 
 [![Star History](https://api.star-history.com/svg?repos=ushio2026-alt/audiolabel&type=Date)](https://www.star-history.com/#ushio2026-alt/audiolabel&Date)
-
-[Stargazers](https://github.com/ushio2026-alt/audiolabel/stargazers)
