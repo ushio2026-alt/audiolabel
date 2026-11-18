@@ -449,12 +449,14 @@
 .annotation-directory-setting .button,
 .annotation-location-actions .button { flex-shrink: 0; white-space: nowrap; }
 .annotation-read-locations { display: grid; gap: 8px; min-width: 0; }
-.annotation-read-location { padding-bottom: 8px; border-bottom: 1px solid var(--settings-group-divider); }
+.annotation-read-location + .annotation-read-location { padding-top: 8px; border-top: 1px solid var(--settings-group-divider); }
 .annotation-location-actions label { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
 .settings-field .annotation-location-actions input { width: 56px; flex-shrink: 0; }
 .annotation-read-locations > .button { justify-self: start; }
 
 .annotation-save-location { display: grid; gap: 8px; }
+.annotation-save-options { display: grid; gap: 4px; }
+.annotation-location-order { display: flex; align-items: center; gap: 2px; }
 .annotation-save-structure { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .annotation-save-structure > label { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; white-space: nowrap; }
 .settings-field .annotation-save-structure input { width: 64px; flex-shrink: 0; }

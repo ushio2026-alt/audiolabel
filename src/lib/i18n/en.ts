@@ -4,7 +4,7 @@ export const english: Record<string, string> = {
   "保留目录层级须为 1–16": "Parent levels must be between 1 and 16.",
   "保留音频所在目录结构": "Preserve audio folder structure",
   "保留层级": "Parent levels",
-  "保留离音频最近的父目录，工作区根目录不计入；不足时保留实际层级。关闭后直接保存到目标目录。": "Keep the nearest parent folders, excluding the workspace root. Use available levels if fewer exist. When off, save directly in the destination.",
+  "保留最近的 1–16 层父目录，不含工作区根目录；不足时取实际层级。": "Keep the nearest 1–16 parent folders, excluding the workspace root. Use available levels if fewer exist.",
   "当前沿用旧版目录分组；调整开关或层级后启用新规则，旧标注不会移动。": "Legacy folder grouping is active. Change the toggle or depth to use the new layout; existing annotations stay in place.",
 
   "应用": "Apply",
@@ -75,8 +75,8 @@ export const english: Record<string, string> = {
   "删除读取位置": "Remove read location",
   "添加读取位置": "Add read location",
   "旧配置继续使用原分组目录；编辑路径后启用独立读写与按深度查找，原文件保留。": "Legacy settings keep their grouped directories. Editing paths enables separate input/output and depth-based search; original files are retained.",
-  "按顺序查找同名标注；深度 0 仅当前目录，1 包含一层子目录。同一位置有多个同名文件时提示冲突。最多 8 个位置，深度最多 16 层。": "Search matching names in order. Depth 0 searches only the directory; 1 includes its immediate subdirectories. Duplicate matches in one location report a conflict. Up to 8 locations and 16 levels.",
-  "默认与音频同目录；自定义保存目录可选择保留的父目录层级。同名目标冲突时停止保存。保存成功后优先读取输出，读取源文件保留。": "Save beside the audio by default, or choose a custom output and how many parent folders to keep. Conflicting targets block saving. Saved output takes priority on reopening; input files are retained.",
+  "按顺序查找，多个匹配时提示冲突。深度 0 仅当前目录，最多 16 层、8 个位置。": "Search in order; multiple matches report a conflict. Depth 0 searches this folder only. Up to 16 levels and 8 locations.",
+  "默认保存在音频旁。指定目录后可设置目录结构；同名冲突时停止保存。": "Save beside the audio by default. Choose a directory to configure its folder structure; conflicting filenames block saving.",
 
   "分析缓存上限 / MiB": "Analysis cache limit / MiB",
   "控制整段解码缓存；超过上限自动分块读取。保存后重新打开音频生效。": "Limits full audio decoding; larger files use block reads. Reopen the audio after saving to apply.",
