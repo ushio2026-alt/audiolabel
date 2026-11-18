@@ -29,15 +29,6 @@ Windows downloads WebView2 if needed. Windows packages are not publisher-signed;
 - [x] **Checks and statistics**: time/template checks, explicit backed-up repair, date and field filtering.
 - [x] **Preferences**: Chinese/English, light/dark themes, fonts, shortcuts, sidebar widths, annotation dock height, operation history, focus timer, analysis budgets and log export.
 
-### Not implemented
-
-- [ ] Non-WAV audio import.
-- [ ] AI annotation, remote tasks, cloud sync or collaboration.
-- [ ] Unsaved draft recovery across restarts or cross-file undo.
-- [ ] Quantitative PSD or full legacy-tool configuration migration.
-
-See [feature scope](docs/design/feature-parity.md) for contracts and limitations.
-
 ## Getting started
 
 1. Open WAV files or a folder, or drop them onto the file sidebar.
@@ -46,7 +37,7 @@ See [feature scope](docs/design/feature-parity.md) for contracts and limitations
 4. Save the fields. By default, `audio.wav` uses adjacent `audio.txt`: UTF-8 TSV with a header. Annotations remain file-level time segments without an added channel column.
 5. Add a checks/statistics tab. Date filters use the annotation file's last modification date. File → Export copies new or all annotation files in the current workspace, without moving or rewriting originals.
 
-Settings → Annotations provides ordered input locations, output and file-export options. Existing saved output takes priority over read locations; ambiguous matches report a conflict. File → Export copies new (previously saved by this app) or all annotation files in the current workspace. Each batch keeps the nearest parent folder by default, with configurable depth and collision checks. See [storage](docs/design/storage.md).
+Settings → Annotations provides ordered input locations, output and file-export options. Existing saved output takes priority over read locations; ambiguous matches report a conflict. File → Export copies new (previously saved by this app) or all annotation files in the current workspace. Each batch keeps the nearest parent folder by default, with configurable depth and collision checks. A single toast shows actual copy progress and the final result. See [storage](docs/design/storage.md).
 
 ## Development
 
