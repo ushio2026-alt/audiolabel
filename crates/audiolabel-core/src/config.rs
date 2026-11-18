@@ -830,6 +830,24 @@ mod tests {
     }
 
     #[test]
+    fn invalid_nested_settings_report_the_field_and_preserve_the_source() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut value: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+        value["annotationExport"]["unexpected"] = "PRIVATE_VALUE_MUST_NOT_APPEAR".into();
+        atomic_json(&path, &value).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        let error = load_config(&path).unwrap_err();
+        assert_eq!(error.code, "InvalidConfiguration");
+        assert!(error.message.contains("/annotationExport/unexpected (additionalProperties)"));
+        assert!(!error.message.contains("PRIVATE_VALUE_MUST_NOT_APPEAR"));
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        value["annotationExport"].as_object_mut().unwrap().remove("unexpected");
+        atomic_json(&path, &value).unwrap();
+        assert_eq!(load_config(&path).unwrap(), value);
+    }
+
+    #[test]
     fn viewport_preferences_round_trip_and_legacy_shortcuts_remain_valid() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("app.json");

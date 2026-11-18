@@ -1100,8 +1100,8 @@ fn main() {
             app.manage(migration);
             let mut config = match config::load_config(&config_dir.join("settings.json")) {
                 Ok(v) => v,
-                Err(_) => {
-                    warnings.push("配置文件无效，原文件已保留，本次使用默认配置".into());
+                Err(error) => {
+                    warnings.push(format!("配置文件无效，原文件已保留，本次使用默认配置；{}", error.message));
                     serde_json::from_str(config::DEFAULT_CONFIG)?
                 }
             };

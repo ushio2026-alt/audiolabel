@@ -53,3 +53,9 @@ it("translates bundled template labels while leaving stored option values untouc
       expect(english[option.label]).toBeTruthy();
   }
 });
+
+it("translates startup configuration errors while preserving the field path", () => {
+  expect(translate("配置文件无效，原文件已保留，本次使用默认配置；配置不符合 schema：/annotationExport/unexpected (additionalProperties)", "en")).toBe(
+    "Invalid settings file. The original is preserved; defaults are used for this session. Settings do not match the schema: /annotationExport/unexpected (additionalProperties)",
+  );
+});
