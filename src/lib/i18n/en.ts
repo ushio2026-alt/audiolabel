@@ -39,7 +39,6 @@ export const english: Record<string, string> = {
   "日期筛选范围无效": "Invalid date range",
   "标注导出目录": "Annotation export directory",
   "每次导出时选择": "Choose a directory for each export",
-  "标注修改日期": "Annotation modification date",
   "导出副本总量上限 / MiB": "Export size limit / MiB",
   "标注已保存，但日期读取失败；请刷新工作区后重试日期筛选。": "Annotations saved, but their date could not be read. Refresh the workspace before filtering by date.",
   "标注导出目录必须为不含上级跳转的绝对路径": "The export directory must be an absolute path without parent traversal",
