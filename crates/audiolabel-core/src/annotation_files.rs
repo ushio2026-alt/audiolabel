@@ -153,6 +153,10 @@ impl AnnotationFiles {
         }
         Ok(())
     }
+    /// Reuse directory discovery within a read-only batch; never inherit old indexes.
+    pub fn for_read_batch(&self) -> Self {
+        Self { search: Arc::new(std::sync::Mutex::new(crate::annotation_locations::SearchCache::for_batch())), ..self.clone() }
+    }
     pub fn resolve(&self, audio: &Path) -> Result<PathBuf> {
         self.resolve_with(audio, false)
     }

@@ -125,3 +125,9 @@ it("accepts auto or bounded explicit FFT workers and rejects unsafe persisted co
   for (const analysisThreads of [0,1,4,16]) expect(validate({ ...defaults, audio: { ...defaults.audio, analysisThreads } })).toBe(true);
   for (const analysisThreads of [-1,17,1.5,"4"]) expect(validate({ ...defaults, audio: { ...defaults.audio, analysisThreads } })).toBe(false);
 });
+
+it("validates export copy concurrency without requiring a new field in existing preferences", () => {
+  for (const concurrency of [1, 4, 8]) expect(validate({ ...defaults, annotationExport: { concurrency } })).toBe(true);
+  expect(validate({ ...defaults, annotationExport: { directoryDepth: 1 } })).toBe(true);
+  for (const concurrency of [0, 9, 1.5, null, "4"]) expect(validate({ ...defaults, annotationExport: { concurrency } })).toBe(false);
+});

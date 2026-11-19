@@ -274,6 +274,7 @@ dependencies = [
  "jsonschema",
  "rusqlite",
  "rustfft",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

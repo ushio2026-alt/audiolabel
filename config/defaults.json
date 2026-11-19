@@ -63,6 +63,7 @@
   "annotationExport": {
     "directory": null,
     "directoryDepth": 1,
-    "maxMiB": 1024
+    "maxMiB": 1024,
+    "concurrency": 4
   }
 }

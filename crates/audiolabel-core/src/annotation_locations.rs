@@ -20,8 +20,11 @@ struct Index {
 #[derive(Debug, Default)]
 pub(crate) struct SearchCache {
     indexes: VecDeque<Index>,
+    batch: bool,
 }
 impl SearchCache {
+    /// A fresh, bounded index snapshot owned only by one read-only batch.
+    pub fn for_batch() -> Self { Self { batch: true, ..Self::default() } }
     pub fn find(
         &mut self,
         root: &Path,
@@ -42,7 +45,7 @@ impl SearchCache {
             index.root == root && index.depth == depth && index.extension == extension
         }) {
             let index = self.indexes.remove(i).unwrap();
-            if !fresh && index.created.elapsed() < Duration::from_secs(2) {
+            if !fresh && (self.batch || index.created.elapsed() < Duration::from_secs(2)) {
                 let result = index.names.get(name).cloned().unwrap_or_default();
                 self.indexes.push_back(index);
                 return Ok(result);
@@ -107,4 +110,25 @@ fn limit() -> AppError {
         "AnnotationSearchLimit",
         "标注读取位置超过 50000 项或 16 MiB 索引上限，请缩小目录或读取深度",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn batch_reuses_discovery_beyond_normal_ttl_but_a_new_batch_rechecks_conflicts() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("a.txt"), b"first").unwrap();
+        let mut batch = SearchCache::for_batch();
+        assert_eq!(batch.find(root.path(), 1, "a.txt".as_ref(), "txt", false).unwrap().len(), 1);
+        batch.indexes[0].created = Instant::now() - Duration::from_secs(3);
+        std::fs::create_dir(root.path().join("nested")).unwrap();
+        std::fs::write(root.path().join("nested/a.txt"), b"second").unwrap();
+        assert_eq!(batch.find(root.path(), 1, "a.txt".as_ref(), "txt", false).unwrap().len(), 1);
+        let mut next = SearchCache::for_batch();
+        assert_eq!(next.find(root.path(), 1, "a.txt".as_ref(), "txt", false).unwrap().len(), 2);
+        // Ordinary single-file reads still refresh expired indexes.
+        batch.batch = false;
+        assert_eq!(batch.find(root.path(), 1, "a.txt".as_ref(), "txt", false).unwrap().len(), 2);
+    }
 }

@@ -43,7 +43,7 @@ it("defaults the ruler selection on for legacy settings and respects a saved opt
 });
 
 it("exposes all disk read limits together in advanced settings search", () => {
-  expect(searchSettings("并发").map(item => item[0])).toEqual(["catalogConcurrency", "checkConcurrency", "repairPreflightConcurrency"]);
+  expect(searchSettings("高级 并发").map(item => item[0])).toEqual(["catalogConcurrency", "checkConcurrency", "repairPreflightConcurrency"]);
 });
 
 it("removes the unused extension editor from navigation and search", () => { expect(searchSettings("扩展配置")).toEqual([]); });
@@ -62,7 +62,7 @@ it("places viewport analysis delay with analysis performance, not navigation", (
 
 it("keeps panel dimensions together and export preferences in their own annotation group", () => {
   expect(settingsGroups("appearance").find(group => group.title === "面板布局")?.items.map(([id]) => id)).toEqual(["leftWidth", "rightWidth", "annotationHeight"]);
-  expect(settingsGroups("annotation").find(group => group.title === "标注文件导出")?.items.map(([id]) => id)).toEqual(["annotationExportDirectory", "annotationExportDepth", "annotationExportBudget"]);
+  expect(settingsGroups("annotation").find(group => group.title === "标注文件导出")?.items.map(([id]) => id)).toEqual(["annotationExportDirectory", "annotationExportDepth", "annotationExportBudget", "annotationExportConcurrency"]);
 });
 
 it("hides disabled grid colors while keeping their enabling settings reachable from search", () => {
@@ -73,4 +73,13 @@ it("hides disabled grid colors while keeping their enabling settings reachable f
   draft.editor!.display!.waveGrid = true;
   expect(settingPrerequisite("waveGridColor", draft)).toBeUndefined();
   expect(settingsGroups("appearance").find(group => group.title === "面板布局")?.items.every(([, , label]) => label.endsWith(" / px"))).toBe(true);
+});
+
+it("finds drawing defaults on the audio page and selection highlighting with selection appearance", () => {
+  for (const query of ["默认显示标注", "默认吸附标注边界"]) {
+    expect(searchSettings(query)[0]?.[1]).toBe("audio");
+    expect(settingsGroups("audio").find(group => group.items.some(item => item[2] === query))?.title).toBe("绘制行为");
+  }
+  expect(settingsGroups("audio").find(group => group.items.some(([id]) => id === "rulerSelection"))?.title).toBe("播放头与选区");
+  expect(searchSettings("时间参考线").map(([id]) => id)).toEqual(["referenceLineColor", "referenceMaxLines", "referenceUnit"]);
 });

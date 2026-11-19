@@ -456,6 +456,7 @@ export function Settings({
     ),
     annotationExportDirectory: <AnnotationExportDirectory value={draft.annotationExport?.directory} onChange={directory => setDraft({ ...draft, annotationExport: { ...draft.annotationExport, directory } })} onError={message => notify("error", message)} />,
     annotationExportDepth: number("导出目录层级", draft.annotationExport?.directoryDepth ?? 1, 0, 16, directoryDepth => setDraft({ ...draft, annotationExport: { ...draft.annotationExport, directoryDepth } })),
+    annotationExportConcurrency: number("导出复制并发数", draft.annotationExport?.concurrency ?? 4, 1, 8, concurrency => setDraft({ ...draft, annotationExport: { ...draft.annotationExport, concurrency } })),
     annotationExportBudget: number("导出副本总量上限 / MiB", draft.annotationExport?.maxMiB ?? 1024, 1, 102400, maxMiB => setDraft({ ...draft, annotationExport: { ...draft.annotationExport, maxMiB } })),
     statisticsMaxGroupFields: number("分组字段上限", draft.statistics?.maxGroupFields ?? 4, 1, 12, (maxGroupFields) => setDraft({ ...draft, statistics: { maxFiles: 50000, ...draft.statistics, maxGroupFields } })),
     catalogConcurrency: number("目录摘要读取并发数", (draft.performance?.catalogConcurrency ?? capabilities.recommended.catalogConcurrency), 1, capabilities.maxConcurrency, catalogConcurrency => setDraft({ ...draft, performance: { ...draft.performance, catalogConcurrency } })),
@@ -822,6 +823,7 @@ export function Settings({
                             {id === "repairPreflightConcurrency" && <p className="setting-hint">{t("检测到 {0} 个逻辑处理器，后台并发范围 1–{1}。各项共享线程池，为音频预留容量；磁盘繁忙时可降低并发。", [capabilities.logicalProcessors, capabilities.maxConcurrency])}</p>}
                             {id === "checksMaxIssues" && <p className="setting-hint">{t("默认 1000，最多 50000 项；保存后重新检查生效。数量越大，内存占用越高。")}</p>}
                             {id === "annotationReadLocations" && <p className="setting-hint">{t("按顺序查找，多个匹配时提示冲突。深度 0 仅当前目录，最多 16 层、8 个位置。")}</p>}
+                            {id === "annotationExportConcurrency" && <p className="setting-hint">{t("默认 4，最多 8；磁盘繁忙或网络目录可降低并发。每路最多使用 8 MiB 文件缓冲，下一次导出生效。")}</p>}
                             {id === "annotationExportDepth" && <p className="setting-hint">{t("默认保留最近 1 层父目录，不含工作区根目录；0 为平铺，最多 16 层，不足时取实际层级。")}</p>}
                             {id === "annotationExportDirectory" && <p className="setting-hint">{t("文件菜单导出当前工作区的新增或所有标注；每次建立独立副本目录，原文件保留。")}</p>}
                             {id === "annotationDirectory" && <p className="setting-hint">{t("默认保存在音频旁。指定目录后可设置目录结构；同名冲突时停止保存。")}</p>}
@@ -856,25 +858,16 @@ export function Settings({
                       </section>
                     ))}
                   </div>
+                  {group.id === "statisticsMaxFiles" && (
+                    <p className="setting-hint">{t("默认 50000 个文件，可设置 1–500000；默认 4 个分组字段，可设置 1–12。保存后生效；增加范围或字段可能需要更长时间，结果容量仍有独立限制。")}</p>
+                  )}
+                  {group.id === "level" && (
+                    <p className="setting-hint">{t("日志等级与保留数量重启生效；不记录音频、标签正文或凭证。")}</p>
+                  )}
+                  {group.id === "exportLogs" && <p className="path">{boot.logPath}</p>}
                 </div>
               ))}
-              {active.id === "annotation" && (
-                <p className="setting-hint">
-                  {t(
-                    "默认 50000 个文件，可设置 1–500000；默认 4 个分组字段，可设置 1–12。保存后生效；增加范围或字段可能需要更长时间，结果容量仍有独立限制。",
-                  )}
-                </p>
-              )}
-              {active.id === "advanced" && (
-                <>
-                  <p className="setting-hint">
-                    {t(
-                      "日志等级与保留数量重启生效；不记录音频、标签正文或凭证。",
-                    )}
-                  </p>
-                  <p className="path">{boot.logPath}</p>
-                </>
-              )}
+
             </>
           )}
         </section>

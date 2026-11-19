@@ -137,13 +137,14 @@ impl Project {
         if authorized.len() > MAX_FILES { return Err(AppError::new("ExportLimit", "导出最多 100000 个文件")); }
         let roots = self.workspace_roots(workspace)?;
         let saved = match scope { Scope::Saved => Some(db.annotated_files(authorized)?.into_iter().collect::<std::collections::HashSet<_>>()), Scope::All => None };
+        let locations = self.annotation_files.for_read_batch();
         let mut sources = Vec::new();
         let mut path_bytes = 0;
         for id in authorized {
             let audio = self.path(id)?;
             let workspace_root = roots.get(&audio).ok_or_else(|| AppError::new("StaleWorkspace", "工作区文件已变化，请重新打开后导出"))?.clone();
             if saved.as_ref().is_some_and(|ids| !ids.contains(id)) { continue; }
-            let labels = self.annotation_files.resolve_fresh(&audio)?;
+            let labels = locations.resolve(&audio)?;
             if !labels.try_exists()? { continue; }
             path_bytes += audio.as_os_str().len() + labels.as_os_str().len() + workspace_root.as_os_str().len();
             if path_bytes > 32 * 1024 * 1024 { return Err(AppError::new("ExportLimit", "导出路径超过容量，请缩小范围")); }
@@ -331,6 +332,26 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn export_rebuilds_read_indexes_for_each_batch_and_keeps_ambiguity_checks() {
+        use crate::annotation_export::Scope;
+        let dir = tempfile::tempdir().unwrap();
+        let audio = dir.path().join("audio"); let input = dir.path().join("input");
+        std::fs::create_dir(&audio).unwrap(); std::fs::create_dir(&input).unwrap();
+        std::fs::write(audio.join("one.wav"), b"audio").unwrap();
+        std::fs::write(input.join("one.txt"), b"label").unwrap();
+        let locations = crate::annotation_files::AnnotationFiles::from_config(&serde_json::json!({"annotation":{"readLocations":[{"directory":input,"depth":1}]}})).unwrap();
+        let mut project = Project::with_annotation_files(locations);
+        let db = Database::open(&dir.path().join("index.db")).unwrap();
+        let files = project.import(vec![audio.to_string_lossy().into()], &db).unwrap();
+        let ids: Vec<_> = files.iter().map(|f|f.id.clone()).collect();
+        let workspace = serde_json::to_string(&vec![&audio]).unwrap();
+        project.register_workspace(workspace.clone(), ids.iter().map(|id|project.path(id).unwrap()).collect());
+        assert_eq!(project.annotation_export_sources(&workspace, &ids, Scope::All, &db).unwrap().len(), 1);
+        std::fs::create_dir(input.join("nested")).unwrap();
+        std::fs::write(input.join("nested/one.txt"), b"ambiguous").unwrap();
+        assert_eq!(project.annotation_export_sources(&workspace, &ids, Scope::All, &db).err().unwrap().code, "AmbiguousAnnotation");
+    }
     #[test]
     fn exports_saved_or_all_annotations_with_workspace_authorization_and_persistent_history() {
         use crate::annotation_export::Scope;

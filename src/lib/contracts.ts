@@ -88,7 +88,7 @@ export type AppConfig = {
     level: "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR";
     retainedFiles: number;
   };
-  annotationExport?: { directory?: string | null; directoryDepth?: number; maxMiB?: number };
+  annotationExport?: { directory?: string | null; directoryDepth?: number; maxMiB?: number; concurrency?: number };
   statistics?: { maxFiles: number; maxGroupFields?: number };
   annotationChecks?: { maxIssues: number };
   performance?: Partial<import("./io-concurrency").IoConcurrency>;
