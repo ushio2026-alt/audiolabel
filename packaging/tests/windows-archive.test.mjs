@@ -23,7 +23,8 @@ test("Windows extraction ignores incompatible archive modules inherited from pws
   process.env.PSModulePath = `${modules};${previous ?? ""}`;
   const zip = join(dir, "tool ' [verified].zip"), stage = join(dir, "stage");
   writeFileSync(zip, archive); mkdirSync(stage);
-  const broken = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+  // Only this child loads a locally generated fixture module; do not change machine policy.
+  const broken = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-Command",
     "$ErrorActionPreference='Stop'; Expand-Archive -LiteralPath $env:AUDIOLABEL_TOOL_ZIP -DestinationPath $env:AUDIOLABEL_TOOL_STAGE -Force"], {
     encoding: "utf8", env: { ...process.env, AUDIOLABEL_TOOL_ZIP: zip, AUDIOLABEL_TOOL_STAGE: stage },
   });

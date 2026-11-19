@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
-import { join, win32 } from "node:path";
+import { posix, win32 } from "node:path";
 import { root, platforms } from "./lib.mjs";
 import { toolchainEnv } from "../scripts/toolchain.mjs";
 
@@ -45,7 +45,7 @@ export function inspectEnvironment(platform, target, {
   const quote = (value) => platform === "windows" ? `'${value.replaceAll("'", "''")}'` : `'${value.replaceAll("'", "'\\''")}'`;
   const rustup = (args) => {
     if (!env.CARGO_HOME || !env.RUSTUP_HOME) return `rustup ${args}`;
-    const executable = (platform === "windows" ? win32.join : join)(env.CARGO_HOME, "bin", platform === "windows" ? "rustup.exe" : "rustup");
+    const executable = (platform === "windows" ? win32.join : posix.join)(env.CARGO_HOME, "bin", platform === "windows" ? "rustup.exe" : "rustup");
     if (!exists(executable)) return `rustup ${args}`;
     return platform === "windows"
       ? `$env:CARGO_HOME = ${quote(env.CARGO_HOME)}; $env:RUSTUP_HOME = ${quote(env.RUSTUP_HOME)}; & ${quote(executable)} ${args}`
