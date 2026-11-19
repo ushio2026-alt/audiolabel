@@ -33,7 +33,7 @@ export function git(args, cwd = root) {
   return result.stdout.trim();
 }
 
-// Application releases use a fixed 0.0 prefix and a decimal patch number.
+// Stable release tags use vMAJOR.MINOR.PATCH.
 export function readVersion(cwd = root) {
   const read = (file) => readFileSync(resolve(cwd, file), "utf8");
   const pkg = JSON.parse(read("package.json"));
@@ -45,8 +45,8 @@ export function readVersion(cwd = root) {
     ? JSON.parse(readFileSync(resolve(cwd, "src-tauri", tauri.version), "utf8")).version
     : tauri.version;
   const versions = [pkg.version, lock.version, lock.packages?.[""]?.version, tauriVersion, cargoVersion];
-  if (!/^0\.0\.(0|[1-9]\d*)$/.test(pkg.version) || versions.some((v) => v !== pkg.version)) {
-    throw new Error(`Release versions must agree and use 0.0.PATCH: ${JSON.stringify(versions)}`);
+  if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(pkg.version) || versions.some((v) => v !== pkg.version)) {
+    throw new Error(`Release versions must agree and use MAJOR.MINOR.PATCH: ${JSON.stringify(versions)}`);
   }
   return pkg.version;
 }

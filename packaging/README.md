@@ -102,10 +102,10 @@ package.yml：版本来源校验 → 公共检查（一次）
 
 触发规则：
 
-1. 自动：推送 `v0.0.PATCH` 标签，如 `v0.0.1`。入口会核对标签指向检出提交，且该提交已包含在 `origin/main` 历史中；不要求标签一定在 main 最新提交，因此 main 前进后仍可重跑旧版本。
+1. 自动：推送 `vMAJOR.MINOR.PATCH` 标签，如 `v0.0.9`。入口会核对标签指向检出提交，且该提交已包含在 `origin/main` 历史中；不要求标签一定在 main 最新提交，因此 main 前进后仍可重跑旧版本。
 2. 手动：仅允许从 `main` 触发，选择其它分支/标签会失败。
 3. 普通 main push 不自动打包。`push.tags` 不等于分支限制，不能用同时配置 `branches: [main]` 来替代祖先校验。
-4. 应用版本以 `package.json` 为源；`src-tauri/tauri.conf.json` 的 `version` 指向 `../package.json`，无需再填版本数字。`package-lock.json` 顶层及根包版本、`Cargo.toml` 的 workspace.package.version 必须与其一致，打包检查会解析 Tauri 的版本引用并校验；标签必须为该版本前加 `v`。主版本和次版本固定为 0，每次发版只递增补丁号；预发布标签会被拒绝。
+4. 应用版本以 `package.json` 为源；`src-tauri/tauri.conf.json` 的 `version` 指向 `../package.json`，无需再填版本数字。`package-lock.json` 顶层及根包版本、`Cargo.toml` 的 workspace.package.version 必须与其一致，打包检查会解析 Tauri 的版本引用并校验；标签必须为该版本前加 `v`。打包接受三段非负整数版本号，不限定主版本和次版本；预发布标签会被拒绝。
 
 修改 Rust 应用版本后也要更新并提交 `Cargo.lock` 中的工作区包版本；原生检查与编译使用 `--locked`，不会在 CI 中偷偷修复锁文件。
 

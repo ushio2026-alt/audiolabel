@@ -113,7 +113,7 @@ test("installer collection requires every format before replacing prior output",
 });
 
 
-test("application releases accept only decimal patch versions under 0.0", t => {
+test("application releases accept stable versions without restricting major or minor numbers", t => {
   const { cwd } = fixture(t);
   const setVersion = version => {
     writeFileSync(join(cwd, "package.json"), JSON.stringify({version}));
@@ -121,12 +121,12 @@ test("application releases accept only decimal patch versions under 0.0", t => {
     writeFileSync(join(cwd, "src-tauri/tauri.conf.json"), JSON.stringify({version}));
     writeFileSync(join(cwd, "Cargo.toml"), `[workspace.package]\nversion = "${version}"\n`);
   };
-  for (const version of ["0.0.0", "0.0.9", "0.0.10"]) {
+  for (const version of ["0.0.0", "0.0.9", "0.0.10", "0.1.0", "1.0.0", "2.3.4"]) {
     setVersion(version);
     assert.equal(readVersion(cwd), version);
   }
-  for (const version of ["0.1.0", "1.0.0", "0.0.01", "0.0.9-beta.1"]) {
+  for (const version of ["0.0.01", "01.0.0", "1.01.0", "0.0.9-beta.1", "1.2"]) {
     setVersion(version);
-    assert.throws(() => readVersion(cwd), /0\.0\.PATCH/);
+    assert.throws(() => readVersion(cwd), /MAJOR\.MINOR\.PATCH/);
   }
 });
