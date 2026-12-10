@@ -1,3 +1,4 @@
+import { OpenWithMenu, type FileApplication } from "./OpenWithMenu";
 import { errorText } from "../../lib/errors";
 import { displayPath } from "../../lib/path-display";
 import { notify } from "../notifications/notifications";
@@ -12,7 +13,7 @@ import { calendarValue } from "../../components/ui/calendar-date";
 import { useInterfaceFont } from "../../components/ui/use-theme-color";
 import { t, useLocale } from "../../lib/i18n";
 import { memo, useMemo, useState, useEffect, useRef, type CSSProperties } from "react";
-import { FileAudio2, Search, ListFilter, ArrowUpDown, FolderOpen, ListMinus, Trash2, Copy, ExternalLink, Tag, Check } from "lucide-react";
+import { FileAudio2, Search, ListFilter, ArrowUpDown, FolderOpen, ListMinus, Trash2, Copy, Tag, Check } from "lucide-react";
 import { Input } from "../../components/ui/controls";
 import { Button } from "../../components/ui/button";
 import { ContextSubmenu, ContextMenuCheckboxItem, ContextMenuItemIndicator, ContextMenu, ContextMenuTrigger, ContextMenuPortal, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from "../../components/ui/context-menu";
@@ -36,6 +37,7 @@ export const FilePanel = memo(function FilePanel({
   disabled,
   onOpen,
   onChange,
+  listApplications,
   onExternal,
   onReveal,
   onRemove,
@@ -53,7 +55,8 @@ export const FilePanel = memo(function FilePanel({
   durations: Record<string, number>;
   disabled: boolean;
   onOpen: (file: FileItem) => void;
-  onExternal?: (file: FileItem, choose: boolean) => Promise<void>;
+  listApplications?: (id: string) => Promise<FileApplication[]>;
+  onExternal?: (file: FileItem, choose: boolean, application?: string) => Promise<void>;
   onReveal?: (file: FileItem) => void;
   onRemove?: (file: FileItem, neighborId?: string) => Promise<unknown> | void;
   readAnnotationDeletion?: (fileId: string) => Promise<AnnotationDeletePlan>;
@@ -262,11 +265,8 @@ export const FilePanel = memo(function FilePanel({
                   target?.focus({ preventScroll: true });
                 });
               }}>
-              <ContextSubmenu label={t("打开方式")} icon={<ExternalLink size={16} />}>
-                <ContextMenuItem className="menu-item" onSelect={() => onOpen(f)}>AudioLabel</ContextMenuItem>
-                <ContextMenuItem className="menu-item" disabled={!onExternal} onSelect={() => void onExternal?.(f, false).catch(report)}>{t("系统默认应用")}</ContextMenuItem>
-                <ContextMenuItem className="menu-item" disabled={!onExternal} onSelect={() => void onExternal?.(f, true).catch(report)}>{t("选择其他应用…")}</ContextMenuItem>
-              </ContextSubmenu>
+              <OpenWithMenu fileId={f.id} list={listApplications} current={() => onOpen(f)}
+                external={onExternal && ((choose, application) => void onExternal(f, choose, application).catch(report))} />
               <ContextSubmenu label={t("添加标记")} icon={<Tag size={16} />} disabled={!ready}>
                 {marks.definitions.map(m => <ContextMenuCheckboxItem key={m.id} className="menu-item" checked={!!marks.assignments[f.id]?.includes(m.id)}
                   onCheckedChange={selected => void save({kind: "assign", fileId: f.id, id:m.id, selected: selected === true}).catch(report)}>

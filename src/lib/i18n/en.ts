@@ -1,4 +1,9 @@
 export const english: Record<string, string> = {
+  "默认": "Default",
+  "其他…": "Other\u2026",
+  "正在读取系统应用…": "Loading applications\u2026",
+  "无法读取系统应用": "Could not read the list of applications",
+  "应用关联已变化，请重新打开菜单": "Application associations have changed. Reopen the menu.",
   "打开方式": "Open with",
   "系统默认应用": "System default app",
   "选择其他应用…": "Choose another app\u2026",

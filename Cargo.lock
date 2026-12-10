@@ -248,9 +248,12 @@ name = "audiolabel"
 version = "0.0.10"
 dependencies = [
  "audiolabel-core",
+ "base64 0.22.1",
+ "cc",
  "cpal",
  "dunce",
  "hound",
+ "pkg-config",
  "serde",
  "serde_json",
  "tauri",

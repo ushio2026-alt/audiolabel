@@ -39,10 +39,10 @@ export const ContextMenuSeparator = Primitive.Separator;
 
 export const ContextMenuCheckboxItem = Primitive.CheckboxItem;
 export const ContextMenuItemIndicator = Primitive.ItemIndicator;
-export function ContextSubmenu({ label, icon, children, disabled }: {
-  label: string; icon: React.ReactNode; children: React.ReactNode; disabled?: boolean;
+export function ContextSubmenu({ label, icon, children, disabled, onOpenChange }: {
+  label: string; icon: React.ReactNode; children: React.ReactNode; disabled?: boolean; onOpenChange?: (open: boolean) => void;
 }) {
-  return <Primitive.Sub>
+  return <Primitive.Sub onOpenChange={onOpenChange}>
     <Primitive.SubTrigger className="menu-item" disabled={disabled}>{icon}<span>{label}</span><ChevronRight size={14} className="menu-sub-arrow" /></Primitive.SubTrigger>
     <Primitive.Portal><Primitive.SubContent className="menu-content menu-sub-content" sideOffset={4} collisionPadding={8}>{children}</Primitive.SubContent></Primitive.Portal>
   </Primitive.Sub>;

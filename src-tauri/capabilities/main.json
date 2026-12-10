@@ -27,6 +27,7 @@
     "allow-remove-local",
     "allow-file-marks",
     "allow-open-file-with",
+    "allow-file-applications",
     "allow-reveal-file",
     "allow-open-audio",
     "allow-recent-sources",

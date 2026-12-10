@@ -1,4 +1,20 @@
 fn main() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        println!("cargo:rerun-if-changed=native/mac_open_with.m");
+        cc::Build::new().file("native/mac_open_with.m").flag("-fobjc-arc").compile("al_open_with");
+        println!("cargo:rustc-link-lib=framework=AppKit");
+        println!("cargo:rustc-link-lib=framework=CoreServices");
+    }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        println!("cargo:rerun-if-changed=native/windows_open_with.cpp");
+        cc::Build::new().cpp(true).file("native/windows_open_with.cpp").compile("al_shell_handlers");
+        for lib in ["shell32", "shlwapi", "ole32", "uuid", "gdiplus", "user32", "gdi32"] { println!("cargo:rustc-link-lib={lib}"); }
+    }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo:rerun-if-changed=native/linux_open_with.c");
+        let gtk = pkg_config::Config::new().probe("gtk+-3.0").expect("GTK 3 development files");
+        cc::Build::new().file("native/linux_open_with.c").includes(gtk.include_paths).compile("al_gtk_applications");
+    }
     // The Tauri version references this manifest; invalidate incremental builds too.
     println!("cargo:rerun-if-changed=../package.json");
     // Tauri codegen caches icon bytes in OUT_DIR; track their sources as well.
@@ -23,6 +39,7 @@ fn main() {
             "remove_local",
             "file_marks",
             "open_file_with",
+            "file_applications",
             "reveal_file",
             "open_audio",
             "recent_sources",

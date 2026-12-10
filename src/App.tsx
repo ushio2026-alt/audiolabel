@@ -131,8 +131,9 @@ import { MigrationRecoveryDialog } from "./features/templates/TemplateMigrationD
 import { client, native, errorText } from "./lib/desktop";
 import type { Row } from "./lib/contracts";
 const emptyRows: Row[] = [];
+const listFileApplications = (fileId: string) => invoke<import("./features/workbench/OpenWithMenu").FileApplication[]>("file_applications", {fileId});
 export default function App() {
-  useLocale();
+  const locale = useLocale();
   const session = useMemo(() => new AnnotationSession(client), []);
   const workspace = useMemo(
     () => new WorkspaceSession(client, session),
@@ -1292,7 +1293,8 @@ export default function App() {
                               onOpen={(f) =>
                                 void workspace.openFile(tab.id, f.id)
                               }
-                              onExternal={native ? (f, choose) => invoke<void>("open_file_with", { fileId: f.id, choose }) : undefined}
+                              listApplications={native ? listFileApplications : undefined}
+                              onExternal={native ? (f, choose, application) => invoke<void>("open_file_with", { fileId: f.id, choose, application, locale }) : undefined}
                               onReveal={native ? (file) => {
                                 setPickerError("");
                                 void client.revealFile(file.id).catch((error) => setPickerError(errorText(error)));

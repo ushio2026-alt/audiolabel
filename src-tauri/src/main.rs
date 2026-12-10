@@ -1287,6 +1287,7 @@ fn main() {
             remove_local,
             file_actions::file_marks,
             file_actions::open_file_with,
+            file_actions::file_applications,
             reveal_file,
             open_audio,
             recent_sources,
