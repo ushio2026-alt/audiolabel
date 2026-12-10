@@ -515,6 +515,7 @@
   inset: -3px 0;
 }
 .list-navigation {
+  flex-direction: column;
   position: absolute;
   right: 12px;
   bottom: 12px;

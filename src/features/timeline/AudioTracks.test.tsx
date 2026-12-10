@@ -115,7 +115,7 @@ it('keeps resized heights, selected sources and canvases attached to channels th
   for (const index of [0, 1, 2]) {
     const lane = host.querySelector(`[data-audio-channel="${index}"]`)!;
     expect(lane.querySelectorAll('.audio-pane')).toHaveLength(index === 1 ? 2 : 1);
-    expect(!!lane.querySelector('.time-selection')).toBe(index !== 1);
+    expect(!!lane.querySelector('.time-selection:not(.inactive-selection)')).toBe(index !== 1);
   }
 });
 

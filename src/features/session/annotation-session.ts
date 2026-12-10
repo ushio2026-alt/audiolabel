@@ -44,6 +44,8 @@ export type SessionSnapshot = {
   opening?: { file: FileItem; slow: boolean };
   phase: "booting" | "idle" | "loading" | "saving";
   selection: [number, number];
+  selectionChannels: number[];
+  wholeTracks: boolean;
   selected: number | null;
   draft?: Draft;
   error?: Failure;
@@ -80,6 +82,8 @@ export class AnnotationSession {
     phase: "booting",
     files: [],
     selection: [0, 0],
+    selectionChannels: [],
+    wholeTracks: false,
     selected: null,
     configuring: false,
     notice: "",
@@ -104,7 +108,6 @@ export class AnnotationSession {
       this.savedListeners.delete(fn);
     };
   };
-  private selectionChannels: number[] = [];
   private edits: Edit[] = [];
   private cursor = 0;
   private configBusy = false;
@@ -328,6 +331,7 @@ export class AnnotationSession {
     this.patch({
       active: undefined,
       opened: undefined,
+      selectionChannels: [], wholeTracks: false,
       selected: null,
       selection: [0, 0],
       ...this.historyState(),
@@ -387,6 +391,7 @@ export class AnnotationSession {
         files,
         active: undefined,
         opened: undefined,
+        selectionChannels: [], wholeTracks: false,
         selection: [0, 0],
         selected: null,
         ...this.historyState(),
@@ -416,11 +421,12 @@ export class AnnotationSession {
     }, 200);
     try {
       const opened = await this.client.openAudio(file.id);
-      this.selectionChannels = Array.from({ length: opened.audio.channels }, (_, index) => index);
       this.edits = [];
       this.cursor = 0;
       this.patch({
         opened,
+        selectionChannels: Array.from({ length: opened.audio.channels }, (_, index) => index),
+        wholeTracks: false,
         audioVersion: this.state.audioVersion + 1,
         opening: undefined,
         active: file,
@@ -465,15 +471,25 @@ export class AnnotationSession {
     if (!row || !this.available()) return;
     this.patch({
       selected: index,
+      wholeTracks: false,
+      selectionChannels: Array.from({ length: this.state.opened!.audio.channels }, (_, i) => i),
       selection: [Number(row.start_sec), Number(row.end_sec)],
     });
   }
   /** Explicit source indices; empty means none. Stale views must not change the current file. */
-  setSelectionChannels(channels: number[], fileId = this.state.active?.id, audioVersion = this.state.audioVersion) {
+  setSelectionChannels(channels: number[], fileId = this.state.active?.id, audioVersion = this.state.audioVersion, wholeTracks = this.state.wholeTracks) {
     if (audioVersion !== this.state.audioVersion || fileId !== this.state.active?.id || this.state.draft || this.state.phase !== "idle") return;
-    const count = this.state.opened?.audio.channels ?? 0;
+    const audio = this.state.opened?.audio;
+    if (!audio) return;
+    const count = audio.channels;
     if (channels.some(channel => !Number.isInteger(channel) || channel < 0 || channel >= count)) return;
-    this.selectionChannels = [...new Set(channels)];
+    const selectionChannels = [...new Set(channels)].sort((a, b) => a - b);
+    if (wholeTracks) {
+      this.patch({
+        selectionChannels, wholeTracks: selectionChannels.length > 0, selected: null,
+        selection: [0, selectionChannels.length ? audio.duration : 0],
+      });
+    } else this.patch({ selectionChannels });
   }
   private canCreateInSelection(): boolean {
     const count = this.state.opened?.audio.channels;
@@ -484,13 +500,13 @@ export class AnnotationSession {
       this.fail({ code: "AnnotationChannelUnavailable", message: t("当前文件没有 CH{0}，请在设置中更改选区标注通道。", [channel]) });
       return false;
     }
-    if (!this.selectionChannels.includes(channel - 1)) {
+    if (!this.state.selectionChannels.includes(channel - 1)) {
       this.fail({ code: "AnnotationChannelNotSelected", message: t("选区必须包含 CH{0} 才能新增标注；请扩展通道选区。", [channel]) });
       return false;
     }
     return true;
   }
-  setSelection(value: [number, number]) {
+  setSelection(value: [number, number], channels = this.state.selectionChannels) {
     const duration = this.state.opened?.audio.duration;
     if (
       duration === undefined ||
@@ -499,12 +515,15 @@ export class AnnotationSession {
     )
       return;
     if (
+      !this.state.wholeTracks && channels === this.state.selectionChannels &&
       value[0] === this.state.selection[0] &&
       value[1] === this.state.selection[1]
     )
       return;
+    if (channels.some(i => !Number.isInteger(i) || i < 0 || i >= this.state.opened!.audio.channels)) return;
     value = [Math.min(...value), Math.max(...value)];
     this.patch({
+      wholeTracks: false, selectionChannels: channels,
       selection: [
         Math.max(0, Math.min(duration, value[0])),
         Math.max(0, Math.min(duration, value[1])),

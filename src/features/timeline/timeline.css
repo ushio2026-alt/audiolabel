@@ -195,6 +195,10 @@
   border-inline: 1px solid var(--selection-boundary, var(--accent));
   pointer-events: none;
 }
+.time-selection.inactive-selection {
+  border-inline: 1px dashed var(--muted);
+  background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--muted) 26%, transparent) 4px 5px);
+}
 .ruler-selection {
   z-index: 0;
 }
@@ -992,6 +996,7 @@
 }
 
 .rms-panel { display: grid; gap: 8px; }
+.rms-unit { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .rms-panel dl { margin: 0; font-variant-numeric: tabular-nums; }
 .rms-panel dl > div { display: flex; justify-content: space-between; gap: 12px; padding-block: 2px; }
 .rms-panel dd { margin: 0; }

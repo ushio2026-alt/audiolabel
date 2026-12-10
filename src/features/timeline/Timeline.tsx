@@ -115,6 +115,8 @@ export const Timeline = memo(function Timeline({
   channelControlsHost,
   generation,
   onChannelsChange,
+  committedChannels,
+  wholeTracks,
   annotationChannel = 1,
   referenceSettings = defaultReferences,
   template,
@@ -153,7 +155,9 @@ export const Timeline = memo(function Timeline({
 }: {
   channelControlsHost?: HTMLElement | null;
   generation?: number;
-  onChannelsChange?: (channels: number[], fileId: string) => void;
+  committedChannels: number[];
+  wholeTracks: boolean;
+  onChannelsChange: (channels: number[], fileId: string, wholeTracks?: boolean) => void;
   annotationChannel?: number;
   template: Template;
   templateBound?: boolean;
@@ -179,7 +183,7 @@ export const Timeline = memo(function Timeline({
   rulerSelection?: boolean;
   onViewChange: (range: Range) => void;
   onWaveformVisibilityChange?: (visible: boolean) => void;
-  onSelection: (range: Range) => void;
+  onSelection: (range: Range, channels?: number[]) => void;
   onSelect: (index: number) => void;
   onEdit: (index: number) => void;
   onTimingChange?: (index: number, range: Range) => void;
@@ -264,10 +268,9 @@ export const Timeline = memo(function Timeline({
   const needsSpectrum = channelViews.modes.some(view => view !== "waveform");
   const hasWaveform = channelViews.modes.some(view => view !== "spectrum");
   useLayoutEffect(() => { onWaveformVisibilityChange?.(hasWaveform); }, [hasWaveform, onWaveformVisibilityChange]);
-  const [channelSelection, setChannelSelection] = useState<number[]>(() => Array.from({ length: audio.channels }, (_, index) => index));
-  useLayoutEffect(() => { onChannelsChange?.(channelSelection, fileId); }, [channelSelection, fileId, onChannelsChange]);
+  const [previewChannels, setPreviewChannels] = useState<number[] | null>(null);
+  const channelSelection = previewChannels ?? committedChannels;
   const channelAnchor = useRef<number | undefined>(undefined);
-  const previousChannels = useRef<number[]>([]);
   const channelSelectionRef = useRef(channelSelection);
   channelSelectionRef.current = channelSelection;
   const pointerChannel = (y: number) => {
@@ -275,20 +278,21 @@ export const Timeline = memo(function Timeline({
     const position = channelAtPosition(y, lanes.map(lane => lane.getBoundingClientRect()));
     return Number(lanes[position]?.dataset.audioChannel ?? 0);
   };
-  const updateChannels = (channels: number[]) => {
-    if (
-      channels.length === channelSelectionRef.current.length &&
-      channels.every((v, i) => v === channelSelectionRef.current[i])
-    )
-      return;
+  const selectChannels = (first: number, last: number) => {
+    const channels = channelLayout.range(first, last);
+    if (channels.length === channelSelectionRef.current.length && channels.every((v, i) => v === channelSelectionRef.current[i])) return;
     channelSelectionRef.current = channels;
-    setChannelSelection(channels);
+    setPreviewChannels(channels);
   };
-  const selectChannels = (first: number, last: number) => updateChannels(channelLayout.range(first, last));
-  const allChannelsSelected = channelSelection.length === audio.channels;
   const toggleAllChannels = () => {
     void transport.stop(false);
-    updateChannels(channelSelectionRef.current.length === audio.channels ? [] : Array.from({ length: audio.channels }, (_, i) => i));
+    onChannelsChange(committedChannels.length === audio.channels ? [] : Array.from({ length: audio.channels }, (_, i) => i), fileId);
+  };
+  const toggleWholeTrack = (index: number) => {
+    void transport.stop(false);
+    const previous = wholeTracks ? committedChannels : [];
+    const next = previous.includes(index) ? previous.filter(channel => channel !== index) : [...previous, index];
+    onChannelsChange(next, fileId, true);
   };
   const toggleChannel = (
     index: number,
@@ -335,7 +339,7 @@ export const Timeline = memo(function Timeline({
           updateSelectionPreview(range);
         },
         (range) => {
-          selectionCommit.current(range);
+          selectionCommit.current(range, channelSelectionRef.current);
         },
         undefined,
         () => transport.beginSelection(),
@@ -344,6 +348,7 @@ export const Timeline = memo(function Timeline({
   );
   const releasePointer = useCallback(() => {
     setSelecting(false);
+    setPreviewChannels(null);
     const id = capturedPointer.current;
     capturedPointer.current = undefined;
     channelAnchor.current = undefined;
@@ -353,10 +358,6 @@ export const Timeline = memo(function Timeline({
   }, []);
   const cancelInteraction = useCallback(() => {
     gesture.cancel();
-    if (channelAnchor.current !== undefined) {
-      channelSelectionRef.current = previousChannels.current;
-      setChannelSelection(previousChannels.current);
-    }
     releasePointer();
   }, [gesture, releasePointer]);
   useEffect(() => {
@@ -533,6 +534,7 @@ export const Timeline = memo(function Timeline({
     );
   const spectrum =
     presentedAnalysis?.spectrum ?? presentedAnalysis?.channelAnalyses?.[0]?.spectrum;
+  const showPlayhead = playing || currentSelection[0] === currentSelection[1];
   const cursorX = fractionAt(playing || starting ? position : selectionPreview?.[0] ?? position, view);
   const nextCursorX = nextPosition === null ? null : fractionAt(nextPosition, view);
   return (
@@ -650,7 +652,7 @@ export const Timeline = memo(function Timeline({
             }
           }}
         >
-          {rulerSelection && endX > startX && (
+          {rulerSelection && channelSelection.length > 0 && endX > startX && (
             <i
               className="time-selection ruler-selection"
               aria-hidden="true"
@@ -732,7 +734,6 @@ export const Timeline = memo(function Timeline({
               panAnchor.current = { x: e.clientX, view };
               return;
             }
-            previousChannels.current = channelSelectionRef.current;
             channelAnchor.current = pointerChannel(e.clientY);
             selectChannels(channelAnchor.current, channelAnchor.current);
             gesture.begin(pointerTime(e.clientX, true), e.clientX);
@@ -793,66 +794,70 @@ export const Timeline = memo(function Timeline({
               view={view}
               sampleRate={audio.sampleRate}
               display={display}
+              indicateInactive={!wholeTracks || selecting}
               selectedChannels={channelSelection}
               analysisError={!!analysisError}
               selection={[startX, endX]}
-              controls={(index) =>
-                audio.channels > 1 ? (
+              controls={(index) => {
+                const full = wholeTracks && !selecting && channelSelection.includes(index);
+                return (
                   <div
                     className="channel-label"
                     onPointerDown={(e) => e.stopPropagation()}
                   >
-                    <Button
-                      size="small"
-                      variant="ghost"
-                      disabled={disabled}
-                      aria-label={t("选择通道 {0}", [index + 1])}
-                      aria-pressed={
-                        channelSelection.includes(index)
-                      }
-                      onClick={(e) => {
-                        void transport.stop(false);
-                        const current = channelSelectionRef.current;
-                        if (e.shiftKey && current.length) {
-                          const anchor = channelViews.order.find(channel => current.includes(channel))!;
-                          updateChannels([...new Set([...current, ...channelLayout.range(anchor, index)])].sort((a, b) => a - b));
-                        } else {
-                          updateChannels(current.includes(index) ? current.filter(channel => channel !== index) : [...current, index].sort((a, b) => a - b));
+                    {audio.channels > 1 && <>
+                      <Button
+                        size="small"
+                        variant="ghost"
+                        disabled={disabled || timingEditing}
+                        aria-label={t("选择通道 {0}", [index + 1])}
+                        aria-pressed={
+                          channelSelection.includes(index)
                         }
-                      }}
-                    >
-                      CH{index + 1}
+                        onClick={(e) => {
+                          void transport.stop(false);
+                          const current = channelSelectionRef.current;
+                          if (e.shiftKey && current.length) {
+                            const anchor = channelViews.order.find(channel => current.includes(channel))!;
+                            onChannelsChange([...new Set([...current, ...channelLayout.range(anchor, index)])], fileId);
+                          } else {
+                            onChannelsChange(current.includes(index) ? current.filter(channel => channel !== index) : [...current, index], fileId);
+                          }
+                        }}
+                      >
+                        CH{index + 1}
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="ghost"
+                        disabled={disabled}
+                        aria-label={t("独奏通道 {0}", [index + 1])}
+                        aria-pressed={Boolean(
+                          (sourceMix.soloChannels ?? 0) & (1 << index),
+                        )}
+                        onClick={() => toggleChannel(index, "soloChannels")}
+                      >
+                        S
+                      </Button>
+                      <Button
+                        size="small"
+                        variant="ghost"
+                        disabled={disabled}
+                        aria-label={t("静音通道 {0}", [index + 1])}
+                        aria-pressed={Boolean(
+                          (sourceMix.mutedChannels ?? 0) & (1 << index),
+                        )}
+                        onClick={() => toggleChannel(index, "mutedChannels")}
+                      >
+                        M
+                      </Button>
+                    </>}
+                    <Button size="small" variant="ghost" className="channel-select-all" disabled={disabled || timingEditing}
+                      aria-label={t(full ? "取消全选通道 {0}" : "全选通道 {0}", [index + 1])}
+                      aria-pressed={full} onClick={() => toggleWholeTrack(index)}>
+                      {t(full ? "取消全选" : "全选")}
                     </Button>
-                    <Button
-                      size="small"
-                      variant="ghost"
-                      disabled={disabled}
-                      aria-label={t("独奏通道 {0}", [index + 1])}
-                      aria-pressed={Boolean(
-                        (sourceMix.soloChannels ?? 0) & (1 << index),
-                      )}
-                      onClick={() => toggleChannel(index, "soloChannels")}
-                    >
-                      S
-                    </Button>
-                    <Button
-                      size="small"
-                      variant="ghost"
-                      disabled={disabled}
-                      aria-label={t("静音通道 {0}", [index + 1])}
-                      aria-pressed={Boolean(
-                        (sourceMix.mutedChannels ?? 0) & (1 << index),
-                      )}
-                      onClick={() => toggleChannel(index, "mutedChannels")}
-                    >
-                      M
-                    </Button>
-                    <Button size="small" variant="ghost" className="channel-select-all" disabled={disabled}
-                      aria-label={t(allChannelsSelected ? "取消全选" : "选择全部通道")}
-                      aria-pressed={allChannelsSelected} onClick={toggleAllChannels}>
-                      {t(allChannelsSelected ? "取消全选" : "全选")}
-                    </Button>
-                    <Dropdown showShortcuts={false} label={t("通道 {0} 操作", [index + 1])} icon={<ChevronDown size={14} />} disabled={disabled}
+                    {audio.channels > 1 && <Dropdown showShortcuts={false} label={t("通道 {0} 操作", [index + 1])} icon={<ChevronDown size={14} />} disabled={disabled}
                       items={[
                         { label: t("音轨上移"), disabled: channelViews.order[0] === index, action: () => channelLayout.move(index, "up") },
                         { label: t("音轨下移"), disabled: channelViews.order.at(-1) === index, action: () => channelLayout.move(index, "down") },
@@ -861,10 +866,10 @@ export const Timeline = memo(function Timeline({
                         { label: t("多视图"), separatorBefore: true, icon: <Rows2 size={16} />, checked: channelViews.modes[index] === "both", action: () => channelLayout.setMode(index, "both") },
                         { label: t("波形"), icon: <AudioWaveform size={16} />, checked: channelViews.modes[index] === "waveform", action: () => channelLayout.setMode(index, "waveform") },
                         { label: t("频谱"), icon: <ChartNoAxesColumn size={16} />, checked: channelViews.modes[index] === "spectrum", action: () => channelLayout.setMode(index, "spectrum") },
-                      ]} />
+                      ]} />}
                   </div>
-                ) : null
-              }
+                );
+              }}
             />
           ) : (
             <div className="plot-message feedback-text" data-tone={analysisError ? "error" : undefined} role="status">
@@ -929,10 +934,10 @@ export const Timeline = memo(function Timeline({
                 onChange={range => onTimingChange(activeAnnotation, range)} onCancel={() => onCancelTiming?.()} />
             )}
             {timingActions && <SelectionActions range={currentSelection} view={view}>{timingActions(currentSelection)}</SelectionActions>}
-            {nextCursorX !== null && nextCursorX >= 0 && nextCursorX <= 1 && (
+            {showPlayhead && nextCursorX !== null && nextCursorX >= 0 && nextCursorX <= 1 && (
               <div className="playhead next-playhead" aria-label={t("下次播放起点")} style={{ left: `${nextCursorX * 100}%` }} />
             )}
-            {cursorX >= 0 && cursorX <= 1 && (
+            {showPlayhead && cursorX >= 0 && cursorX <= 1 && (
               <div className="playhead" style={{ left: `${cursorX * 100}%` }} />
             )}
           </div>

@@ -1,5 +1,11 @@
 export const english: Record<string, string> = {
   "单声道": "Mono",
+  "{0} 个文件 · 新增 {1} · 编辑 {2} · 删除 {3}": "{0} files · {1} added · {2} edited · {3} deleted",
+  "编辑标注数": "Edited annotations",
+  "删除标注数": "Deleted annotations",
+  "取消全选通道 {0}": "Clear full selection of channel {0}",
+  "全选通道 {0}": "Select entire channel {0}",
+  "RMS 显示单位": "RMS display unit",
   "测量 RMS": "Measure RMS",
   "请先框选要测量的时间范围。": "Select a time range to measure.",
   "请在桌面应用中打开音频以测量 RMS。": "Open audio in the desktop app to measure RMS.",

@@ -27,6 +27,7 @@ export type WorkspaceTab = {
   ascending: boolean;
   view?: Range;
   selection: Range;
+  channelScope?: { channels: number[]; wholeTracks: boolean };
   visits: string[];
   cursor: number;
 };
@@ -224,7 +225,13 @@ export class WorkspaceSession {
         );
       throw new Error(result.error.message);
     }
-    this.annotations.setSelection(tab.selection);
+    const snapshot = this.annotations.getSnapshot();
+    const channels = tab.channelScope?.channels.filter(channel => channel < (snapshot.opened?.audio.channels ?? 0));
+    if (tab.channelScope?.wholeTracks && channels) {
+      this.annotations.setSelectionChannels(channels, tab.activeId, snapshot.audioVersion, true);
+    } else {
+      this.annotations.setSelection(tab.selection, channels);
+    }
     if (tab.view) this.views.set(tab.id, tab.view);
     else this.views.delete(tab.id);
     this.patch({ activeId: tab.id });
@@ -242,6 +249,8 @@ export class WorkspaceSession {
               view: this.views.get(t.id) ?? t.view,
               activeId: s.active?.id,
               selection: s.selection,
+              channelScope: s.wholeTracks || s.selectionChannels.length !== s.opened?.audio.channels
+                ? { channels: s.selectionChannels, wholeTracks: s.wholeTracks } : undefined,
               ...(t.activeId !== s.active?.id
                 ? {
                     view: undefined,
@@ -443,6 +452,7 @@ export class WorkspaceSession {
                 .filter((id) => available.has(id)).length - 1
             : visits.length - 1,
           view: sameFile ? target.view : undefined,
+          channelScope: sameFile ? target.channelScope : undefined,
           selection: sameFile ? target.selection : [0, 0],
         };
         if (foreground) {
@@ -504,6 +514,7 @@ export class WorkspaceSession {
         ...target,
         activeId: fileId,
         view: target.activeId === fileId ? target.view : undefined,
+        channelScope: target.activeId === fileId ? target.channelScope : undefined,
         selection:
           target.activeId === fileId ? target.selection : ([0, 0] as Range),
         visits,
@@ -527,6 +538,7 @@ export class WorkspaceSession {
         ...tab,
         activeId: id,
         cursor,
+        channelScope: undefined,
         selection: [0, 0] as Range,
         view: undefined,
       };
@@ -604,7 +616,7 @@ export class WorkspaceSession {
       this.patch({
         tabs: this.state.tabs.map((t) =>
           t.id === this.state.activeId
-            ? { ...t, activeId: undefined, view: undefined, selection: [0, 0] }
+            ? { ...t, activeId: undefined, view: undefined, selection: [0, 0], channelScope: undefined }
             : t,
         ),
       });
@@ -651,6 +663,7 @@ export class WorkspaceSession {
         ...tab, files, activeId, visits, cursor,
         revision: tab.revision + 1,
         lastAnnotatedId: tab.lastAnnotatedId === fileId ? undefined : tab.lastAnnotatedId,
+        channelScope: removingActive ? undefined : tab.channelScope,
         selection: removingActive ? [0, 0] : tab.selection,
         view: removingActive ? undefined : tab.view,
       };

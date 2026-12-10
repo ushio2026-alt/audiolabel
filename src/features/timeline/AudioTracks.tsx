@@ -148,6 +148,7 @@ export const AudioTracks = memo(function AudioTracks({
   channelOrder,
   channelModes,
   selectedChannels,
+  indicateInactive = true,
   selection,
   controls,
   viewportHeight,
@@ -161,6 +162,7 @@ export const AudioTracks = memo(function AudioTracks({
   channelOrder?: number[];
   channelModes?: ViewMode[];
   selectedChannels: number[];
+  indicateInactive?: boolean;
   selection: Range;
   controls: (index: number) => ReactNode;
   viewportHeight: number;
@@ -269,10 +271,10 @@ export const AudioTracks = memo(function AudioTracks({
               )}
             </div>
             {selection[1] > selection[0] &&
-              selectedChannels.includes(index) && (
+              selectedChannels.length > 0 && (indicateInactive || selectedChannels.includes(index)) && (
                 <div className="track-selection-layer">
                   <div
-                    className="time-selection"
+                    className={selectedChannels.includes(index) ? "time-selection" : "time-selection inactive-selection"}
                     style={{
                       left: `${selection[0] * 100}%`,
                       width: `${(selection[1] - selection[0]) * 100}%`,

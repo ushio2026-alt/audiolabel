@@ -6,7 +6,7 @@ import App from "../../App";
 import { client } from "../../lib/desktop";
 import { defaults, makeRow } from "../../lib/annotation";
 
-it.each(["edit", "multichannel-edit", "channel-toggle", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
+it.each(["edit", "multichannel-edit", "channel-toggle", "mono-toggle", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 300));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -54,6 +54,17 @@ it.each(["edit", "multichannel-edit", "channel-toggle", "reselect", "reselect-ca
   try {
     await act(async () => root.render(<App />)); await settle();
     await act(async () => Array.from(host.querySelectorAll("button")).find(b => b.textContent === "加载演示工作区")!.click()); await settle();
+    if (mode === "mono-toggle") {
+      const full = host.querySelector<HTMLButtonElement>(".channel-select-all")!;
+      expect(full.getAttribute("aria-pressed")).toBe("false");
+      await act(async () => full.click());
+      expect(full.getAttribute("aria-pressed")).toBe("true");
+      expect(host.querySelector<HTMLInputElement>('[aria-label="选区终点"]')!.value).toBe("8.000");
+      await act(async () => full.click());
+      expect(full.getAttribute("aria-pressed")).toBe("false");
+      expect(host.querySelector(".ruler-selection")).toBeNull();
+      return;
+    }
     if (mode === "channel-toggle") {
       const channel = (n: number) => host.querySelector<HTMLButtonElement>(`[aria-label="选择通道 ${n}"]`)!;
       const selected = () => [1, 2, 3, 4].map(n => channel(n).getAttribute("aria-pressed") === "true");
@@ -78,12 +89,30 @@ it.each(["edit", "multichannel-edit", "channel-toggle", "reselect", "reselect-ca
       const floating = () => Array.from(host.querySelectorAll<HTMLButtonElement>(".channel-label .channel-select-all"));
       expect(floating()).toHaveLength(4);
       expect(floating().every(button => button.textContent === "全选")).toBe(true);
-      await act(async () => floating()[2].click());
-      expect(all().getAttribute("aria-pressed")).toBe("true");
-      expect(floating().every(button => button.textContent === "取消全选")).toBe(true);
       await act(async () => floating()[0].click());
-      expect(selected()).toEqual([false, false, false, false]);
-      expect(floating().every(button => button.textContent === "全选")).toBe(true);
+      expect(selected()).toEqual([true, false, false, false]);
+      expect(floating()[0].textContent).toBe("取消全选");
+      expect(host.querySelector<HTMLInputElement>('[aria-label="选区终点"]')!.value).toBe("8.000");
+      await act(async () => floating()[2].click());
+      expect(selected()).toEqual([true, false, true, false]);
+      await act(async () => floating()[2].click());
+      expect(selected()).toEqual([true, false, false, false]);
+      const lanes = host.querySelectorAll<HTMLElement>("[data-audio-channel]");
+      lanes.forEach((lane, i) => vi.spyOn(lane, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 75 * i, 800, 75)));
+      const plot = host.querySelector(".plot-overlays")!;
+      await act(async () => { pointer(plot, "pointerdown", 300); pointer(plot, "pointerup", 500); });
+      expect(floating().every(button => button.getAttribute("aria-pressed") === "false")).toBe(true);
+      expect(selected()).toEqual([false, true, false, false]);
+      expect(host.querySelectorAll(".inactive-selection")).toHaveLength(3);
+      expect(host.querySelector(".playhead")).toBeNull();
+      await act(async () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true })));
+      expect(play.mock.calls.at(-1)?.slice(1)).toEqual([3, 5, [1]]);
+      expect(host.querySelector(".playhead")).toBeTruthy();
+      await act(async () => channel(2).click());
+      expect(host.querySelector(".ruler-selection")).toBeNull();
+      await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="定位标注 1"]')!.click());
+      expect(selected()).toEqual([true, true, true, true]);
+      expect(host.querySelector<HTMLInputElement>('[aria-label="选区起点"]')!.value).toBe("1.000");
       expect(save).not.toHaveBeenCalled();
       return;
     }

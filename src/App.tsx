@@ -329,9 +329,9 @@ export default function App() {
   const edit = useCallback((i: number) => session.beginEdit(i), [session]);
   const editTiming = useCallback((index: number, range: Range) => session.editTiming(index, range), [session]);
   const add = useCallback(() => session.beginEdit(), [session]);
-  const selectChannels = useCallback((channels: number[], fileId: string) => session.setSelectionChannels(channels, fileId, state.audioVersion), [session, state.audioVersion]);
+  const selectChannels = useCallback((channels: number[], fileId: string, wholeTracks?: boolean) => session.setSelectionChannels(channels, fileId, state.audioVersion, wholeTracks), [session, state.audioVersion]);
   const selectTime = useCallback(
-    (v: Range) => session.setSelection(v),
+    (v: Range, channels?: number[]) => session.setSelection(v, channels),
     [session],
   );
   const {
@@ -1502,6 +1502,8 @@ export default function App() {
                             channelControlsHost={channelControlsHost}
                             generation={opened.fileLevel?.generation}
                             onChannelsChange={selectChannels}
+                            committedChannels={state.selectionChannels}
+                            wholeTracks={state.wholeTracks}
                             annotationChannel={boot.config.annotation?.selectionChannel ?? 1}
                             listening={listening}
                             referenceSettings={editorDefaults(boot.config).references}
