@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { bindViewportGestures, defaultViewportPreferences, focusView, zoomAt } from "./viewport-navigation";
+import { bindViewportGestures, defaultViewportPreferences, followPlayheadView, focusView, zoomAt } from "./viewport-navigation";
 import type { Range } from "./model";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -11,6 +11,13 @@ it("zooms around the pointer with bounded time ranges, including tiny files", ()
   expect(zoomAt([0, 0.005], 0.001, 0.5, 0.005)).toEqual([0, 0.005]);
   expect(zoomAt([0, 1], 0.001, 0, 100)).toEqual([0, 0.01]);
   expect(zoomAt([0, 1], NaN, 0, 100)).toEqual([0, 1]);
+});
+it("pages a zoomed viewport on playback crossings and loop restarts, respecting manual pans and file bounds", () => {
+  expect(followPlayheadView([0, 8], 7.9, 8, 8)).toEqual([0, 8]);
+  expect(followPlayheadView([1, 3], 2.9, 3, 8)).toEqual([3, 5]);
+  expect(followPlayheadView([5, 7], 6.9, 7.3, 8)).toEqual([6, 8]);
+  expect(followPlayheadView([6, 8], 7.9, 1, 8)).toEqual([1, 3]);
+  expect(followPlayheadView([0, 2], 5.1, 5.2, 8)).toEqual([0, 2]);
 });
 it("prioritizes selections, clips padding independently and handles all cursor modes and endpoints", () => {
   const focus = (selection: Range, position: number, patch = {}) => focusView([10, 30], selection, position, 100, { ...defaultViewportPreferences, ...patch });

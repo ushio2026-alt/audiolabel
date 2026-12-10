@@ -590,6 +590,8 @@ export function Settings({
       value => changeEditor({ viewport: { ...editor.viewport, playheadFocus: value as typeof editor.viewport.playheadFocus } })),
     pauseOnSelectionChange: <Switch label={t("调整选区或播放头时暂停")} checked={playback.pauseOnSelectionChange}
       onChange={pauseOnSelectionChange => setDraft({ ...draft, playback: { ...playback, pauseOnSelectionChange } })} />,
+    followPlayhead: <Switch label={t("播放时视图跟随播放头")} checked={playback.followPlayhead}
+      onChange={followPlayhead => setDraft({ ...draft, playback: { ...playback, followPlayhead } })} />,
     pauseOnAnnotationDialog: <Switch label={t("打开新增标注窗口时暂停")} checked={playback.pauseOnAnnotationDialog}
       onChange={pauseOnAnnotationDialog => setDraft({ ...draft, playback: { ...playback, pauseOnAnnotationDialog } })} />,
     format: select(

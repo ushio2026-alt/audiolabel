@@ -913,6 +913,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "followPlayhead": {
+          "type": "boolean"
+        },
         "pauseOnSelectionChange": {
           "type": "boolean"
         },

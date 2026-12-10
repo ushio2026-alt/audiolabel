@@ -2,9 +2,8 @@ import { errorText } from "../../lib/errors";
 import type { AppConfig } from "../../lib/contracts";
 import type { Outcome } from "../session/annotation-session";
 
-export type LivePreferencePatch = Pick<AppConfig, "appearance" | "fileStatusIcons" | "fileStatusIconSize"> & {
+export type LivePreferencePatch = Pick<AppConfig, "appearance" | "fileStatusIcons" | "fileStatusIconSize"> & Pick<NonNullable<AppConfig["editor"]>, "time" | "display" | "mode" | "snap" | "markers"> & {
   theme?: AppConfig["workspace"]["theme"];
-  time?: NonNullable<AppConfig["editor"]>["time"];
 };
 /** One running save and one latest patch. Only explicitly immediate fields are
  * merged into the saved configuration; unrelated form drafts never leak out. */
@@ -19,6 +18,7 @@ export class LivePreferences {
   ) {}
   change(patch: LivePreferencePatch) {
     this.pending = { ...this.pending, ...patch,
+      ...((this.pending?.display || patch.display) ? { display: { ...this.pending?.display, ...patch.display } } : {}),
       ...((this.pending?.time || patch.time) ? { time: { ...this.pending?.time, ...patch.time } } : {}),
     };
     this.status(true, "");
@@ -40,7 +40,16 @@ export class LivePreferences {
         ...(patch.fileStatusIcons ? { fileStatusIcons: patch.fileStatusIcons } : {}),
         ...(patch.fileStatusIconSize !== undefined ? { fileStatusIconSize: patch.fileStatusIconSize } : {}),
         ...(patch.appearance ? { appearance: patch.appearance } : {}),
-        ...(patch.time ? { editor: { ...base.editor, time: { ...base.editor?.time, ...patch.time } } } : {}),
+        ...((patch.time || patch.display || patch.mode || patch.snap !== undefined || patch.markers !== undefined) ? {
+          editor: {
+            ...base.editor,
+            ...(patch.mode ? { mode: patch.mode } : {}),
+            ...(patch.snap !== undefined ? { snap: patch.snap } : {}),
+            ...(patch.markers !== undefined ? { markers: patch.markers } : {}),
+            ...(patch.display ? { display: { ...base.editor?.display, ...patch.display } } : {}),
+            ...(patch.time ? { time: { ...base.editor?.time, ...patch.time } } : {}),
+          },
+        } : {}),
         workspace: {
           ...base.workspace,
           ...(patch.theme ? { theme: patch.theme } : {}),

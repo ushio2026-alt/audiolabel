@@ -164,3 +164,17 @@ it("reports native structured save failures through the status callback", async 
   expect(status).toHaveBeenLastCalledWith(false, "无法保存设置：磁盘已满");
   writer.dispose();
 });
+
+it("merges drawing changes from quick controls with saved settings and queued ruler changes", async () => {
+  vi.useFakeTimers();
+  let stored: AppConfig = { ...structuredClone(config as AppConfig), editor: { display: { palette: "gray" } } };
+  const writer = new LivePreferences(() => stored, async next => { stored = next; return { ok: true }; }, vi.fn());
+  writer.change({ display: { fftSize: 1024 }, mode: "both" });
+  writer.change({ display: { zeroPadding: 1 }, markers: false, snap: false });
+  writer.change({ time: { precision: "6" } });
+  await vi.runAllTimersAsync();
+  expect(stored.editor).toEqual({
+    display: { palette: "gray", fftSize: 1024, zeroPadding: 1 }, mode: "both", markers: false, snap: false,
+    time: { precision: "6" },
+  });
+});

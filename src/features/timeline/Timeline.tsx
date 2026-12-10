@@ -1,4 +1,4 @@
-import { bindViewportGestures, defaultViewportPreferences, focusView, type ViewportPreferences } from "./viewport-navigation";
+import { bindViewportGestures, defaultViewportPreferences, followPlayheadView, focusView, type ViewportPreferences } from "./viewport-navigation";
 import { SelectionActions } from "./SelectionActions";
 import { AnnotationBounds } from "./AnnotationBounds";
 import { ChannelLayout } from "./channel-layout";
@@ -323,6 +323,18 @@ export const Timeline = memo(function Timeline({
   }, [ticks, size.width, timeFormat]);
   const plot = useRef<HTMLDivElement>(null);
   const capturedPointer = useRef<number | undefined>(undefined);
+  const lastPlayingPosition = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (!playing || !playbackPreferences.followPlayhead) {
+      lastPlayingPosition.current = null;
+      return;
+    }
+    if (capturedPointer.current === undefined && !navigation.current?.isInteracting()) {
+      const next = followPlayheadView(viewRef.current, lastPlayingPosition.current, position, audio.duration);
+      if (next !== viewRef.current) applyView(next);
+    }
+    lastPlayingPosition.current = position;
+  }, [playing, position, playbackPreferences.followPlayhead, audio.duration, applyView]);
   const selectionCommit = useRef(onSelection);
   selectionCommit.current = onSelection;
   const [selecting, setSelecting] = useState(false);

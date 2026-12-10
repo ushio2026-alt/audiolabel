@@ -65,6 +65,7 @@ export const settingItems = [
   ["selectionPadding", "audio", "选区聚焦左右留白 / 秒"],
   ["playheadFocus", "audio", "无选区时聚焦范围"],
   ["pauseOnSelectionChange", "audio", "调整选区或播放头时暂停"],
+  ["followPlayhead", "audio", "播放时视图跟随播放头"],
   ["pauseOnAnnotationDialog", "audio", "打开新增标注窗口时暂停"],
   ["playheadColor", "audio", "播放头颜色"],
   ["selectionBoundaryColor", "audio", "选区边界颜色"],

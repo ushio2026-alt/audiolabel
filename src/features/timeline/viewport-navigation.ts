@@ -19,6 +19,17 @@ export function zoomAt(view: Range, factor: number, anchor: number, duration: nu
   return constrainView(start, start + width, duration);
 }
 
+/** Page on a crossing or a playback restart. Manual pans can stay ahead or behind the playing region. */
+export function followPlayheadView(view: Range, previous: number | null, position: number, duration: number): Range {
+  if (view[0] === 0 && view[1] >= duration) return view;
+  const restart = previous === null || position < previous;
+  const crossedRight = position >= view[1] && view[1] < duration && (restart || previous < view[1]);
+  if (!crossedRight && !(restart && position < view[0])) return view;
+  const width = view[1] - view[0];
+  const left = Math.max(0, Math.min(position, duration - width));
+  return [left, left + width];
+}
+
 /** Focus changes only the viewport; selection and playback remain untouched. */
 export function focusView(view: Range, selection: Range, position: number, duration: number, preferences: ViewportPreferences): Range {
   if (selection.every(Number.isFinite) && selection[1] > selection[0]) {

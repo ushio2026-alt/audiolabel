@@ -284,24 +284,26 @@ export default function App() {
     [picking, setPicking] = useState(false);
   const [hasWaveform, setHasWaveform] = useState(true);
   const [channelControlsHost, setChannelControlsHost] = useState<HTMLDivElement | null>(null);
-  const [mode, setMode] = useState<ViewMode>("waveform"),
-    [tool, setTool] = useState<"select" | "pan">("select");
-  const [snap, setSnap] = useState(true),
-    [snapReferences, setSnapReferences] = useState(true),
-    [markers, setMarkers] = useState(true),
-    [display, setDisplay] = useState(defaultDisplay);
-  const timeDisplay = boot ? editorDefaults(boot.config).time : defaultTimeDisplay;
+  const [tool, setTool] = useState<"select" | "pan">("select");
+  const [snapReferences, setSnapReferences] = useState(true);
+  const [savingPreference, setSavingPreference] = useState(false);
+  const editor = useMemo(() => boot && editorDefaults(boot.config), [boot?.config]);
+  const mode = editor?.mode ?? "waveform";
+  const snap = editor?.snap ?? true;
+  const markers = editor?.markers ?? true;
+  const display = editor?.display ?? defaultDisplay;
+  const timeDisplay = editor?.time ?? defaultTimeDisplay;
   const playbackPreferences = { ...defaultPlaybackPreferences, ...boot?.config.playback };
-  const timePreferences = useMemo(() => new LivePreferences(
+  const preferences = useMemo(() => new LivePreferences(
     () => session.getSnapshot().boot!.config,
     config => session.configure(config),
-    (_busy, message) => { if (message) notify("error", message, "time-preferences"); },
+    (busy, message) => {
+      setSavingPreference(busy);
+      if (message) notify("error", message, "workspace-preferences");
+    },
   ), [session]);
-  useEffect(() => () => timePreferences.dispose(), [timePreferences]);
-  useEffect(() => { setDisplay({ ...defaultDisplay, ...boot?.config.editor?.display }); }, [boot?.config.editor?.display]);
-  useEffect(() => { setMode(boot?.config.editor?.mode ?? "waveform"); }, [boot?.config.editor?.mode]);
-  useEffect(() => { setSnap(boot?.config.editor?.snap ?? true); }, [boot?.config.editor?.snap]);
-  useEffect(() => { setMarkers(boot?.config.editor?.markers ?? true); }, [boot?.config.editor?.markers]);
+  useEffect(() => () => preferences.dispose(), [preferences]);
+  const setMode = (mode: ViewMode) => preferences.change({ mode });
   const timelineLocked = state.phase !== "idle" || work.busy || !!work.reloadingId || picking || state.configuring || (!!draft && draft.mode !== "timing");
   const locked =
       state.phase !== "idle" ||
@@ -512,14 +514,7 @@ export default function App() {
         )}
       </div>
     );
-  const changeTheme = () =>
-    void session.configure({
-      ...boot.config,
-      workspace: {
-        ...boot.config.workspace,
-        theme: theme === "dark" ? "light" : "dark",
-      },
-    });
+  const changeTheme = () => preferences.change({ theme: theme === "dark" ? "light" : "dark" });
   const toggleSection = (value: typeof section) => {
     if (section === value) setLeft((v) => !v);
     else {
@@ -790,13 +785,13 @@ export default function App() {
           id: "markers",
           label: t("显示标注"),
           checked: markers,
-          action: () => setMarkers((v) => !v),
+          action: () => preferences.change({ markers: !markers }),
         },
         {
           id: "snap",
           label: t("吸附标注边界"),
           checked: snap,
-          action: () => setSnap((v) => !v),
+          action: () => preferences.change({ snap: !snap }),
         },
         {
           separatorBefore: true,
@@ -1431,13 +1426,13 @@ export default function App() {
                               name: t("吸附工具"),
                               icon: Magnet,
                               pressed: snap,
-                              action: () => setSnap((v) => !v),
+                              action: () => preferences.change({ snap: !snap }),
                             },
                             {
                               name: t("显示标注"),
                               icon: Tag,
                               pressed: markers,
-                              action: () => setMarkers((v) => !v),
+                              action: () => preferences.change({ markers: !markers }),
                             },
                           ].map((i) => (
                             <IconButton
@@ -1483,7 +1478,7 @@ export default function App() {
                             open={drawingSettingsOpen}
                             onOpenChange={setDrawingSettingsOpen}
                             value={display}
-                            onChange={setDisplay}
+                            onChange={display => preferences.change({ display })}
                             sampleRate={opened.audio.sampleRate}
                           />
                         </div>
@@ -1515,7 +1510,7 @@ export default function App() {
                             mode={mode}
                             display={display}
                             timeDisplay={timeDisplay}
-                            onTimeDisplay={time => timePreferences.change({ time })}
+                            onTimeDisplay={time => preferences.change({ time })}
                             playbackPreferences={playbackPreferences}
                             viewportPreferences={editorDefaults(boot.config).viewport}
                             suspendPlayback={
@@ -1824,7 +1819,7 @@ export default function App() {
             onUse={(preset) => session.beginQuickAnnotation(preset)} onClose={() => setQuickOpen(false)}
           />}
           <Settings
-            open={settings}
+            open={settings && !savingPreference}
             onOpenChange={(open) => { setSettings(open); if (!open) setSettingsPage("general"); }}
             initialPage={settingsPage}
             boot={boot}

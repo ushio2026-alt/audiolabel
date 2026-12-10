@@ -23,7 +23,7 @@ export function DisplaySettings({
   onOpenChange,
 }: {
   value: Settings;
-  onChange: (v: Settings) => void;
+  onChange: (v: Partial<Settings>) => void;
   sampleRate?: number;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -54,7 +54,6 @@ export function DisplaySettings({
                       value={value.amplitudeScale}
                       onChange={(v) =>
                         onChange({
-                          ...value,
                           amplitudeScale: v as Settings["amplitudeScale"],
                         })
                       }
@@ -71,7 +70,6 @@ export function DisplaySettings({
                       value={value.waveColor}
                       onChange={(v) =>
                         onChange({
-                          ...value,
                           waveColor: v as Settings["waveColor"],
                         })
                       }
@@ -90,11 +88,11 @@ export function DisplaySettings({
                     grid={value.waveGrid}
                     gridColor={value.waveGridColor}
                     onBackground={(waveBackground) =>
-                      onChange({ ...value, waveBackground })
+                      onChange({ waveBackground })
                     }
-                    onGrid={(waveGrid) => onChange({ ...value, waveGrid })}
+                    onGrid={(waveGrid) => onChange({ waveGrid })}
                     onGridColor={(waveGridColor) =>
-                      onChange({ ...value, waveGridColor })
+                      onChange({ waveGridColor })
                     }
                   />
                 </div>
@@ -112,7 +110,6 @@ export function DisplaySettings({
                       value={value.frequencyScale}
                       onChange={(v) =>
                         onChange({
-                          ...value,
                           frequencyScale: v as Settings["frequencyScale"],
                         })
                       }
@@ -130,7 +127,6 @@ export function DisplaySettings({
                       value={value.palette}
                       onChange={(v) =>
                         onChange({
-                          ...value,
                           palette: v as Settings["palette"],
                         })
                       }
@@ -143,10 +139,10 @@ export function DisplaySettings({
                       ]}
                     />
                   </label>
-                  <DisplayNumber label={t("显示增益 / dB")} value={value.spectrumGain} min={-20} max={40} onChange={(spectrumGain) => onChange({ ...value, spectrumGain })} />
-                  <DisplayNumber label={t("高频增益 / dB/dec")} value={value.frequencyGain} min={0} max={60} onChange={(frequencyGain) => onChange({ ...value, frequencyGain })} />
-                  <DisplayNumber label={t("最低频率 / Hz")} value={value.minFrequency} min={0} max={value.maxFrequency - 1} onChange={(minFrequency) => onChange({ ...value, minFrequency })} />
-                  <DisplayNumber label={t("最高频率 / Hz")} value={value.maxFrequency} min={value.minFrequency + 1} max={192000} onChange={(maxFrequency) => onChange({ ...value, maxFrequency })} />
+                  <DisplayNumber label={t("显示增益 / dB")} value={value.spectrumGain} min={-20} max={40} onChange={(spectrumGain) => onChange({ spectrumGain })} />
+                  <DisplayNumber label={t("高频增益 / dB/dec")} value={value.frequencyGain} min={0} max={60} onChange={(frequencyGain) => onChange({ frequencyGain })} />
+                  <DisplayNumber label={t("最低频率 / Hz")} value={value.minFrequency} min={0} max={value.maxFrequency - 1} onChange={(minFrequency) => onChange({ minFrequency })} />
+                  <DisplayNumber label={t("最高频率 / Hz")} value={value.maxFrequency} min={value.minFrequency + 1} max={192000} onChange={(maxFrequency) => onChange({ maxFrequency })} />
                   <label className="setting-label">
                     {t("动态范围")}
                     <Select
@@ -154,7 +150,6 @@ export function DisplaySettings({
                       value={String(value.dynamicRange)}
                       onChange={(v) =>
                         onChange({
-                          ...value,
                           dynamicRange: Number(v) as Settings["dynamicRange"],
                         })
                       }
@@ -171,13 +166,13 @@ export function DisplaySettings({
                     grid={value.spectrumGrid}
                     gridColor={value.spectrumGridColor}
                     onBackground={(spectrumBackground) =>
-                      onChange({ ...value, spectrumBackground })
+                      onChange({ spectrumBackground })
                     }
                     onGrid={(spectrumGrid) =>
-                      onChange({ ...value, spectrumGrid })
+                      onChange({ spectrumGrid })
                     }
                     onGridColor={(spectrumGridColor) =>
-                      onChange({ ...value, spectrumGridColor })
+                      onChange({ spectrumGridColor })
                     }
                   />
                   <p className="muted">
@@ -198,7 +193,6 @@ export function DisplaySettings({
                       value={String(value.fftSize)}
                       onChange={(v) =>
                         onChange({
-                          ...value,
                           fftSize: Number(v) as Settings["fftSize"],
                         })
                       }
@@ -210,7 +204,7 @@ export function DisplaySettings({
                   </label>
                   <label className="setting-label">
                     {t("补零倍数")}
-                    <Select label={t("补零倍数")} value={String(value.zeroPadding)} onChange={(v) => onChange({ ...value, zeroPadding: Number(v) as 1 | 2 })} options={[{ value: "1", label: t("1×（较快）") }, { value: "2", label: t("2×（默认）") }]} />
+                    <Select label={t("补零倍数")} value={String(value.zeroPadding)} onChange={(v) => onChange({ zeroPadding: Number(v) as 1 | 2 })} options={[{ value: "1", label: t("1×（较快）") }, { value: "2", label: t("2×（默认）") }]} />
                   </label>
                   <p className="muted">{t("补零改善频率方向的显示插值，不增加真实分辨率；2× 会增加分析耗时。")}</p>
                   <p className="muted">
@@ -223,7 +217,6 @@ export function DisplaySettings({
                           (sampleRate / value.fftSize).toFixed(2),
                         ])
                       : ""}
-                    {t("设置用于当前工作会话。")}
                   </p>
                 </div>
               ),
