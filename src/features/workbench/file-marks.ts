@@ -6,6 +6,7 @@ export type FileMarks = { definitions: FileMark[]; assignments: Record<string, s
 export type MarkChange =
   | { kind: "create"; name: string; icon: string; fileId?: string }
   | { kind: "edit"; id: string; name: string; icon: string }
+  | { kind: "delete"; id: string }
   | { kind: "assign"; id: string; fileId: string; selected: boolean };
 export const emptyMarks: FileMarks = { definitions: [], assignments: {} };
 
@@ -15,7 +16,10 @@ export async function workspaceMarks(workspace: string, change?: MarkChange): Pr
   if (isTauri()) return invoke("file_marks", { workspace, change });
   if (!change) return demoMarks;
   const marks = structuredClone(demoMarks);
-  if (change.kind === "assign") {
+  if (change.kind === "delete") {
+    marks.definitions = marks.definitions.filter(mark => mark.id !== change.id);
+    for (const [file, ids] of Object.entries(marks.assignments)) marks.assignments[file] = ids.filter(id => id !== change.id);
+  } else if (change.kind === "assign") {
     const ids = new Set(marks.assignments[change.fileId]);
     if (change.selected) ids.add(change.id); else ids.delete(change.id);
     marks.assignments[change.fileId] = [...ids];

@@ -753,11 +753,25 @@
 .preview-table-scroll th, .preview-table-scroll td { padding: 4px 8px; text-align: start; border-bottom: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; min-width: 6ch; }
 .preview-table-scroll th { position: sticky; top: 0; background: var(--panel); }
 
-.file-mark-form input { max-width: 100%; }
-.file-mark-form { display: grid; gap: 12px; }
-.file-mark-form label { display: grid; gap: 4px; }
-.file-mark-form .select-trigger { justify-self: start; }
-.file-mark-form [role="alert"] { color: var(--error); }
 .file-mark-group { display: flex; align-items: center; gap: 6px; padding-inline: 8px; height: 100%; background: var(--input-surface); border-block-end: 1px solid var(--border); font-weight: var(--font-weight-semibold); }
 .file-mark-group span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .file-name .file-mark-icons { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; color: var(--accent); }
+
+.mark-manager { width: min(440px, calc(100vw - 32px)); }
+.mark-list-tools, .mark-list li { display: flex; align-items: center; gap: 8px; }
+.mark-list-tools { justify-content: space-between; color: var(--muted); margin-bottom: 8px; }
+.mark-list { margin: 0; padding: 0; max-height: 45vh; overflow: auto; list-style: none; }
+.mark-list li { padding: 5px 3px; border-bottom: 1px solid var(--border); }
+.mark-list .mark-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mark-swatch { display: grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0; border-radius: 6px; background: var(--input-surface); color: var(--accent); }
+.mark-draft fieldset { margin: 0; border: 0; padding: 0; display: grid; grid-template-columns: auto minmax(0,1fr); gap: 14px; }
+.mark-draft label, .mark-draft fieldset > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mark-draft input, .mark-picker-trigger { height: 38px; }
+.mark-emoji { line-height: 1; font-family: "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif; }
+.mark-picker { width: min(332px, calc(100vw - 24px)); padding: 10px; }
+.mark-picker .search-field { width: 100%; }
+.mark-icon-sections { max-height: min(280px, 40vh); overflow-y: auto; margin-top: 6px; }
+.mark-icon-sections h4 { color: var(--muted); font-weight: normal; margin: 8px 3px 3px; }
+.mark-icon-grid { display: grid; grid-template-columns: repeat(8, minmax(0,1fr)); gap: 2px; }
+.mark-icon-grid button { width: 100%; height: 32px; }
+.mark-icon-grid button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }

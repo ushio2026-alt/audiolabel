@@ -5,7 +5,8 @@ import { notify } from "../notifications/notifications";
 import { workspaceKey } from "../session/workspace-session";
 import { useFileMarks } from "./use-file-marks";
 import { markRows } from "./file-marks";
-import { FileMarkEditor, MarkIcon } from "./FileMarkEditor";
+import { FileMarkEditor } from "./FileMarkEditor";
+import { MarkIcon } from "./MarkIconPicker";
 import { Popover, PopoverAnchor, PopoverContent } from "../../components/ui/popover";
 import { Dropdown } from "../../components/ui/Dropdown";
 import { DateRangeCalendar, matchesDate, rangeLabel } from "../../components/ui/date-range";
@@ -68,6 +69,9 @@ export const FilePanel = memo(function FilePanel({
   const {marks, ready, error: markError, save, refresh} = useFileMarks(workspaceKey(tab), tab.revision);
   const [editor, setEditor] = useState<{fileId?: string}>();
   const byId = useMemo(() => new Map(marks.definitions.map(m => [m.id, m])), [marks.definitions]);
+  useEffect(() => {
+    if (ready && tab.markFilter && tab.markFilter !== "unmarked" && !byId.has(tab.markFilter)) onChange({markFilter: undefined});
+  }, [byId, ready, tab.markFilter, onChange]);
   const report = (e: unknown) => notify("error", errorText(e));
   const [dateOpen, setDateOpen] = useState(false);
   const dateRequested = useRef(false);
@@ -150,7 +154,7 @@ export const FilePanel = memo(function FilePanel({
         <Popover open={dateOpen} onOpenChange={setDateOpen}><PopoverAnchor asChild><div ref={filterAnchor}><Dropdown onCloseAutoFocus={event => { if (dateRequested.current) { event.preventDefault(); dateRequested.current = false; } }} label={t("文件状态筛选")} icon={<ListFilter size={16} />} showShortcuts={false} items={[
           { label: t("全部文件"), checked: tab.filter === "all", action: () => onChange({ filter: "all" }) },
           ...Object.entries(statusLabels).map(([value, label]) => ({ label: t(label), checked: tab.filter === value, action: () => onChange({ filter: value }) })),
-          { label: t("按标记筛选"), disabled: !ready, action: () => {}, children: [
+          { label: t("按标记筛选"), separatorBefore: true, disabled: !ready, action: () => {}, children: [
             { label: t("不限标记"), checked: !tab.markFilter, action: () => onChange({markFilter: undefined}) },
             { label: t("未标记"), checked: tab.markFilter === "unmarked", action: () => onChange({markFilter: "unmarked"}) },
             ...marks.definitions.map(m => ({key: m.id, label: m.name, icon: <MarkIcon icon={m.icon} />, checked: tab.markFilter === m.id, action: () => onChange({markFilter: m.id})})),

@@ -5,10 +5,11 @@ import { emptyMarks, workspaceMarks, type MarkChange } from "./file-marks";
 export function useFileMarks(workspace: string, revision: number) {
   const [marks, setMarks] = useState(emptyMarks);
   const [ready, setReady] = useState(false), [error, setError] = useState("");
+  const channel = useRef<BroadcastChannel | null>(null);
   const mounted = useRef(false);
   const generation = useRef(0), saving = useRef(false);
   const refresh = useCallback(async () => {
-    if (saving.current) return;
+    if (saving.current) { generation.current++; return; }
     const ticket = ++generation.current;
     try {
       const next = await workspaceMarks(workspace);
@@ -18,8 +19,12 @@ export function useFileMarks(workspace: string, revision: number) {
   useEffect(() => {
     mounted.current = true;
     void refresh();
+    if (typeof BroadcastChannel !== "undefined") {
+      channel.current = new BroadcastChannel("audiolabel-file-marks");
+      channel.current.onmessage = refresh;
+    }
     window.addEventListener("focus", refresh);
-    return () => { mounted.current = false; generation.current++; window.removeEventListener("focus", refresh); };
+    return () => { channel.current?.close(); channel.current = null; mounted.current = false; generation.current++; window.removeEventListener("focus", refresh); };
   }, [refresh, revision]);
   async function save(change: MarkChange) {
     if (saving.current) throw new Error("正在保存标记");
@@ -27,6 +32,7 @@ export function useFileMarks(workspace: string, revision: number) {
     const ticket = ++generation.current;
     try {
       const next = await workspaceMarks(workspace, change);
+      channel.current?.postMessage("changed");
       if (generation.current === ticket) { setMarks(next); setError(""); }
     } finally {
       saving.current = false;

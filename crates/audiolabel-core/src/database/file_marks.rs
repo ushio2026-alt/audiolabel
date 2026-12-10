@@ -33,11 +33,34 @@ pub enum Change {
         name: String,
         icon: String,
     },
+    Delete {
+        id: String,
+    },
     Assign {
         id: String,
         file_id: String,
         selected: bool,
     },
+}
+
+fn valid_icon(icon: &str) -> bool {
+    #[derive(Deserialize)]
+    struct Group {
+        icons: Vec<[String; 3]>,
+    }
+    static ICONS: std::sync::OnceLock<std::collections::HashSet<String>> =
+        std::sync::OnceLock::new();
+    ICONS
+        .get_or_init(|| {
+            serde_json::from_str::<Vec<Group>>(include_str!(
+                "../../../../config/file-mark-icons.json"
+            ))
+            .expect("bundled mark icon catalog")
+            .into_iter()
+            .flat_map(|g| g.icons.into_iter().map(|[id, _, _]| id))
+            .collect()
+        })
+        .contains(icon)
 }
 
 impl Database {
@@ -102,17 +125,7 @@ impl Database {
             if name.is_empty()
                 || name.chars().count() > 64
                 || name.chars().any(char::is_control)
-                || !matches!(
-                    icon,
-                    "tag"
-                        | "flag"
-                        | "star"
-                        | "bookmark"
-                        | "circle"
-                        | "check"
-                        | "headphones"
-                        | "heart"
-                )
+                || !valid_icon(icon)
             {
                 return Err(AppError::new(
                     "InvalidMark",
@@ -159,6 +172,10 @@ impl Database {
                 {
                     return Err(AppError::new("MissingMark", "标记已不存在"));
                 }
+            }
+            Change::Delete { id } => {
+                tx.execute("DELETE FROM file_mark_assignments WHERE mark_id=?1", [&id])?;
+                tx.execute("DELETE FROM file_marks WHERE id=?1", [&id])?;
             }
             Change::Assign {
                 id,
@@ -267,5 +284,20 @@ mod tests {
             .unwrap()
             .assignments
             .contains_key(&first.id));
+        let id = snapshot.definitions[0].id.clone();
+        db.change_file_mark(
+            &ids,
+            Change::Edit {
+                id: id.clone(),
+                name: "复核".into(),
+                icon: "🎧".into(),
+            },
+        )
+        .unwrap();
+        db.change_file_mark(&ids[..1], Change::Delete { id })
+            .unwrap();
+        let cleaned = db.file_marks(&ids).unwrap();
+        assert!(cleaned.definitions.is_empty() && cleaned.assignments.is_empty());
+        assert!(root.join("second.wav").exists());
     }
 }

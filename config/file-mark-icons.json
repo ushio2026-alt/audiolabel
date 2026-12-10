@@ -1,0 +1,5 @@
+[
+  {"zh":"符号","en":"Symbols","icons":[["tag","标签","Tag"],["flag","旗帜","Flag"],["star","星形","Star"],["bookmark","书签","Bookmark"],["circle","圆形","Circle"],["check","对勾","Check"],["headphones","耳机","Headphones"],["heart","心形","Heart"],["🔴","红色","Red"],["🟡","黄色","Yellow"],["🟢","绿色","Green"],["🔵","蓝色","Blue"],["🟣","紫色","Purple"],["⚠️","警告","Warning"],["❓","疑问","Question"],["✅","完成","Done"]]},
+  {"zh":"工作与音频","en":"Work and audio","icons":[["🎧","试听","Listen"],["🎙️","麦克风","Microphone"],["🎵","音乐","Music"],["🔊","扬声器","Loudspeaker"],["🔇","静音","Muted"],["🔁","重复","Repeat"],["🔍","检查","Inspect"],["📌","置顶","Pin"],["🗂️","整理","Organize"],["📝","记录","Notes"],["⏳","等待","Waiting"],["🛠️","修复","Repair"],["💡","想法","Idea"],["🎯","目标","Target"],["🚩","待复核","Review"],["✨","精选","Highlight"]]},
+  {"zh":"表情与手势","en":"Faces and gestures","icons":[["😀","开心","Happy"],["😊","微笑","Smile"],["😂","笑哭","Laugh"],["🥳","庆祝","Celebrate"],["😎","酷","Cool"],["🤔","思考","Think"],["😮","惊讶","Surprised"],["😴","困倦","Sleepy"],["👍","赞","Thumbs up"],["👎","踩","Thumbs down"],["👏","鼓掌","Applause"],["🙌","太棒了","Hooray"],["👌","可以","OK"],["🤝","握手","Handshake"],["❤️","红心","Love"],["🔥","热门","Hot"]]}
+]
