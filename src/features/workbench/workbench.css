@@ -753,8 +753,11 @@
 .preview-table-scroll th, .preview-table-scroll td { padding: 4px 8px; text-align: start; border-bottom: 1px solid var(--border); white-space: pre-wrap; overflow-wrap: anywhere; min-width: 6ch; }
 .preview-table-scroll th { position: sticky; top: 0; background: var(--panel); }
 
-.file-mark-group { display: flex; align-items: center; gap: 6px; padding-inline: 8px; height: 100%; background: var(--input-surface); border-block-end: 1px solid var(--border); font-weight: var(--font-weight-semibold); }
-.file-mark-group span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.button.file-mark-group { display: flex; align-items: center; justify-content: flex-start; gap: 6px; padding: 0 8px; width: 100%; height: 100%; border: 0; border-radius: 0; background: var(--input-surface); border-block-end: 1px solid var(--border); font-weight: var(--font-weight-semibold); }
+.file-mark-group[aria-expanded="true"] .group-chevron { transform: rotate(90deg); }
+.button.file-mark-group:hover { background: var(--hover); }
+.file-mark-group:focus-visible { outline-offset: -2px; }
+.file-mark-group .group-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .file-name .file-mark-icons { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; color: var(--accent); }
 
 .mark-manager { width: min(440px, calc(100vw - 32px)); }

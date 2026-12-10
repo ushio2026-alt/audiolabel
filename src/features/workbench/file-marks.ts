@@ -56,7 +56,7 @@ export async function workspaceMarks(workspace: string, change?: MarkChange): Pr
 }
 
 type ListEntry = { key: string; file: FileItem } | { key: string; mark?: FileMark; count: number };
-export function markRows(files: FileItem[], marks: FileMarks, group: boolean, filter?: string): ListEntry[] {
+export function markRows(files: FileItem[], marks: FileMarks, group: boolean, filter?: string, collapsed?: ReadonlySet<string>): ListEntry[] {
   if (!group) return files.map(file => ({key: file.id, file}));
   const groups = new Map<string, FileItem[]>();
   for (const file of files) {
@@ -72,6 +72,7 @@ export function markRows(files: FileItem[], marks: FileMarks, group: boolean, fi
     const id = mark?.id ?? "unmarked", items = groups.get(id);
     if (!items) continue;
     rows.push({key: id, mark, count: items.length});
+    if (collapsed?.has(id)) continue;
     for (const file of items) rows.push({key: id + ":" + file.id, file});
   }
   return rows;

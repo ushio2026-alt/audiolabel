@@ -14,7 +14,7 @@ import { calendarValue } from "../../components/ui/calendar-date";
 import { useInterfaceFont } from "../../components/ui/use-theme-color";
 import { t, useLocale } from "../../lib/i18n";
 import { memo, useMemo, useState, useEffect, useRef, type CSSProperties } from "react";
-import { FileAudio2, Search, ListFilter, ArrowUpDown, FolderOpen, ListMinus, Trash2, Eraser, Copy, Tag, Check } from "lucide-react";
+import { ChevronRight, FileAudio2, Search, ListFilter, ArrowUpDown, FolderOpen, ListMinus, Trash2, Eraser, Copy, Tag, Check } from "lucide-react";
 import { Input } from "../../components/ui/controls";
 import { Button } from "../../components/ui/button";
 import { ContextSubmenu, ContextMenuCheckboxItem, ContextMenuItemIndicator, ContextMenu, ContextMenuTrigger, ContextMenuPortal, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from "../../components/ui/context-menu";
@@ -63,15 +63,20 @@ export const FilePanel = memo(function FilePanel({
   readAnnotationDeletion?: (fileId: string) => Promise<AnnotationDeletePlan>;
   onDeleteAnnotation?: (fileId: string, plan: AnnotationDeletePlan) => Promise<void>;
   onChange: (
-    v: Partial<Pick<WorkspaceTab, "query" | "filter" | "ascending" | "annotationDates" | "markFilter" | "groupByMark">>,
+    v: Partial<Pick<WorkspaceTab, "query" | "filter" | "ascending" | "annotationDates" | "markFilter" | "groupByMark" | "collapsedMarkGroups">>,
   ) => void;
 }) {
   const {marks, ready, error: markError, save, refresh} = useFileMarks(workspaceKey(tab), tab.revision);
   const [editor, setEditor] = useState<{fileId?: string}>();
   const byId = useMemo(() => new Map(marks.definitions.map(m => [m.id, m])), [marks.definitions]);
   useEffect(() => {
-    if (ready && tab.markFilter && tab.markFilter !== "unmarked" && !byId.has(tab.markFilter)) onChange({markFilter: undefined});
-  }, [byId, ready, tab.markFilter, onChange]);
+    if (!ready) return;
+    const exists = (id: string) => id === "unmarked" || byId.has(id);
+    const patch: Partial<Pick<WorkspaceTab, "markFilter" | "collapsedMarkGroups">> = {};
+    if (tab.markFilter && !exists(tab.markFilter)) patch.markFilter = undefined;
+    if (tab.collapsedMarkGroups?.some(id => !exists(id))) patch.collapsedMarkGroups = tab.collapsedMarkGroups.filter(exists);
+    if (Object.keys(patch).length) onChange(patch);
+  }, [byId, ready, tab.markFilter, tab.collapsedMarkGroups, onChange]);
   const report = (e: unknown) => notify("error", errorText(e));
   const [dateOpen, setDateOpen] = useState(false);
   const dateRequested = useRef(false);
@@ -126,7 +131,15 @@ export const FilePanel = memo(function FilePanel({
         (tab.filter === "all" || statuses[f.id] === tab.filter),
     );
   }, [ordered, tab.query, tab.filter, statuses, matchedFiles, tab.annotationDates, marks.assignments, tab.markFilter]);
-  const entries = useMemo(() => markRows(visible, marks, !!tab.groupByMark, tab.markFilter), [visible, marks, tab.groupByMark, tab.markFilter]);
+  const collapsed = useMemo(() => new Set(tab.collapsedMarkGroups), [tab.collapsedMarkGroups]);
+  const entries = useMemo(() => markRows(visible, marks, !!tab.groupByMark, tab.markFilter, collapsed), [visible, marks, tab.groupByMark, tab.markFilter, collapsed]);
+  const recentIndex = entries.findIndex(row => "file" in row && row.file.id === tab.lastAnnotatedId);
+  function toggleGroup(id: string) {
+    const next = new Set(collapsed);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    onChange({ collapsedMarkGroups: [...next] });
+  }
   const totals = useMemo(() => {
     const result: Record<string, number> = {};
     for (const f of tab.files)
@@ -186,7 +199,7 @@ export const FilePanel = memo(function FilePanel({
         backToTop
         empty={<div className="empty-state">{t("没有匹配的文件")}</div>}
         recent={{
-          index: entries.findIndex(row => "file" in row && row.file.id === tab.lastAnnotatedId),
+          index: recentIndex,
           disabled:
             disabled ||
             !tab.files.some((file) => file.id === tab.lastAnnotatedId),
@@ -195,6 +208,10 @@ export const FilePanel = memo(function FilePanel({
               (file) => file.id === tab.lastAnnotatedId,
             );
             if (!file) return;
+            if (tab.groupByMark && recentIndex < 0 && visible.includes(file)) {
+              const group = tab.markFilter ?? marks.assignments[file.id]?.[0] ?? "unmarked";
+              if (collapsed.has(group)) toggleGroup(group);
+            }
             onOpen(file);
           },
         }}
@@ -220,7 +237,14 @@ export const FilePanel = memo(function FilePanel({
           </div>
         }
         render={(row, rowIndex, revealFollowing) => {
-          if (!("file" in row)) return <div className="file-mark-group">{row.mark && <MarkIcon icon={row.mark.icon} />}<span>{row.mark?.name ?? t("未标记")}</span> · {row.count}</div>;
+          if (!("file" in row)) return (
+            <Button variant="ghost" className="file-mark-group" aria-expanded={!collapsed.has(row.key)} onClick={() => toggleGroup(row.key)}>
+              <ChevronRight className="group-chevron" size={14} aria-hidden="true" />
+              {row.mark && <MarkIcon icon={row.mark.icon} />}
+              <span className="group-name">{row.mark?.name ?? t("未标记")}</span>
+              <span>· {row.count}</span>
+            </Button>
+          );
           const f = row.file;
           const fileMarks = (marks.assignments[f.id] ?? []).flatMap(id => byId.get(id) ?? []);
           return (
