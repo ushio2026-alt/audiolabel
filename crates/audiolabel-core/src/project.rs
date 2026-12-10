@@ -357,7 +357,7 @@ mod tests {
         use crate::annotation_export::Scope;
         let dir = tempfile::tempdir().unwrap(); let root = dir.path().join("workspace"); let other = dir.path().join("other");
         std::fs::create_dir(&root).unwrap(); std::fs::create_dir(&other).unwrap();
-        for (folder, name) in [(&root,"saved"),(&root,"input"),(&root,"missing"),(&other,"foreign")] {
+        for (folder, name) in [(&root,"saved"),(&root,"input"),(&root,"edited"),(&root,"missing"),(&other,"foreign")] {
             std::fs::write(folder.join(format!("{name}.wav")), b"audio").unwrap();
             if name != "missing" { std::fs::write(folder.join(format!("{name}.txt")), b"original bytes").unwrap(); }
         }
@@ -370,12 +370,15 @@ mod tests {
         project.register_workspace(key.clone(), ids.iter().map(|id| project.path(id).unwrap()).collect());
         let saved = files.iter().find(|f| f.name == "saved.wav").unwrap();
         db.record_annotation(&saved.id,"revision",1,"新增标注").unwrap();
+        let edited = files.iter().find(|f| f.name == "edited.wav").unwrap();
+        db.record_annotation(&edited.id,"edited",1,"修改标注 1").unwrap();
         // Audit-history truncation does not remove eligibility for saved-file export.
         for _ in 0..1002 { db.record_annotation(&foreign.id,"revision",1,"修改标注").unwrap(); }
         drop(db); let db = Database::open(&db_path).unwrap();
         let recent = project.annotation_export_sources(&key,&ids,Scope::Saved,&db).unwrap();
-        assert_eq!(recent.len(),1); assert!(recent[0].labels.ends_with("saved.txt"));
-        assert_eq!(project.annotation_export_sources(&key,&ids,Scope::All,&db).unwrap().len(),2);
+        assert_eq!(recent.len(),2);
+        for name in ["saved.txt", "edited.txt"] { assert!(recent.iter().any(|source| source.labels.ends_with(name))); }
+        assert_eq!(project.annotation_export_sources(&key,&ids,Scope::All,&db).unwrap().len(),3);
         assert!(project.annotation_export_sources(&key,&[foreign.id],Scope::All,&db).is_err());
         project.retain_workspaces(&[]);
         assert!(project.annotation_export_sources(&key,&ids,Scope::All,&db).is_err());

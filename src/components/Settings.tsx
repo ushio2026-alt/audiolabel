@@ -45,7 +45,7 @@ import {
   type SettingsPage,
 } from "../features/settings/settings-model";
 import { defaultPlaybackPreferences } from "../features/timeline/playback-preferences";
-import { canvasColorTokens, timeTickSteps } from "../features/timeline/display-model";
+import { canvasColorTokens, fftWindowSizes, timeTickSteps } from "../features/timeline/display-model";
 import { ColorSetting } from "../features/timeline/DisplaySettings";
 import { shortcutError } from "../features/shortcuts/shortcuts";
 import { exportLogs } from "../features/settings/export-logs";
@@ -281,7 +281,7 @@ export function Settings({
     />
   );
   const controls: Record<SettingId, ReactNode> = {
-    appInfo: <AboutAudioLabel />,
+    appInfo: <AboutAudioLabel platform={boot.platform} architecture={boot.architecture} debugBuild={boot.debugBuild} />,
     appearanceProfile: select(
       "编辑主题",
       profile,
@@ -547,12 +547,7 @@ export function Settings({
     fftSize: select(
       "FFT 窗口",
       editor.display.fftSize,
-      [
-        [1024, "1024"],
-        [2048, "2048"],
-        [4096, "4096"],
-        [8192, "8192"],
-      ],
+      fftWindowSizes.map(size => [size, String(size)]),
       (v) =>
         updateDisplay({ fftSize: Number(v) as typeof editor.display.fftSize }),
     ),
@@ -825,8 +820,8 @@ export function Settings({
                             {id === "annotationReadLocations" && <p className="setting-hint">{t("按顺序查找，多个匹配时提示冲突。深度 0 仅当前目录，最多 16 层、8 个位置。")}</p>}
                             {id === "annotationExportConcurrency" && <p className="setting-hint">{t("默认 4，最多 8；磁盘繁忙或网络目录可降低并发。每路最多使用 8 MiB 文件缓冲，下一次导出生效。")}</p>}
                             {id === "annotationExportDepth" && <p className="setting-hint">{t("默认保留最近 1 层父目录，不含工作区根目录；0 为平铺，最多 16 层，不足时取实际层级。")}</p>}
-                            {id === "annotationExportDirectory" && <p className="setting-hint">{t("文件菜单导出当前工作区的新增或所有标注；每次建立独立副本目录，原文件保留。")}</p>}
-                            {id === "annotationDirectory" && <p className="setting-hint">{t("默认保存在音频旁。指定目录后可设置目录结构；同名冲突时停止保存。")}</p>}
+                            {id === "annotationExportDirectory" && <p className="setting-hint">{t("可导出当前工作区中新增或编辑过的标注文件，也可导出全部。每次导出均创建独立副本目录。")}</p>}
+                            {id === "annotationDirectory" && <p className="setting-hint">{t("新增标注文件默认保存在音频旁。指定输出目录后，从其他位置读取的标注会在编辑保存时写出副本；之后继续编辑该副本。")}</p>}
                             {id === "referenceMaxLines" && <p className="setting-hint">{t("默认保留最近 2 条，最多 20 条；达到上限时删除最旧的一条。切换文件或工作区后清空。")}</p>}
                             {id === "selectionBoundaryColor" && <p className="setting-hint">{t("选区覆盖色随边界颜色同步，保持半透明。")}</p>}
                             {id === "analysisBudget" && <p className="setting-hint">{t("共享于最近文件的频谱与波形分析缓存，保存后生效。增大可加速回访与平移，不减少首次 FFT 计算；不改变频谱清晰度。")}</p>}

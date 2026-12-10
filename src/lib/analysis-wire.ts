@@ -18,7 +18,7 @@ export function decodeAnalysis(buffer: ArrayBuffer): Analysis {
     const spectrum = value.spectrum;
     if (spectrum) {
       const {columns, bins, fftSize, firstCenter, frameStep, floorDb, ceilingDb} = spectrum;
-      if (!Number.isInteger(columns) || columns < 1 || columns > 4096 || !Number.isInteger(bins) || bins < 1 || bins > 8193 || !Number.isInteger(fftSize) || bins !== fftSize / 2 + 1 || !finite(firstCenter) || !finite(frameStep) || frameStep <= 0 || !finite(floorDb) || !finite(ceilingDb) || floorDb >= ceilingDb) throw invalid();
+      if (!Number.isInteger(columns) || columns < 1 || columns > 4096 || !Number.isInteger(bins) || bins < 1 || bins > 16385 || !Number.isInteger(fftSize) || bins !== fftSize / 2 + 1 || !finite(firstCenter) || !finite(frameStep) || frameStep <= 0 || !finite(floorDb) || !finite(ceilingDb) || floorDb >= ceilingDb) throw invalid();
       const count = columns * bins;
       if (offset + count > bytes.length) throw invalid();
       spectrum.magnitudes = bytes.subarray(offset, offset + count);

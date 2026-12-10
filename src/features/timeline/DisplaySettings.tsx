@@ -12,6 +12,7 @@ import {
 } from "../../components/ui/controls";
 import {
   canvasColorTokens,
+  fftWindowSizes,
   type DisplaySettings as Settings,
 } from "./display-model";
 export function DisplaySettings({
@@ -201,7 +202,7 @@ export function DisplaySettings({
                           fftSize: Number(v) as Settings["fftSize"],
                         })
                       }
-                      options={[1024, 2048, 4096, 8192].map((v) => ({
+                      options={fftWindowSizes.map((v) => ({
                         value: String(v),
                         label: `${v}${v === 4096 ? t("（默认）") : ""}`,
                       }))}

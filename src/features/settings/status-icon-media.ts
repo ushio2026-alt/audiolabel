@@ -100,7 +100,6 @@ export async function loadIconMedia(file: File, signal: AbortSignal): Promise<Ic
     const b = new Uint8Array(await file.arrayBuffer());
     if (b.length < 13 || !["GIF87a", "GIF89a"].includes(new TextDecoder().decode(b.slice(0,6)))) throw new Error("请选择有效的 GIF 图片。");
     dimensions(b[6] + 256*b[7], b[8] + 256*b[9]);
-    if (b[6] + 256*b[7] > 512 || b[8] + 256*b[9] > 512) throw new Error("动态图最长边不能超过 512px。");
     blob = new Blob([file], { type: "image/gif" });
   } else if (ext === "svg") {
     const doc = new DOMParser().parseFromString(await file.text(), "image/svg+xml"), root = doc.documentElement;
@@ -125,7 +124,7 @@ export async function loadIconMedia(file: File, signal: AbortSignal): Promise<Ic
       source.muted = true; source.playsInline = true; source.preload = "auto";
       const metadata = waitFor(source, "loadedmetadata", signal); source.src = url; source.load(); await metadata;
       dimensions(source.videoWidth, source.videoHeight);
-      if (Math.max(source.videoWidth, source.videoHeight)>512 || !Number.isFinite(source.duration) || source.duration>30) throw new Error("WebM 最长边不能超过 512px，时长不能超过 30 秒。");
+      if (!Number.isFinite(source.duration) || source.duration>30) throw new Error("WebM 时长不能超过 30 秒。");
       if (source.readyState < 2) await waitFor(source, "loadeddata", signal);
       return { source, file, animated: true, url, width: source.videoWidth, height: source.videoHeight, dispose };
     }

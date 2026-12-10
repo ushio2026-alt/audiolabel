@@ -60,10 +60,33 @@ impl Status {
     }
 }
 
+/// Peak of the loudest source channel, from the exact overview of this open file.
+#[derive(Clone, Copy, Default, Serialize)]
+pub struct FileLevel {
+    pub generation: u64,
+    pub peak: f32,
+}
+impl FileLevel {
+    pub fn from_snapshot(generation: u64, audio: &audiolabel_core::audio::AudioSnapshot) -> Self {
+        let peak = audio.channel_peaks.iter().chain(std::iter::once(&audio.peaks))
+            .flatten().flatten().fold(0.0_f32, |peak, sample| peak.max(sample.abs()));
+        Self { generation, peak }
+    }
+}
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Mix {
     pub gain_db: f32,
+    #[serde(default)]
+    pub full_scale: bool,
+    #[serde(default = "default_clip_protection")]
+    pub protect_clipping: bool,
+    #[serde(default)]
+    pub selection_only: bool,
+    #[serde(default)]
+    pub selection: Option<[f64; 2]>,
+    #[serde(default)]
+    pub selection_generation: u64,
     pub pan: f32,
     pub speed: f64,
     pub muted: bool,
@@ -72,10 +95,16 @@ pub struct Mix {
     #[serde(default)]
     pub solo_channels: u32,
 }
+fn default_clip_protection() -> bool { true }
 impl Default for Mix {
     fn default() -> Self {
         Self {
             gain_db: 0.0,
+            full_scale: false,
+            protect_clipping: default_clip_protection(),
+            selection_only: false,
+            selection: None,
+            selection_generation: 0,
             pan: 0.0,
             speed: 1.0,
             muted: false,
@@ -87,7 +116,8 @@ impl Default for Mix {
 impl Mix {
     fn validate(self) -> Result<Self> {
         if !self.gain_db.is_finite()
-            || !(-36.0..=12.0).contains(&self.gain_db)
+            || !(-36.0..=60.0).contains(&self.gain_db)
+            || self.selection.is_some_and(|[start, end]| !start.is_finite() || !end.is_finite() || start < 0.0 || end < start)
             || !self.pan.is_finite()
             || !(-1.0..=1.0).contains(&self.pan)
             || !self.speed.is_finite()
@@ -97,17 +127,31 @@ impl Mix {
         }
         Ok(self)
     }
-    fn gain(self, channel: usize, channels: usize) -> f32 {
+    fn amplitude(self, file: FileLevel) -> f64 {
+        let requested = 10_f64.powf(f64::from(self.gain_db) / 20.0);
+        if file.peak == 0.0 { return if self.full_scale { 1.0 } else { requested }; }
+        let normalization = 1.0 / f64::from(file.peak);
+        if self.full_scale { normalization }
+        else if self.protect_clipping { requested.min(normalization) }
+        else { requested }
+    }
+    // Frames are in the source time base even when playing at a different speed.
+    fn gain_frames(self, file: FileLevel, rate: u32) -> std::ops::Range<f64> {
+        if !self.selection_only { return 0.0..f64::INFINITY; }
+        if self.selection_generation != file.generation { return 0.0..0.0; }
+        let [start, end] = self.selection.unwrap_or([0.0; 2]);
+        start * f64::from(rate)..end * f64::from(rate)
+    }
+    fn balance(self, channel: usize, channels: usize) -> f32 {
         if self.muted {
             return 0.0;
         }
-        let gain = 10_f32.powf(self.gain_db / 20.0);
         if channels < 2 {
-            gain
+            1.0
         } else if channel % 2 == 0 {
-            gain * (1.0 - self.pan.max(0.0))
+            1.0 - self.pan.max(0.0)
         } else {
-            gain * (1.0 + self.pan.min(0.0))
+            1.0 + self.pan.min(0.0)
         }
     }
 }
@@ -163,7 +207,7 @@ fn source_mask(channels: &[usize], total: usize) -> Result<u32> {
     Ok(channels.iter().fold(0, |mask, &i| mask | (1_u32 << i)))
 }
 enum Command {
-    Play(AudioData, f64, f64, u32, mpsc::SyncSender<Result<()>>),
+    Play(AudioData, FileLevel, f64, f64, u32, mpsc::SyncSender<Result<()>>),
     Stop,
 }
 pub struct Player {
@@ -216,7 +260,7 @@ impl Player {
                 stream.take();
                 feeder.take();
                 *output.lock().unwrap() = Status::default();
-                if let Command::Play(audio, start, end, selected, ready) = command {
+                if let Command::Play(audio, level, start, end, selected, ready) = command {
                     if audio.stream.is_some() {
                         match Feeder::new(audio.clone(), start, end, group.clone()) {
                             Ok(value) => feeder = Some(value),
@@ -227,7 +271,7 @@ impl Player {
                         }
                     }
                     match start_stream(
-                        audio,
+                        audio, level,
                         start,
                         end,
                         selected,
@@ -268,7 +312,7 @@ impl Player {
             devices,
         }
     }
-    pub fn play(&self, audio: AudioData, start: f64, end: f64, channels: Vec<usize>) -> Result<()> {
+    pub fn play(&self, audio: AudioData, level: FileLevel, start: f64, end: f64, channels: Vec<usize>) -> Result<()> {
         if !start.is_finite()
             || !end.is_finite()
             || start < 0.0
@@ -284,7 +328,7 @@ impl Player {
         };
         let (ready, result) = mpsc::sync_channel(1);
         self.sender
-            .send(Command::Play(audio, start, end, selected, ready))
+            .send(Command::Play(audio, level, start, end, selected, ready))
             .map_err(|_| AppError::new("Playback", "播放线程不可用"))?;
         // A queued command is not a started device. Resolve only after stream.play().
         match result.recv_timeout(std::time::Duration::from_secs(5)) {
@@ -387,6 +431,7 @@ impl Player {
 }
 fn start_stream(
     audio: AudioData,
+    level: FileLevel,
     start: f64,
     end: f64,
     selected: u32,
@@ -408,13 +453,13 @@ fn start_stream(
     };
     let stream = match supported.sample_format() {
         cpal::SampleFormat::F32 => build::<f32>(
-            &device, &config, audio, start, end, selected, status, mix, buffer,
+            &device, &config, audio, level, start, end, selected, status, mix, buffer,
         )?,
         cpal::SampleFormat::I16 => build::<i16>(
-            &device, &config, audio, start, end, selected, status, mix, buffer,
+            &device, &config, audio, level, start, end, selected, status, mix, buffer,
         )?,
         cpal::SampleFormat::U16 => build::<u16>(
-            &device, &config, audio, start, end, selected, status, mix, buffer,
+            &device, &config, audio, level, start, end, selected, status, mix, buffer,
         )?,
         _ => return Err("Unsupported output format".into()),
     };
@@ -425,6 +470,7 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32>>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
     audio: AudioData,
+    level: FileLevel,
     start: f64,
     end: f64,
     selected: u32,
@@ -455,6 +501,8 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32>>(
             let count = data.len();
             let mut channel_peaks = [0.0_f32; 2];
             let mut channel_energy = [0.0_f64; 2];
+            let amplitude = current_mix.amplitude(level);
+            let range = current_mix.gain_frames(level, audio.sample_rate);
             let blocks = buffer.as_ref().and_then(|b| b.blocks.try_lock().ok());
             for frame in data.chunks_mut(channels) {
                 let sample = if cursor < stop {
@@ -486,14 +534,15 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32>>(
                         selected,
                         current_sources,
                     );
-                    let v = a + (b - a) * (cursor - i as f64) as f32;
+                    let gain = if range.contains(&cursor) { amplitude } else { 1.0 };
+                    let v = f64::from(a) + (f64::from(b) - f64::from(a)) * (cursor - i as f64);
                     cursor += step * current_mix.speed;
-                    v.clamp(-1.0, 1.0)
+                    v * gain
                 } else {
                     0.0
                 };
                 for (channel, out) in frame.iter_mut().enumerate() {
-                    let value = (sample * current_mix.gain(channel, channels)).clamp(-1.0, 1.0);
+                    let value = (sample * f64::from(current_mix.balance(channel, channels))).clamp(-1.0, 1.0) as f32;
                     peak = peak.max(value.abs());
                     energy += f64::from(value).powi(2);
                     if channel < 2 {
@@ -527,6 +576,23 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn gain_preserves_dynamics_and_limits_only_the_selected_source_frames() {
+        let file = FileLevel { generation: 2, peak: 0.25 };
+        let mut mix = Mix { gain_db: 24.0, selection_only: true, selection: Some([0.1, 0.2]), selection_generation: 2, ..Mix::default() };
+        assert_eq!(mix.amplitude(file), 4.0);
+        let frames = mix.gain_frames(file, 100);
+        assert!(!frames.contains(&9.9) && frames.contains(&10.0) && !frames.contains(&20.0));
+        assert!(mix.gain_frames(FileLevel { generation: 3, ..file }, 100).is_empty());
+        mix.protect_clipping = false;
+        assert!(mix.amplitude(file) > 15.0);
+        mix.full_scale = true;
+        mix.gain_db = -36.0;
+        assert_eq!(mix.amplitude(file), 4.0);
+        assert_eq!(mix.amplitude(FileLevel { peak: 0.0, ..file }), 1.0);
+        mix.selection = None;
+        assert!(mix.gain_frames(file, 100).is_empty());
+    }
     #[test]
     fn source_selection_solo_and_mute_apply_to_real_mix_samples() {
         let audio = AudioData {
@@ -603,10 +669,10 @@ mod tests {
         assert!(mix.validate().is_err());
         mix = Mix::default();
         mix.pan = 1.0;
-        assert_eq!(mix.gain(0, 2), 0.0);
-        assert_eq!(mix.gain(1, 2), 1.0);
+        assert_eq!(mix.balance(0, 2), 0.0);
+        assert_eq!(mix.balance(1, 2), 1.0);
         mix.muted = true;
-        assert_eq!(mix.gain(1, 2), 0.0);
+        assert_eq!(mix.balance(1, 2), 0.0);
         mix.speed = 0.0;
         assert!(mix.validate().is_err());
     }
@@ -627,8 +693,8 @@ mod tests {
             sample_rate: 16000,
             channels: 1,
         };
-        let worker = std::thread::spawn(move || player.play(audio, 0.0, 1.0, vec![]));
-        let Command::Play(_, _, _, _, ready) = receiver.recv().unwrap() else {
+        let worker = std::thread::spawn(move || player.play(audio, FileLevel::default(), 0.0, 1.0, vec![]));
+        let Command::Play(_, _, _, _, _, ready) = receiver.recv().unwrap() else {
             panic!("expected play");
         };
         assert!(!worker.is_finished());

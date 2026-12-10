@@ -12,8 +12,8 @@
   },
   "workspace": {
     "theme": "dark",
-    "leftWidth": 288,
-    "rightWidth": 272,
+    "leftWidth": 256,
+    "rightWidth": 240,
     "autoAdvance": true,
     "annotationHeight": 120
   },

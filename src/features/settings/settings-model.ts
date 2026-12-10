@@ -23,7 +23,7 @@ export const settingItems = [
   ["annotationFormat", "annotation", "标注文件格式"],
   ["saveTimePrecision", "annotation", "标注保存精度"],
   ["annotationReadLocations", "annotation", "标注文件读取位置"],
-  ["annotationDirectory", "annotation", "标注文件保存位置"],
+  ["annotationDirectory", "annotation", "标注文件输出位置"],
   ["mode", "audio", "默认绘制视图"],
   ["markers", "audio", "默认显示标注"],
   ["snap", "audio", "默认吸附标注边界"],
@@ -83,7 +83,7 @@ export const settingItems = [
   ["retainedFiles", "advanced", "保留日志文件数"],
   ["exportLogs", "advanced", "导出运行日志"],
   ["paths", "advanced", "配置与标注模板"],
-  ["appInfo", "about", "版本信息"],
+  ["appInfo", "about", "版本与构建信息"],
 ] as const;
 export type SettingId = (typeof settingItems)[number][0];
 export type SettingsPage = (typeof settingItems)[number][1];

@@ -18,12 +18,12 @@ export function AnnotationLocationSettings({ value, onChange, onError, mode }: P
   const update = (patch: Partial<typeof storage>) => onChange({ timePrecision: "milliseconds", ...value, ...storage, ...(patch.saveDirectory && !storage.saveDirectory && storage.preserveDirectoryStructure === undefined ? { preserveDirectoryStructure: false } : {}), ...patch, directory: null });
   const choose = async (directory: string | null, accept: (directory: string) => void) => {
     try {
-      const result = await open({ directory: true, multiple: false, title: t(mode === "read" ? "标注文件读取位置" : "标注文件保存位置"), defaultPath: directory ?? undefined });
+      const result = await open({ directory: true, multiple: false, title: t(mode === "read" ? "标注文件读取位置" : "标注文件输出位置"), defaultPath: directory ?? undefined });
       if (typeof result === "string") accept(result);
     } catch (error) { onError(errorText(error)); }
   };
   if (mode === "save") return <div className="annotation-save-location"><div className="annotation-directory-setting">
-    <Input ref={saveInput} aria-label={t("标注文件保存位置")} placeholder={t("音频所在目录（默认）")} value={storage.saveDirectory ?? ""}
+    <Input ref={saveInput} aria-label={t("标注文件输出位置")} placeholder={t("音频所在目录（默认）")} value={storage.saveDirectory ?? ""}
       onChange={event => update({ saveDirectory: event.target.value || null })} />
     <div><Button variant="outline" size="small" disabled={!native} onClick={() => void choose(storage.saveDirectory, saveDirectory => update({ saveDirectory }))}><FolderOpen size={14} />{t("选择目录")}</Button>
       {storage.saveDirectory && <Button variant="ghost" size="small" onClick={() => { saveInput.current?.focus(); update({ saveDirectory: null }); }}>{t("恢复默认")}</Button>}</div>

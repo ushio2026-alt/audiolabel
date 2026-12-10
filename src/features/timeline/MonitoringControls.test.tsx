@@ -18,7 +18,7 @@ function setup() {
   let finish!: () => void;
   const configurePlayback = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
   const session = new ListeningSession({ configurePlayback }, () => {});
-  act(() => root.render(<TooltipProvider><MonitoringControls session={session} onAudioPreferences={() => {}} /></TooltipProvider>));
+  act(() => root.render(<TooltipProvider><MonitoringControls selection={[0, 1]} fileLevel={{generation: 1, peak: 0.5}} session={session} onAudioPreferences={() => {}} /></TooltipProvider>));
   return { configurePlayback, finish: () => finish(), session };
 }
 it('starts synchronization immediately but never flashes the indicator for a fast result', async () => {

@@ -72,7 +72,7 @@ export function StatusIconEditor({ value = {}, size = 16, onChange }: { value?: 
         <StatusIconAnimation media={media} fit={fit} />
         <div className="status-icon-adjust"><span>{t("显示方式")}</span><Select disabled={busy} label={t("动态图显示方式")} value={fit} options={fits.map(f=>({...f,label:t(f.label)}))} onChange={v=>setFit(v as IconFit)} /></div>
         <p className="setting-hint">{t("默认完整显示；等比铺满会裁去边缘，拉伸可能变形。仅可见行播放，减少动态效果时使用静态封面。")}</p>
-        <p className="setting-hint">{t("动态图最长边 512px；WebM 最长 30 秒。")}</p>
+        <p className="setting-hint">{t("动态图最多 1600 万像素，最长边 8192px；WebM 最长 30 秒。")}</p>
       </> : <><div className="status-icon-crop-layout">
         <canvas className="status-icon-crop" ref={mountStage} width={640} height={640} tabIndex={0} role="group" aria-label={t("图片裁剪区域，方向键移动，Shift 加速，Home 居中")}
           onKeyDown={e => { if (busy) return; if (e.key === "Home") { e.preventDefault(); update({ x: media.width/2, y: media.height/2, zoom: 1 }); } else if (["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(e.key)) { e.preventDefault(); e.stopPropagation(); const step = cropBounds(media.width,media.height,crop).size/240*(e.shiftKey?10:1); update({ ...crop, x:crop.x+(e.key==="ArrowLeft"?step:e.key==="ArrowRight"?-step:0), y:crop.y+(e.key==="ArrowUp"?step:e.key==="ArrowDown"?-step:0) }); } }}

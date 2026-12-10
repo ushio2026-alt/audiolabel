@@ -37,6 +37,7 @@ struct Runtime {
     project: Project,
     database: Database,
     loaded: Option<(String, AudioData)>,
+    file_level: playback::FileLevel,
     analyzer: Option<Arc<Mutex<audiolabel_core::analysis::Analyzer>>>,
     audio_cache: Arc<Mutex<AudioCache>>,
     config_dir: PathBuf,
@@ -73,6 +74,8 @@ struct Bootstrap {
     template_bound: bool,
     io_capabilities: config::IoCapabilities,
     platform: &'static str,
+    architecture: &'static str,
+    debug_build: bool,
     config: Value,
     template: Template,
     config_path: String,
@@ -87,6 +90,7 @@ struct Bootstrap {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Opened {
+    file_level: playback::FileLevel,
     annotation_modified_ms: Option<u64>,
     audio: AudioSnapshot,
     document: Option<Document>,
@@ -161,6 +165,8 @@ async fn bootstrap(state: tauri::State<'_, State>, migration: tauri::State<'_, t
             template_bound: r.template_bound,
             io_capabilities,
             platform: std::env::consts::OS,
+            architecture: std::env::consts::ARCH,
+            debug_build: cfg!(debug_assertions),
             migration_recovery,
             config: r.config.clone(),
             template: r.template.clone(),
@@ -429,8 +435,10 @@ async fn open_audio(state: tauri::State<'_, State>, file_id: String) -> Result<O
         };
         r.database.record_visit(&file_id)?;
         r.analyzer = Some(analyzer);
+        r.file_level = playback::FileLevel::from_snapshot(generation, &snapshot);
         r.loaded = Some((file_id, audio));
         Ok(Opened {
+            file_level: r.file_level,
             annotation_modified_ms: r.project.annotation_files().resolve(&expected_path).ok().and_then(|path| audiolabel_core::annotation_dates::modified_ms(&path)),
             audio: snapshot,
             document,
@@ -718,25 +726,26 @@ async fn play_audio(
     if channels.as_ref().is_some_and(Vec::is_empty) {
         return Err(AppError::new("NoChannelsSelected", "请至少选择一个通道后播放。"));
     }
-    let audio = {
+    let (audio, level) = {
         let runtime = state
             .runtime
             .lock()
             .map_err(|_| AppError::new("Runtime", "运行状态不可用"))?;
         let _migration_guard=audiolabel_core::template_migration::read_guard(&runtime.config_dir)?;
-        runtime
+        let audio = runtime
             .loaded
             .as_ref()
             .filter(|(id, _)| *id == file_id)
             .ok_or_else(|| AppError::new("StaleSession", "音频尚未加载"))?
             .1
-            .clone()
+            .clone();
+        (audio, runtime.file_level)
     };
     let player = state.player.clone();
     state
         .device_tasks
         .spawn(0, Priority::Foreground, move |_| {
-            player.play(audio, start, end, channels.unwrap_or_default())
+            player.play(audio, level, start, end, channels.unwrap_or_default())
         })?
         .await
 }
@@ -1170,6 +1179,7 @@ fn main() {
                 project: Project::with_annotation_files(annotation_files),
                 database: Database::open(&data_dir.join("index.sqlite3"))?,
                 loaded: None,
+                file_level: Default::default(),
                 analyzer: None,
                 audio_cache: Arc::new(Mutex::new(AudioCache::default())),
                 config_dir,

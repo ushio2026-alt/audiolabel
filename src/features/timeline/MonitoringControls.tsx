@@ -21,8 +21,9 @@ import {
   Slider,
   Tooltip,
 } from "../../components/ui/controls";
-import { ListeningSession } from "./listening-session";
-import type { PlaybackMix } from "../../lib/contracts";
+import { ListeningSession, maxGainDb } from "./listening-session";
+import { Button } from "../../components/ui/button";
+import type { Opened, PlaybackMix } from "../../lib/contracts";
 export type MonitoringHandle = {
   toggleMute: () => void;
   openSpeed: () => void;
@@ -32,10 +33,12 @@ export type MonitoringHandle = {
 export function MonitoringControls({
   ref,
   session,
-  onAudioPreferences,
+  onAudioPreferences, fileLevel, selection,
 }: {
   ref?: Ref<MonitoringHandle>;
   session: ListeningSession;
+  fileLevel?: Opened["fileLevel"];
+  selection: [number, number];
   onAudioPreferences: () => void;
 }) {
   const audioSettings = useRef<AudioSettingsHandle>(null);
@@ -48,6 +51,17 @@ export function MonitoringControls({
     session.start();
     return () => session.dispose();
   }, [session]);
+  const [start, end] = selection;
+  const generation = fileLevel?.generation ?? 0;
+  useEffect(() => {
+    if (!value.selectionOnly) return;
+    const current = session.getSnapshot().value;
+    if (current.selectionGeneration !== generation || current.selection?.[0] !== start || current.selection?.[1] !== end)
+      session.update({ selectionGeneration: generation, selection: [start, end] });
+  }, [session, value.selectionOnly, generation, start, end]);
+  const headroom = fileLevel && fileLevel.peak > 0 ? -20 * Math.log10(fileLevel.peak) : undefined;
+  const applied = headroom === undefined ? value.gainDb : value.fullScale ? headroom
+    : value.protectClipping ? Math.min(headroom, value.gainDb) : value.gainDb;
   useNotice(error, "error", "monitor-error");
   const update = (patch: Partial<PlaybackMix>) => session.update(patch);
   useImperativeHandle(ref, () => ({
@@ -95,18 +109,31 @@ export function MonitoringControls({
         <p className="muted">{t("改变速度同时改变音高。")}</p>
       </Popover>
       <div className="monitor-parameter">
-        <Volume2 size={13} aria-hidden="true" />
+        <Popover label={t("输出增益设置")} className="monitor-gain-settings" trigger={<Volume2 size={15} />}>
+          <strong>{t("输出增益")}</strong>
+          <label>{t("增益作用范围")}
+            <Select label={t("增益作用范围")} value={value.selectionOnly ? "selection" : "file"}
+              options={[{ value: "file", label: t("全文件") }, { value: "selection", label: t("当前选区") }]}
+              onChange={scope => update({ selectionOnly: scope === "selection", selectionGeneration: generation, selection: [start, end] })} />
+          </label>
+          {value.selectionOnly && end <= start && <p className="muted">{t("请先框选应用增益的时间范围。")}</p>}
+          <p>{t("文件峰值余量")} <b>{headroom === undefined ? t(fileLevel ? "静音文件" : "未知") : `${headroom.toFixed(1)} dB`}</b></p>
+          <GainSwitch label={t("满幅播放")} checked={!!value.fullScale} change={fullScale => update({ fullScale })} />
+          <GainSwitch label={t("截幅时回退至满幅")} checked={!!value.protectClipping} change={protectClipping => update({ protectClipping })} />
+          <p className="muted">{t("以文件各通道的最高采样峰值为准。")}</p>
+          {headroom !== undefined && (!value.selectionOnly || end > start) && <p>{t("范围内实际增益")} <b>{applied.toFixed(1)} dB</b></p>}
+        </Popover>
         <Knob
           shortcuts={["gainDown", "gainUp"]}
           label={t("输出增益")}
           valueText={`${value.gainDb > 0 ? "+" : ""}${value.gainDb} dB`}
           value={value.gainDb}
           min={-36}
-          max={12}
+          max={maxGainDb}
           step={1}
-          onChange={(gainDb) => update({ gainDb })}
+          onChange={(gainDb) => update({ gainDb, fullScale: false })}
         />
-        <output className="gain-readout">
+        <output className="gain-readout" onDoubleClick={() => update({ gainDb: 0, fullScale: false })}>
           {value.gainDb > 0 ? "+" : ""}
           {value.gainDb} dB
         </output>
@@ -127,7 +154,7 @@ export function MonitoringControls({
           step={0.05}
           onChange={(pan) => update({ pan })}
         />
-        <output className="pan-readout">
+        <output className="pan-readout" onDoubleClick={() => update({ pan: 0 })}>
           {Math.abs(value.pan) < 0.01
             ? "C"
             : `${value.pan < 0 ? "L" : "R"}${Math.round(Math.abs(value.pan) * 100)}`}
@@ -138,6 +165,11 @@ export function MonitoringControls({
       </span>
     </div>
   );
+}
+function GainSwitch({ label, checked, change }: { label: string; checked: boolean; change: (value: boolean) => void }) {
+  return <Button variant="ghost" role="switch" aria-checked={checked} className="monitor-switch" onClick={() => change(!checked)}>
+    {label}<span aria-hidden="true" />
+  </Button>;
 }
 /** Delay only the decoration; synchronization itself is already running. */
 function PendingIndicator() {
@@ -171,7 +203,7 @@ function Knob({
     <Tooltip
       content={
         <>
-          {label} {valueText}{" "}
+          {label} {valueText} · {t("双击归零")}{" "}
           <ShortcutKeys binding={useShortcut(shortcuts[0])} />
           <ShortcutKeys binding={useShortcut(shortcuts[1])} />
         </>
@@ -179,6 +211,7 @@ function Knob({
     >
       <div
         className="knob"
+        onDoubleClick={() => onChange(0)}
         style={
           {
             "--knob-angle": `${-135 + ((value - min) / (max - min)) * 270}deg`,

@@ -26,7 +26,7 @@ import {
   KeyboardActions,
   ShortcutProvider,
 } from "./features/shortcuts/ShortcutContext";
-import { ListeningSession } from "./features/timeline/listening-session";
+import { ListeningSession, maxGainDb } from "./features/timeline/listening-session";
 import { updatePlaybackView } from "./features/timeline/playback-view";
 import { HoverCard } from "./components/ui/hover-card";
 import { t, useLocale } from "./lib/i18n";
@@ -624,7 +624,7 @@ export default function App() {
           label: t(exportingAnnotations ? "正在导出…" : "导出"), action: () => {},
           disabled: !native || locked || !tab?.files.length || exportingAnnotations,
           children: [
-            { id: "exportSavedAnnotations", label: t("新增标注文件"), action: () => void exportWorkspace("saved") },
+            { id: "exportSavedAnnotations", label: t("新增或编辑过的标注文件"), action: () => void exportWorkspace("saved") },
             { id: "exportAllAnnotations", label: t("所有标注文件"), action: () => void exportWorkspace("all") },
           ],
         },
@@ -1049,14 +1049,14 @@ export default function App() {
         id: "gainUp",
         label: t("提高输出增益"),
         action: () =>
-          adjustMix((v) => ({ gainDb: Math.min(12, v.gainDb + 1) })),
+          adjustMix((v) => ({ fullScale: false, gainDb: Math.min(maxGainDb, v.gainDb + 1) })),
         disabled: !ready,
       },
       {
         id: "gainDown",
         label: t("降低输出增益"),
         action: () =>
-          adjustMix((v) => ({ gainDb: Math.max(-36, v.gainDb - 1) })),
+          adjustMix((v) => ({ fullScale: false, gainDb: Math.max(-36, v.gainDb - 1) })),
         disabled: !ready,
       },
       {
@@ -1076,7 +1076,7 @@ export default function App() {
       {
         id: "resetMix",
         label: t("重置输出增益和声像"),
-        action: () => listening.update({ gainDb: 0, pan: 0 }),
+        action: () => listening.update({ gainDb: 0, pan: 0, fullScale: false }),
         disabled: !ready,
       },
     );
@@ -1473,6 +1473,8 @@ export default function App() {
                           </IconButton>
                           <span className="toolbar-separator" />
                           <MonitoringControls
+                            fileLevel={opened.fileLevel}
+                            selection={selection}
                             onAudioPreferences={() => { setSettingsPage("audio"); setSettings(true); }}
                             ref={monitoring}
                             session={listening}

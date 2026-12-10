@@ -60,7 +60,7 @@ fn main() {
     for start in [0.0, 8.0, 1.5] {
         let now = Instant::now();
         player
-            .play(source.clone(), start, start + 3.0, vec![])
+            .play(source.clone(), playback::FileLevel::default(), start, start + 3.0, vec![])
             .unwrap();
         let ack = now.elapsed().as_secs_f64() * 1000.0;
         let mut position = start;
@@ -86,7 +86,7 @@ fn main() {
         player.stop().unwrap();
     }
     for _ in 0..12 {
-        player.play(source.clone(), 0.0, 3.0, vec![]).unwrap();
+        player.play(source.clone(), playback::FileLevel::default(), 0.0, 3.0, vec![]).unwrap();
         player.stop().unwrap();
     }
     std::thread::sleep(Duration::from_millis(100));

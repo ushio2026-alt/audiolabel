@@ -313,6 +313,7 @@ const demo: DesktopClient = {
     };
     return {
       annotationModifiedMs: annotationDates.get(fileId) ?? null,
+      fileLevel: { generation: 0, peak: peaks.reduce((max, [low, high]) => Math.max(max, -low, high), 0) },
       audio: {
         sampleRate: 48000,
         channels: 1,

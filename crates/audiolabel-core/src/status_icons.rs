@@ -9,6 +9,12 @@ const LIMIT: usize = 15 * 1024 * 1024;
 fn invalid(message: &str) -> AppError {
     AppError::new("InvalidStatusIcon", message)
 }
+fn dimensions(width: u64, height: u64) -> Result<()> {
+    if width == 0 || height == 0 || width > 8192 || height > 8192 || width * height > 16_000_000 {
+        return Err(invalid("图片尺寸超过限制：最长边 8192px，总像素不超过 1600 万。"));
+    }
+    Ok(())
+}
 fn kind(bytes: &[u8]) -> Result<&'static str> {
     if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         validate_gif(bytes)?;
@@ -52,9 +58,7 @@ fn validate_gif(bytes: &[u8]) -> Result<()> {
     let mut at = 6;
     let screen = take(bytes, &mut at, 7)?;
     let (width, height) = (word(screen), word(&screen[2..]));
-    if width == 0 || height == 0 || width > 512 || height > 512 {
-        return Err(invalid("动态图最长边不能超过 512px"));
-    }
+    dimensions(width as u64, height as u64)?;
     let global_palette = screen[4] & 0x80 != 0;
     if global_palette {
         take(bytes, &mut at, 3 * (1 << ((screen[4] & 7) + 1)))?;
@@ -190,15 +194,12 @@ fn validate_webm(bytes: &[u8]) -> Result<()> {
     };
     scan(bytes, 0, &mut meta)?;
     let seconds = meta.duration * meta.scale as f64 / 1_000_000_000.;
-    if meta.width == 0
-        || meta.height == 0
-        || meta.width > 512
-        || meta.height > 512
-        || !seconds.is_finite()
+    dimensions(meta.width, meta.height)?;
+    if !seconds.is_finite()
         || seconds <= 0.0
         || seconds > 30.0
     {
-        return Err(invalid("WebM 最长边不能超过 512px，时长不能超过 30 秒。"));
+        return Err(invalid("WebM 时长不能超过 30 秒。"));
     }
     Ok(())
 }
@@ -310,6 +311,18 @@ mod tests {
                 .count(),
             1
         );
+    }
+    #[test]
+    fn accepts_large_animation_canvases_within_the_shared_pixel_budget() {
+        let root = tempfile::tempdir().unwrap();
+        let mut gif = GIF.to_vec();
+        gif[6..8].copy_from_slice(&1920u16.to_le_bytes());
+        gif[8..10].copy_from_slice(&1080u16.to_le_bytes());
+        let id = import(root.path(), &gif).unwrap();
+        assert_eq!(read(root.path(), &id).unwrap(), gif);
+        gif[6..8].copy_from_slice(&8192u16.to_le_bytes());
+        gif[8..10].copy_from_slice(&8192u16.to_le_bytes());
+        assert!(import(root.path(), &gif).is_err());
     }
     #[test]
     fn accepts_local_palettes_and_animation_extensions() {

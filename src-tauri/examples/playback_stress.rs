@@ -27,7 +27,7 @@ fn main() {
             serde_json::json!({"event":"begin","name":format!("playback_{name}")})
         );
         let start = Instant::now();
-        player.play(audio, 0.0, 10.0, vec![]).unwrap();
+        player.play(audio, playback::FileLevel::default(), 0.0, 10.0, vec![]).unwrap();
         let ack_ms = start.elapsed().as_secs_f64() * 1000.0;
         let mut polls = 0;
         let mut position = 0.0;

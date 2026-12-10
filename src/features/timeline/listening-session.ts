@@ -1,7 +1,11 @@
 import type { DesktopClient, PlaybackMix } from "../../lib/contracts";
 import { LatestRequest } from "./model";
+export const maxGainDb = 60;
 export const defaultMix: PlaybackMix = {
   gainDb: 0,
+  protectClipping: true,
+  fullScale: false,
+  selectionOnly: false,
   pan: 0,
   speed: 1,
   muted: false,
@@ -48,7 +52,7 @@ export class ListeningSession {
     if (
       ![value.gainDb, value.pan, value.speed].every(Number.isFinite) ||
       value.gainDb < -36 ||
-      value.gainDb > 12 ||
+      value.gainDb > maxGainDb ||
       Math.abs(value.pan) > 1 ||
       value.speed < 0.25 ||
       value.speed > 2

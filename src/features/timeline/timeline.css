@@ -966,3 +966,35 @@
   pointer-events: auto;
   cursor: default;
 }
+
+.popover-content.monitor-gain-settings {
+  display: grid;
+  gap: 8px;
+  width: min(270px, calc(100vw - 24px));
+}
+.monitor-gain-settings label, .monitor-gain-settings p:not(.muted), .button.monitor-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.monitor-gain-settings .select-trigger { width: auto; }
+.button.monitor-switch { padding-inline: 0; width: 100%; }
+.monitor-switch > span {
+  display: flex;
+  align-items: center;
+  width: 28px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 10px;
+  background: var(--border);
+}
+.monitor-switch > span::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text);
+}
+.monitor-switch[aria-checked="true"] > span { justify-content: flex-end; background: var(--accent); }
+.monitor-switch[aria-checked="true"] > span::before { background: var(--surface); }

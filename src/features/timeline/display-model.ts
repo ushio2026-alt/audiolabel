@@ -1,5 +1,6 @@
 import { axisDivisions, axisTickGap } from "./axis-ticks";
 import { fractionAt, type Range } from "./model";
+export const fftWindowSizes = [256, 512, 1024, 2048, 4096, 8192, 16384] as const;
 export type DisplaySettings = {
   channelDividerColor: string | null;
   viewDividerColor: string | null;
@@ -8,7 +9,7 @@ export type DisplaySettings = {
   playheadColor: string | null;
   selectionBoundaryColor: string | null;
   referenceLineColor: string | null;
-  fftSize: 1024 | 2048 | 4096 | 8192;
+  fftSize: (typeof fftWindowSizes)[number];
   waveColor: "green" | "cyan" | "purple" | "amber";
   frequencyScale: "linear" | "log" | "mel";
   minFrequency: number;

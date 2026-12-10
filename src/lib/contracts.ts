@@ -147,6 +147,8 @@ export type Boot = {
   ioCapabilities?: import("./io-concurrency").IoCapabilities;
   migrationRecovery?: string | null;
   activity?: AnnotationActivity[];
+  architecture?: string;
+  debugBuild?: boolean;
   platform?: "macos" | "windows" | "linux" | "browser";
   config: AppConfig;
   template: Template;
@@ -189,12 +191,18 @@ export type AudioSnapshot = {
   };
 };
 export type Opened = {
+  fileLevel?: { generation: number; peak: number };
   annotationModifiedMs?: number | null;
   audio: AudioSnapshot;
   document: LabelDocument | null;
   documentError: string | null;
 };
 export type PlaybackMix = {
+  fullScale?: boolean;
+  protectClipping?: boolean;
+  selectionOnly?: boolean;
+  selectionGeneration?: number;
+  selection?: [number, number];
   gainDb: number;
   pan: number;
   speed: number;

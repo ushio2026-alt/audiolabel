@@ -266,10 +266,10 @@ impl Analyzer {
             zero_padding,
         } = request;
         check()?;
-        if ![1024, 2048, 4096, 8192].contains(&window_size) || ![1, 2].contains(&zero_padding) {
+        if ![256, 512, 1024, 2048, 4096, 8192, 16384].contains(&window_size) || ![1, 2].contains(&zero_padding) {
             return Err(AppError::new(
                 "InvalidFFT",
-                "FFT 窗口必须为 1024、2048、4096 或 8192，补零倍数必须为 1 或 2",
+                "FFT 窗口必须为 256 至 16384 之间的二次幂，补零倍数必须为 1 或 2",
             ));
         }
         if !start.is_finite()
@@ -631,7 +631,7 @@ mod tests {
         let mut samples = vec![0.0; 32000];
         samples[16000] = 1.0;
         let audio = signal(samples);
-        for size in [1024, 2048, 4096, 8192] {
+        for size in [256, 512, 1024, 2048, 4096, 8192, 16384] {
             let result = analyze(&audio, 0.90001, 1.10003, 700, true, Some(size)).unwrap();
             assert!(result.peaks.iter().any(|p| p[1] == 1.0));
             let s = result.spectrum.unwrap();
