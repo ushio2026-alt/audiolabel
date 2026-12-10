@@ -67,6 +67,32 @@ pub struct FilePreview {
     pub path: String,
     pub exists: bool,
     pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub table: Option<PreviewTable>,
+}
+#[derive(Debug, Serialize)]
+pub struct PreviewTable {
+    pub headers: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+}
+fn preview_table(path: &Path, content: &str) -> Option<PreviewTable> {
+    let delimiter = match Format::from_path(path).ok()? {
+        Format::Csv => b',',
+        Format::Tsv | Format::Txt => b'\t',
+        Format::Json => return None,
+    };
+    let mut reader = csv::ReaderBuilder::new().delimiter(delimiter).from_reader(content.as_bytes());
+    let header = reader.headers().ok()?;
+    if header.len() < 2 || header.len() > MAX_FIELDS ||
+       header.iter().any(|cell| cell.trim().is_empty() || cell.trim().parse::<f64>().is_ok()) ||
+       header.iter().collect::<HashSet<_>>().len() != header.len() { return None; }
+    let headers = header.iter().map(str::to_owned).collect::<Vec<_>>();
+    let mut rows = Vec::new();
+    for record in reader.records() {
+        if rows.len() >= MAX_ROWS || (rows.len() + 1) * headers.len() > MAX_CELLS { return None; }
+        rows.push(record.ok()?.iter().map(str::to_owned).collect());
+    }
+    Some(PreviewTable { headers, rows })
 }
 
 /// Read the saved source verbatim, including invalid TSV and historical columns.
@@ -79,6 +105,7 @@ pub fn preview_at(path: &Path) -> Result<FilePreview> {
         path: path.to_string_lossy().into_owned(),
         exists: false,
         content: String::new(),
+        table: None,
     };
     let file = match std::fs::File::open(path) {
         Ok(file) => file,
@@ -93,6 +120,7 @@ pub fn preview_at(path: &Path) -> Result<FilePreview> {
     }
     result.content = String::from_utf8(payload)
         .map_err(|_| AppError::new("InvalidDocument", "标注文件不是有效 UTF-8"))?;
+    result.table = preview_table(path, &result.content);
     result.exists = true;
     Ok(result)
 }
@@ -771,6 +799,22 @@ mod tests {
             for key in plan.added_fields { assert_eq!(actual.rows[0][&key], t.fields.iter().find(|f| f.key == key).unwrap().default); }
             assert!(repair_at(&path, &t, &plan.revision).is_err());
         }
+    }
+    #[test]
+    fn table_preview_uses_actual_headers_and_quoted_records_without_altering_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("audio.csv");
+        let source = "\u{feff}start_sec,end_sec,extra\r\n0,1,\"a,b\nsecond\"\r\n1,2,\r\n";
+        std::fs::write(&path, source).unwrap();
+        let preview = preview_at(&path).unwrap();
+        let table = preview.table.unwrap();
+        assert_eq!(table.headers, ["start_sec", "end_sec", "extra"]);
+        assert_eq!(table.rows[0][2], "a,b\nsecond");
+        assert_eq!(table.rows[1][2], "");
+        assert_eq!(preview.content, source);
+        assert!(preview_table(&path, "0,1,abc\n1,2,def").is_none());
+        assert!(preview_table(&path, "a,b\n1,2,3").is_none());
+        assert!(preview_table(Path::new("audio.txt"), "start_sec\tend_sec\n").unwrap().rows.is_empty());
     }
     #[test]
     fn preview_reads_saved_bytes_without_parsing_or_rewriting() {

@@ -17,6 +17,8 @@ export function AnnotationFilePreview({
   read?: DesktopClient["previewLabels"];
 }) {
   useLocale();
+  const [view, setView] = useState<"source" | "table">("source");
+  const [page, setPage] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<
     | { fileId: string; status: "loading" }
@@ -25,6 +27,7 @@ export function AnnotationFilePreview({
   >({ fileId, status: "loading" });
   useEffect(() => {
     let disposed = false;
+    setPage(0);
     setState({ fileId, status: "loading" });
     void read(fileId).then(
       (value) => {
@@ -79,10 +82,26 @@ export function AnnotationFilePreview({
           ) : current.value.content === "" ? (
             <p role="status">{t("标注文件为空。")}</p>
           ) : (
-            <pre className="annotation-preview-source" tabIndex={0}
+            <>
+            {current.value.table && <div className="preview-view" role="group" aria-label={t("预览方式")}>
+              <Button size="small" variant="outline" aria-pressed={view === "source"} onClick={() => setView("source")}>{t("原文")}</Button>
+              <Button size="small" variant="outline" aria-pressed={view === "table"} onClick={() => setView("table")}>{t("表格")}</Button>
+            </div>}
+            {view === "table" && current.value.table ? <>
+              <div className="preview-table-scroll" tabIndex={0}><table aria-label={t("标注表格预览")}>
+                <thead><tr>{current.value.table.headers.map(header => <th key={header} scope="col">{header}</th>)}</tr></thead>
+                <tbody>{current.value.table.rows.slice(page * 50, (page + 1) * 50).map((row, i) => <tr key={i}>{row.map((value, col) => <td key={col}>{value}</td>)}</tr>)}</tbody>
+              </table></div>
+              {current.value.table.rows.length > 50 && <div className="preview-view">
+                <Button size="small" variant="outline" disabled={!page} onClick={() => setPage(page - 1)}>{t("上一页")}</Button>
+                <span>{page + 1} / {Math.ceil(current.value.table.rows.length / 50)}</span>
+                <Button size="small" variant="outline" disabled={(page + 1) * 50 >= current.value.table.rows.length} onClick={() => setPage(page + 1)}>{t("下一页")}</Button>
+              </div>}
+            </> : <pre className="annotation-preview-source" tabIndex={0}
               aria-label={t("标注文件原文")}>
               {current.value.content}
-            </pre>
+            </pre>}
+            </>
           )}
         </>
       )}

@@ -642,3 +642,12 @@
 
 .template-default .template-group { border: 0; padding: 0; }
 .template-default { display: grid; gap: 8px; min-width: 0; }
+
+.json-editor { display: block; position: relative; flex: 1; min-height: 100px; background: var(--input-surface); border-radius: 4px; }
+.template-manager .json-editor .template-json { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; box-sizing: border-box; padding: 8px; border: 1px solid transparent; font: inherit; font-family: var(--font-mono, monospace); line-height: 1.5; letter-spacing: normal; tab-size: 2; white-space: pre; overflow: scroll; }
+.json-editor .json-highlight { pointer-events: none; color: var(--text); }
+.template-manager .json-editor .json-input { background: transparent; color: transparent; caret-color: var(--text); border-color: var(--border); }
+.json-editor .json-key { color: var(--annotation-label-1-fg); }
+.json-editor .json-string { color: var(--accent); }
+.json-editor .json-number, .json-editor .json-literal { color: var(--warning); }
+@media (forced-colors: active) { .json-editor .json-highlight { visibility: hidden; } .template-manager .json-editor .json-input { color: CanvasText; } }

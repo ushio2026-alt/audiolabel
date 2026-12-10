@@ -1,3 +1,4 @@
+import { TemplateJsonEditor } from "./TemplateJsonEditor";
 import { KeyboardActions } from "../shortcuts/ShortcutContext";
 import { useFieldDrag } from "./use-field-drag";
 import { t, useLocale } from "../../lib/i18n";
@@ -1034,13 +1035,7 @@ export function TemplateManager({
           <TabsContent value="json" asChild>
             <label className="template-json-label">
               <span>{t("JSON 配置")}</span>
-              <Textarea
-                aria-label={t("模板 JSON")}
-                className="template-json"
-                spellCheck={false}
-                value={json}
-                onChange={(e) => setJson(e.target.value)}
-              />
+              <TemplateJsonEditor value={json} onChange={setJson} />
             </label>
           </TabsContent>
           </Tabs>

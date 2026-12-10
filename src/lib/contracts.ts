@@ -176,7 +176,7 @@ export type FileItem = {
   } | null;
 };
 export type LabelDocument = { fields: string[]; rows: Row[]; revision: string };
-export type LabelFilePreview = { path: string; exists: boolean; content: string };
+export type LabelFilePreview = { path: string; exists: boolean; content: string; table?: { headers: string[]; rows: string[][] } };
 export type AudioSnapshot = {
   sampleRate: number;
   channels: number;
