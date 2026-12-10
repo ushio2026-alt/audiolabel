@@ -44,6 +44,8 @@ fn main() {
             "play_audio",
             "stop_audio",
             "playback_status",
+            "measure_rms",
+            "cancel_rms",
             "measure_selection_peak",
             "configure_playback",
             "audio_devices",

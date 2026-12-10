@@ -191,6 +191,7 @@ export type AudioSnapshot = {
     warning?: string;
   };
 };
+export type RmsMeasurement = { frames: number; levels: number[]; combined: number };
 export type Opened = {
   fileLevel?: { generation: number; peak: number };
   annotationModifiedMs?: number | null;
@@ -294,6 +295,7 @@ export interface DesktopClient {
   ): Promise<void>;
   stop(): Promise<void>;
   playback(): Promise<Playback>;
+  measureRms(generation: number, selection: [number, number], channels: number[], signal: AbortSignal): Promise<RmsMeasurement>;
   measureSelectionPeak(generation: number, selection: [number, number]): Promise<number | null>;
   configurePlayback(value: PlaybackMix): Promise<void>;
   saveConfig(value: AppConfig): Promise<{ files?: FileItem[]; document?: LabelDocument } | void>;

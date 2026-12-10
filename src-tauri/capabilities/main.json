@@ -47,6 +47,8 @@
     "allow-play-audio",
     "allow-stop-audio",
     "allow-playback-status",
+    "allow-measure-rms",
+    "allow-cancel-rms",
     "allow-measure-selection-peak",
     "allow-configure-playback",
     "allow-save-configuration",

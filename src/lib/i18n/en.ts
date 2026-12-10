@@ -1,4 +1,12 @@
 export const english: Record<string, string> = {
+  "单声道": "Mono",
+  "测量 RMS": "Measure RMS",
+  "请先框选要测量的时间范围。": "Select a time range to measure.",
+  "请在桌面应用中打开音频以测量 RMS。": "Open audio in the desktop app to measure RMS.",
+  "请至少选择一个通道。": "Select at least one channel.",
+  "选区内没有采样帧。": "The selection contains no sample frames.",
+  "{0}–{1} 秒 · {2} 帧": "{0}–{1} s · {2} frames",
+  "所选通道综合": "Combined channels",
   "输出增益设置": "Output gain settings",
   "增益作用范围": "Apply gain to",
   "全文件": "Entire file",

@@ -59,6 +59,7 @@ struct State {
     repair_runs: Arc<repair_batch::Registry>,
     open_generation: Arc<std::sync::atomic::AtomicU64>,
     selection_peak_generation: Arc<AtomicU64>,
+    rms_request: Arc<AtomicU64>,
     analysis_generation: Arc<std::sync::atomic::AtomicU64>,
     _log_guard: tracing_appender::non_blocking::WorkerGuard,
 }
@@ -382,6 +383,7 @@ async fn clear_recent_sources(state: tauri::State<'_, State>) -> Result<()> {
 #[tauri::command]
 async fn open_audio(state: tauri::State<'_, State>, file_id: String) -> Result<Opened> {
     state.player.stop()?;
+    state.rms_request.store(0, Ordering::SeqCst);
     state.selection_peak_generation.fetch_add(1, Ordering::SeqCst);
     state.analysis_generation.fetch_add(1, Ordering::SeqCst);
     let generation = state.open_generation.fetch_add(1, Ordering::SeqCst) + 1;
@@ -776,6 +778,32 @@ async fn select_audio_device(state: tauri::State<'_, State>, id: Option<String>)
 fn stop_audio(state: tauri::State<'_, State>) -> Result<()> {
     state.player.stop()
 }
+#[tauri::command]
+fn cancel_rms(state: tauri::State<'_, State>, request_id: u64) {
+    let _ = state.rms_request.compare_exchange(request_id, 0, Ordering::SeqCst, Ordering::SeqCst);
+}
+
+#[tauri::command]
+async fn measure_rms(state: tauri::State<'_, State>, generation: u64, selection: [f64; 2], channels: Vec<usize>,
+    request_id: u64, on_started: tauri::ipc::Channel<()>) -> Result<audiolabel_core::rms::RmsMeasurement> {
+    let active = state.rms_request.clone();
+    let audio = {
+        let r = state.runtime.lock().map_err(|_| AppError::new("Runtime", "运行状态不可用"))?;
+        let (_, audio) = r.loaded.as_ref().filter(|_| r.file_level.generation == generation)
+            .ok_or_else(|| AppError::new("StaleSession", "请重新打开要分析的音频"))?;
+        active.store(request_id, Ordering::SeqCst);
+        audio.clone()
+    };
+    on_started.send(()).map_err(|_| AppError::new("Cancelled", "测量已取消"))?;
+    state.audio_tasks.spawn(0, Priority::Foreground, move |ctx| {
+        audiolabel_core::rms::measure(&audio, selection, &channels, &|| {
+            ctx.checkpoint()?;
+            if active.load(Ordering::SeqCst) == request_id { Ok(()) }
+            else { Err(AppError::new("Cancelled", "测量已取消")) }
+        })
+    })?.await
+}
+
 #[tauri::command]
 async fn measure_selection_peak(state: tauri::State<'_, State>, generation: u64, selection: [f64; 2]) -> Result<Option<f32>> {
     let epoch = state.selection_peak_generation.clone();
@@ -1230,6 +1258,7 @@ fn main() {
                 repair_preflight_tasks: background_tasks.group(limits.repair_preflight_concurrency)?,
                 repair_runs: Arc::new(repair_batch::Registry::default()),
                 open_generation: Arc::new(AtomicU64::new(0)),
+                rms_request: Arc::new(AtomicU64::new(0)),
                 selection_peak_generation: Arc::new(AtomicU64::new(0)),
                 analysis_generation: Arc::new(AtomicU64::new(0)),
                 statistics: audiolabel_core::statistics::Statistics::new(background_tasks.clone())?,
@@ -1277,6 +1306,8 @@ fn main() {
             play_audio,
             stop_audio,
             playback_status,
+            measure_rms,
+            cancel_rms,
             measure_selection_peak,
             configure_playback,
             audio_devices,

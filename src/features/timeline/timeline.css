@@ -739,7 +739,7 @@
 .plot-row .level-gutter > span {
   top: 0;
 }
-.channel-label .button:first-child {
+.channel-label .button:first-child, .channel-label .channel-select-all {
   width: auto;
   padding-inline: 3px;
 }
@@ -990,3 +990,9 @@
   border-top: 1px solid var(--border);
   font-variant-numeric: tabular-nums;
 }
+
+.rms-panel { display: grid; gap: 8px; }
+.rms-panel dl { margin: 0; font-variant-numeric: tabular-nums; }
+.rms-panel dl > div { display: flex; justify-content: space-between; gap: 12px; padding-block: 2px; }
+.rms-panel dd { margin: 0; }
+.rms-panel .rms-combined { margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border); }

@@ -75,6 +75,15 @@ it.each(["edit", "multichannel-edit", "channel-toggle", "reselect", "reselect-ca
       expect(selected()).toEqual([false, true, false, false]);
       await act(async () => channel(4).dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })));
       expect(selected()).toEqual([false, true, true, true]);
+      const floating = () => Array.from(host.querySelectorAll<HTMLButtonElement>(".channel-label .channel-select-all"));
+      expect(floating()).toHaveLength(4);
+      expect(floating().every(button => button.textContent === "全选")).toBe(true);
+      await act(async () => floating()[2].click());
+      expect(all().getAttribute("aria-pressed")).toBe("true");
+      expect(floating().every(button => button.textContent === "取消全选")).toBe(true);
+      await act(async () => floating()[0].click());
+      expect(selected()).toEqual([false, false, false, false]);
+      expect(floating().every(button => button.textContent === "全选")).toBe(true);
       expect(save).not.toHaveBeenCalled();
       return;
     }

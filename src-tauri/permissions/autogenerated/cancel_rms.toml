@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-cancel-rms"
+description = "Enables the cancel_rms command without any pre-configured scope."
+commands.allow = ["cancel_rms"]
+
+[[permission]]
+identifier = "deny-cancel-rms"
+description = "Denies the cancel_rms command without any pre-configured scope."
+commands.deny = ["cancel_rms"]

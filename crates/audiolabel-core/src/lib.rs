@@ -8,6 +8,7 @@ pub mod analysis_wire;
 pub mod annotation_files;
 pub mod audio;
 pub mod audio_cache;
+pub mod rms;
 pub mod config;
 pub mod checks;
 pub mod database;

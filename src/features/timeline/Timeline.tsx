@@ -5,6 +5,7 @@ import { ChannelLayout } from "./channel-layout";
 import { Dropdown } from "../../components/ui/Dropdown";
 import { ChevronDown, AudioWaveform, ChartNoAxesColumn, Rows2 } from "lucide-react";
 import { createPortal } from "react-dom";
+import { RmsControl } from "./RmsControl";
 import { ChannelSelectionControls } from "./ChannelSelectionControls";
 import { ReferenceLines, defaultReferences, type ReferenceSettings } from "./reference-lines";
 import { ReferenceOverlay } from "./ReferenceOverlay";
@@ -112,6 +113,7 @@ export type TimelineHandle = {
 export const Timeline = memo(function Timeline({
   fileId,
   channelControlsHost,
+  generation,
   onChannelsChange,
   annotationChannel = 1,
   referenceSettings = defaultReferences,
@@ -150,6 +152,7 @@ export const Timeline = memo(function Timeline({
   ref,
 }: {
   channelControlsHost?: HTMLElement | null;
+  generation?: number;
   onChannelsChange?: (channels: number[], fileId: string) => void;
   annotationChannel?: number;
   template: Template;
@@ -282,6 +285,11 @@ export const Timeline = memo(function Timeline({
     setChannelSelection(channels);
   };
   const selectChannels = (first: number, last: number) => updateChannels(channelLayout.range(first, last));
+  const allChannelsSelected = channelSelection.length === audio.channels;
+  const toggleAllChannels = () => {
+    void transport.stop(false);
+    updateChannels(channelSelectionRef.current.length === audio.channels ? [] : Array.from({ length: audio.channels }, (_, i) => i));
+  };
   const toggleChannel = (
     index: number,
     field: "mutedChannels" | "soloChannels",
@@ -539,10 +547,7 @@ export const Timeline = memo(function Timeline({
       "--reference-line": display.referenceLineColor ?? "var(--default-reference-line)",
     } as CSSProperties}>
       {audio.channels > 1 && channelControlsHost && createPortal(
-        <ChannelSelectionControls channels={channelSelection} channelCount={audio.channels} annotationChannel={annotationChannel} disabled={disabled} onSelectAll={() => {
-          void transport.stop(false);
-          updateChannels(channelSelectionRef.current.length === audio.channels ? [] : Array.from({ length: audio.channels }, (_, index) => index));
-        }} />,
+        <ChannelSelectionControls channels={channelSelection} channelCount={audio.channels} annotationChannel={annotationChannel} disabled={disabled} onSelectAll={toggleAllChannels} />,
         channelControlsHost,
       )}
       <Overview
@@ -842,6 +847,11 @@ export const Timeline = memo(function Timeline({
                     >
                       M
                     </Button>
+                    <Button size="small" variant="ghost" className="channel-select-all" disabled={disabled}
+                      aria-label={t(allChannelsSelected ? "取消全选" : "选择全部通道")}
+                      aria-pressed={allChannelsSelected} onClick={toggleAllChannels}>
+                      {t(allChannelsSelected ? "取消全选" : "全选")}
+                    </Button>
                     <Dropdown showShortcuts={false} label={t("通道 {0} 操作", [index + 1])} icon={<ChevronDown size={14} />} disabled={disabled}
                       items={[
                         { label: t("音轨上移"), disabled: channelViews.order[0] === index, action: () => channelLayout.move(index, "up") },
@@ -1002,6 +1012,7 @@ export const Timeline = memo(function Timeline({
         <div className="transport-group" role="group" aria-label={t("边界精听")}>
           <IconButton label={t("试听选区起点")} shortcutId="auditionStart" disabled={disabled || selection[1] <= selection[0]} onClick={() => void transport.audition(selection, "start", Number(boundaryPadding), channelSelectionRef.current)}><ArrowLeftFromLine size={15} /></IconButton>
           <IconButton label={t("试听选区终点")} shortcutId="auditionEnd" disabled={disabled || selection[1] <= selection[0]} onClick={() => void transport.audition(selection, "end", Number(boundaryPadding), channelSelectionRef.current)}><ArrowRightFromLine size={15} /></IconButton>
+          <RmsControl generation={disabled ? undefined : generation} selection={selection} channels={channelSelection} channelCount={audio.channels} />
           <Popover label={t("边界精听设置")} trigger={<Headphones size={15} />} className="boundary-audition">
             <p>{t("试听选区边界前后，不改变选区。循环使用工具栏的循环开关。")}</p>
             <label>{t("边界前后各")}<Select label={t("精听范围")} value={boundaryPadding} onChange={setBoundaryPadding} options={[

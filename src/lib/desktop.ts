@@ -19,6 +19,7 @@ import type {
   AppConfig,
   AnnotationExportProgress,
   RepairBatchItem,
+  RmsMeasurement,
   ImportProgress,
   FileItem,
   AnnotationActivity,
@@ -29,6 +30,8 @@ import type {
 } from "./contracts";
 
 export const native = isTauri();
+let rmsRequestId = 0;
+let rmsFinished = Promise.resolve();
 const nativeClient: DesktopClient = {
   planTemplateMigration: (workspace, fileIds, request) => invoke("plan_template_migration", { input: { workspace, fileIds, candidate: request.candidate ?? null, template: request.template ?? null, expectedRevision: request.expectedRevision, requestId:request.requestId??null } }),
   applyTemplateMigration: planId => invoke("apply_template_migration", { planId }),
@@ -92,6 +95,21 @@ const nativeClient: DesktopClient = {
     invoke("play_audio", { fileId, start, end, channels }),
   stop: () => invoke("stop_audio"),
   playback: () => invoke("playback_status"),
+  measureRms: (generation, selection, channels, signal) => {
+    // Finish cancellation before dispatching another scan on the same file.
+    const measurement = rmsFinished.then(async () => {
+      signal.throwIfAborted();
+      const requestId = ++rmsRequestId;
+      const cancel = () => { void invoke("cancel_rms", { requestId }).catch(() => {}); };
+      const onStarted = new Channel<null>();
+      onStarted.onmessage = () => { if (signal.aborted) cancel(); };
+      signal.addEventListener("abort", cancel);
+      try { return await invoke<RmsMeasurement>("measure_rms", { generation, selection, channels, requestId, onStarted }); }
+      finally { signal.removeEventListener("abort", cancel); onStarted.onmessage = () => {}; }
+    });
+    rmsFinished = measurement.then(() => {}, () => {});
+    return measurement;
+  },
   measureSelectionPeak: (generation, selection) => invoke("measure_selection_peak", { generation, selection }),
   configurePlayback: (value) => invoke("configure_playback", { value }),
   saveConfig: (value) => invoke("save_configuration", { value }),
@@ -354,6 +372,7 @@ const demo: DesktopClient = {
   saveConfig: async (value) => {
     if ((value.annotation?.format ?? "txt") !== "txt" || value.annotation?.directory || value.annotation?.saveDirectory || value.annotation?.readLocations?.some(location => location.directory || location.depth) || (value.annotation?.readLocations?.length ?? 1) !== 1) throw new Error("浏览器演示不支持标注文件格式与读取／保存目录，请在桌面应用中设置");
   },
+  measureRms: async () => { throw new Error("请在桌面应用中打开音频以测量 RMS。"); },
   measureSelectionPeak: async (_generation, [start, end]) => {
     const first = Math.max(0, Math.ceil(start * 48000));
     const last = Math.min(384000, Math.ceil(end * 48000));

@@ -1500,6 +1500,7 @@ export default function App() {
                             onWaveformVisibilityChange={setHasWaveform}
                             fileId={active.id}
                             channelControlsHost={channelControlsHost}
+                            generation={opened.fileLevel?.generation}
                             onChannelsChange={selectChannels}
                             annotationChannel={boot.config.annotation?.selectionChannel ?? 1}
                             listening={listening}
