@@ -19,6 +19,10 @@ pub struct Event {
     file_id: Option<String>,
     workspace_id: Option<String>,
     added: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    edited: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    deleted: Option<u32>,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -206,6 +210,8 @@ mod tests {
                 file_id: Some("same-file".into()),
                 workspace_id: Some(id.into()),
                 added: Some(1),
+                edited: Some(2),
+                deleted: Some(3),
             });
         }
         journal.save(r.clone()).unwrap();
@@ -214,6 +220,8 @@ mod tests {
         let loaded = journal.load().unwrap();
         assert_eq!(loaded[0].workspaces.len(), 2);
         assert_eq!(loaded[0].events.len(), 3);
+        assert_eq!(loaded[0].events[1].edited, Some(2));
+        assert_eq!(loaded[0].events[1].deleted, Some(3));
         assert_eq!(
             loaded[0].events[1].workspace_id.as_deref(),
             Some("window:a")

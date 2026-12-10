@@ -96,9 +96,9 @@ export class AnnotationSession {
   };
   private listeners = new Set<() => void>();
   private savedListeners = new Set<
-    (event: { fileId: string; added: number }) => void
+    (event: { fileId: string; added: number; edited?: number; deleted?: number }) => void
   >();
-  onSaved = (fn: (event: { fileId: string; added: number }) => void) => {
+  onSaved = (fn: (event: { fileId: string; added: number; edited?: number; deleted?: number }) => void) => {
     this.savedListeners.add(fn);
     return () => {
       this.savedListeners.delete(fn);
@@ -620,6 +620,7 @@ export class AnnotationSession {
       const result = await this.commit(
         rows,
         draft.index === null ? "新增标注" : `修改标注 ${draft.index + 1}`,
+        0, draft.index ?? undefined,
       );
       if (result.ok && draft.mode === "timing" && draft.index !== null) {
         const saved = this.state.opened!.document!.rows[draft.index];
@@ -691,7 +692,7 @@ export class AnnotationSession {
       );
       const rows = [...opened.document.rows];
       rows.splice(selected, 1, left, right);
-      return this.commit(rows, "按播放头拆分标注");
+      return this.commit(rows, "按播放头拆分标注", 0, selected);
     } catch (e) {
       return this.fail(e);
     }
@@ -710,6 +711,7 @@ export class AnnotationSession {
     rows: Row[],
     label: string,
     historyDirection: -1 | 0 | 1 = 0,
+    editedIndex?: number,
   ): Promise<Outcome> {
     const { active, opened } = this.state;
     if (!active || !opened?.document)
@@ -725,7 +727,13 @@ export class AnnotationSession {
         label,
       );
       // Emit only after durable label success; undo/redo never count as newly created work.
+      const after = result.document.rows;
+      const oldRow = editedIndex === undefined ? undefined : before[editedIndex];
+      const newRow = editedIndex === undefined ? undefined : after[editedIndex];
+      const edited = oldRow && newRow && Object.keys({ ...oldRow, ...newRow }).some(key => oldRow[key] !== newRow[key]);
       const savedEvent = {
+        ...(edited ? { edited: 1 } : {}),
+        ...(!historyDirection && after.length < before.length ? { deleted: before.length - after.length } : {}),
         fileId: active.id,
         added: historyDirection
           ? 0

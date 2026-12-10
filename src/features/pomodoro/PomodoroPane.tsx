@@ -80,7 +80,7 @@ export function focusNotice(
       ),
       description:
         (ordinal ? `${t("番茄钟 {0}", [ordinal])} · ` : "") +
-        t("已标注 {0} 个文件 · 新增 {1} 条标注", [count.files, count.added]),
+        t("{0} 个文件 · 新增 {1} · 编辑 {2} · 删除 {3}", [count.files, count.added, count.edited, count.deleted]),
     },
   );
 }
@@ -96,24 +96,15 @@ function Counts({
   compact?: boolean;
 }) {
   const count = useMemo(() => totals(records, from, to), [records, from, to]);
-  if (compact) return (
-    <span className="focus-counts-compact">
-      <span>{t("标注文件")} <strong>{count.files}</strong></span>{" · "}
-      <span>{t("新增标注数")} <strong>{count.added}</strong></span>
-    </span>
-  );
-  return (
-    <div className="focus-counts">
-      <div>
-        <strong>{count.files}</strong>
-        <span>{t("标注文件")}</span>
-      </div>
-      <div>
-        <strong>{count.added}</strong>
-        <span>{t("新增标注数")}</span>
-      </div>
-    </div>
-  );
+  const metrics = [
+    [t("标注文件"), count.files], [t("新增标注数"), count.added],
+    [t("编辑标注数"), count.edited], [t("删除标注数"), count.deleted],
+  ] as const;
+  if (compact) return <span className="focus-counts-compact">
+    {metrics.map(([label, value], i) => <span key={label}>{i > 0 && " · "}{label} <strong>{value}</strong></span>)}
+  </span>;
+  return <div className="focus-counts">{metrics.map(([label, value]) =>
+    <div key={label}><strong>{value}</strong><span>{label}</span></div>)}</div>;
 }
 function WorkspaceCounts({
   records,
@@ -142,7 +133,7 @@ function WorkspaceCounts({
             {index + 1}. {group.name}
           </span>{" · "}
           <small>
-            {t("{0} 个文件 · 新增 {1} 条", [group.files, group.added])}
+            {t("{0} 个文件 · 新增 {1} · 编辑 {2} · 删除 {3}", [group.files, group.added, group.edited, group.deleted])}
           </small>
         </div>
       ))}

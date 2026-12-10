@@ -9,6 +9,8 @@ export type FocusEvent = {
   fileId?: string;
   workspaceId?: string;
   added?: number;
+  edited?: number;
+  deleted?: number;
 };
 export type FocusRecord = {
   id: string;
@@ -64,7 +66,7 @@ export function byWorkspace(
 ) {
   const groups = new Map<
     string,
-    { id: string; name: string; files: Set<string>; added: number }
+    { id: string; name: string; files: Set<string>; added: number; edited: number; deleted: number }
   >();
   for (const record of records)
     for (const event of record.events) {
@@ -83,11 +85,15 @@ export function byWorkspace(
           name: record.workspaces?.[id] ?? record.workspaceName,
           files: new Set(),
           added: 0,
+          edited: 0,
+          deleted: 0,
         };
         groups.set(id, group);
       }
       group.files.add(event.fileId);
       group.added += event.added ?? 0;
+      group.edited += event.edited ?? 0;
+      group.deleted += event.deleted ?? 0;
     }
   return [...groups.values()].map((group) => ({
     ...group,
@@ -103,8 +109,10 @@ export function totals(
     (sum, group) => ({
       files: sum.files + group.files,
       added: sum.added + group.added,
+      edited: sum.edited + group.edited,
+      deleted: sum.deleted + group.deleted,
     }),
-    { files: 0, added: 0 },
+    { files: 0, added: 0, edited: 0, deleted: 0 },
   );
 }
 /** One independent clock; switching views does not change its lifetime. Saves are coalesced per record. */
@@ -315,6 +323,8 @@ export class PomodoroSession {
     workspace: { id: string; name: string } | undefined,
     fileId: string,
     added: number,
+    edited = 0,
+    deleted = 0,
   ) {
     this.tick();
     const r = this.state.active;
@@ -335,6 +345,8 @@ export class PomodoroSession {
           fileId,
           workspaceId,
           added: Math.max(0, added),
+          edited,
+          deleted,
         },
       ],
     });

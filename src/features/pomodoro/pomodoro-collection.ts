@@ -135,8 +135,10 @@ export class PomodoroCollection {
     workspace: { id: string; name: string } | undefined,
     fileId: string,
     added: number,
+    edited = 0,
+    deleted = 0,
   ) {
     for (const entry of this.clocks.values())
-      entry.session.recordSave(workspace, fileId, added);
+      entry.session.recordSave(workspace, fileId, added, edited, deleted);
   }
 }

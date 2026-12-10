@@ -43,11 +43,11 @@ it("counts successful scoped saves, separates workspaces and excludes pauses, de
   s.recordSave({ id: "a", name: "A" }, "paused", 8);
   s.resume();
   f.advance(1000);
-  s.recordSave({ id: "a", name: "A" }, "file2", 0);
+  s.recordSave({ id: "a", name: "A" }, "file2", 0, 2, 1);
   s.stop();
   const records = s.getSnapshot().records;
-  expect(totals(records)).toEqual({ files: 3, added: 12 });
-  expect(totals(records, 1001000, 1002000)).toEqual({ files: 2, added: 11 });
+  expect(totals(records)).toEqual({ files: 3, added: 12, edited: 2, deleted: 1 });
+  expect(totals(records, 1001000, 1002000)).toEqual({ files: 2, added: 11, edited: 0, deleted: 0 });
   expect(
     byWorkspace(records).map(({ name, files, added }) => ({
       name,
@@ -74,7 +74,7 @@ it("uses the true deadline after suspension, emits one completion and excludes a
   s.stop();
   expect(s.getSnapshot().active).toBeUndefined();
   expect(s.getSnapshot().records[0].endedAt).toBe(1060000);
-  expect(totals(s.getSnapshot().records)).toEqual({ files: 0, added: 0 });
+  expect(totals(s.getSnapshot().records)).toEqual({ files: 0, added: 0, edited: 0, deleted: 0 });
   expect(f.notice).toHaveBeenCalledTimes(1);
   expect(f.notice.mock.calls[0][0]).toBe("complete");
 });
@@ -206,6 +206,6 @@ it("keeps same-named workspace instances separate across application restarts", 
   expect(byWorkspace(next.session.getSnapshot().records)).toHaveLength(2);
   expect(totals(next.session.getSnapshot().records)).toEqual({
     files: 2,
-    added: 3,
+    added: 3, edited: 0, deleted: 0,
   });
 });

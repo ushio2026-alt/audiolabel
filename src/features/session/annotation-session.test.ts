@@ -393,8 +393,9 @@ it("publishes saved work only on success and never counts undo/redo as additions
   f.setFail(false); await f.session.submit();
   await f.session.undo(); await f.session.redo();
   f.session.beginEdit(0); f.session.updateDraft({ field: "note", value: "edited" }); await f.session.submit();
-  expect(saved.mock.calls.map(([e]) => e)).toEqual([{fileId:"a",added:1},{fileId:"a",added:0},{fileId:"a",added:0},{fileId:"a",added:0}]);
-  unsubscribe(); f.session.select(0); await f.session.duplicateSelected(); expect(saved).toHaveBeenCalledTimes(4);
+  f.session.select(0); await f.session.removeSelected();
+  expect(saved.mock.calls.map(([e]) => e)).toEqual([{fileId:"a",added:1},{fileId:"a",added:0},{fileId:"a",added:0},{fileId:"a",added:0,edited:1},{fileId:"a",added:0,deleted:1}]);
+  unsubscribe(); f.session.select(0); await f.session.duplicateSelected(); expect(saved).toHaveBeenCalledTimes(5);
 });
 
 it("template apply protects drafts, reports failures and uses the saved revision on writes", async()=>{

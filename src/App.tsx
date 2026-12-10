@@ -149,7 +149,7 @@ export default function App() {
     const unsubscribe = session.onSaved(event => {
       workspace.recordAnnotation(event.fileId);
       const current = workspace.getSnapshot();
-      pomodoro.recordSave(current.tabs.find(tab => tab.id === current.activeId), event.fileId, event.added);
+      pomodoro.recordSave(current.tabs.find(tab => tab.id === current.activeId), event.fileId, event.added, event.edited, event.deleted);
     });
     return () => { clearInterval(timer); unsubscribe(); };
   }, [pomodoro, session, workspace]);
