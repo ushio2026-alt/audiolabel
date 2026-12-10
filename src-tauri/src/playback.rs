@@ -73,6 +73,12 @@ impl FileLevel {
         Self { generation, peak }
     }
 }
+#[derive(Clone, Copy)]
+pub struct SelectionLevel {
+    pub generation: u64,
+    pub selection: [f64; 2],
+    pub peak: f32,
+}
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Mix {
@@ -87,6 +93,8 @@ pub struct Mix {
     pub selection: Option<[f64; 2]>,
     #[serde(default)]
     pub selection_generation: u64,
+    #[serde(skip)]
+    pub measured: Option<SelectionLevel>,
     pub pan: f32,
     pub speed: f64,
     pub muted: bool,
@@ -105,6 +113,7 @@ impl Default for Mix {
             selection_only: false,
             selection: None,
             selection_generation: 0,
+            measured: None,
             pan: 0.0,
             speed: 1.0,
             muted: false,
@@ -129,8 +138,17 @@ impl Mix {
     }
     fn amplitude(self, file: FileLevel) -> f64 {
         let requested = 10_f64.powf(f64::from(self.gain_db) / 20.0);
-        if file.peak == 0.0 { return if self.full_scale { 1.0 } else { requested }; }
-        let normalization = 1.0 / f64::from(file.peak);
+        let peak = if self.selection_only {
+            let matched = self.measured.filter(|m| m.generation == file.generation
+                && m.generation == self.selection_generation && Some(m.selection) == self.selection);
+            match matched {
+                Some(m) => m.peak,
+                None if self.full_scale || self.protect_clipping => return 1.0,
+                None => return requested,
+            }
+        } else { file.peak };
+        if peak == 0.0 { return if self.full_scale { 1.0 } else { requested }; }
+        let normalization = 1.0 / f64::from(peak);
         if self.full_scale { normalization }
         else if self.protect_clipping { requested.min(normalization) }
         else { requested }
@@ -419,10 +437,14 @@ impl Player {
     }
     pub fn configure(&self, mix: Mix) -> Result<()> {
         let value = mix.validate()?;
-        *self
-            .mix
-            .lock()
-            .map_err(|_| AppError::new("Playback", "监听状态不可用"))? = value;
+        let mut current = self.mix.lock().map_err(|_| AppError::new("Playback", "监听状态不可用"))?;
+        *current = Mix { measured: current.measured, ..value };
+        Ok(())
+    }
+    pub fn set_selection_level(&self, level: Option<SelectionLevel>, check: &dyn Fn() -> Result<()>) -> Result<()> {
+        let mut mix = self.mix.lock().map_err(|_| AppError::new("Playback", "监听状态不可用"))?;
+        check()?;
+        mix.measured = level;
         Ok(())
     }
     pub fn status(&self) -> Status {
@@ -534,10 +556,13 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32>>(
                         selected,
                         current_sources,
                     );
-                    let gain = if range.contains(&cursor) { amplitude } else { 1.0 };
-                    let v = f64::from(a) + (f64::from(b) - f64::from(a)) * (cursor - i as f64);
+                    let next = if index + 1 < resident.samples.len() { i + 1 } else { i };
+                    let gain_at = |index: usize| if range.contains(&(index as f64)) { amplitude } else { 1.0 };
+                    let a = f64::from(a) * gain_at(i);
+                    let b = f64::from(b) * gain_at(next);
+                    let sample = a + (b - a) * (cursor - i as f64);
                     cursor += step * current_mix.speed;
-                    v * gain
+                    sample
                 } else {
                     0.0
                 };
@@ -580,7 +605,9 @@ mod tests {
     fn gain_preserves_dynamics_and_limits_only_the_selected_source_frames() {
         let file = FileLevel { generation: 2, peak: 0.25 };
         let mut mix = Mix { gain_db: 24.0, selection_only: true, selection: Some([0.1, 0.2]), selection_generation: 2, ..Mix::default() };
-        assert_eq!(mix.amplitude(file), 4.0);
+        assert_eq!(mix.amplitude(file), 1.0);
+        mix.measured = Some(SelectionLevel { generation: 2, selection: [0.1, 0.2], peak: 0.125 });
+        assert_eq!(mix.amplitude(file), 8.0);
         let frames = mix.gain_frames(file, 100);
         assert!(!frames.contains(&9.9) && frames.contains(&10.0) && !frames.contains(&20.0));
         assert!(mix.gain_frames(FileLevel { generation: 3, ..file }, 100).is_empty());
@@ -588,8 +615,14 @@ mod tests {
         assert!(mix.amplitude(file) > 15.0);
         mix.full_scale = true;
         mix.gain_db = -36.0;
+        assert_eq!(mix.amplitude(file), 8.0);
+        assert_eq!(mix.amplitude(FileLevel { generation: 3, ..file }), 1.0);
+        mix.selection = Some([0.2, 0.3]);
+        assert_eq!(mix.amplitude(file), 1.0);
+        mix.selection_only = false;
         assert_eq!(mix.amplitude(file), 4.0);
         assert_eq!(mix.amplitude(FileLevel { peak: 0.0, ..file }), 1.0);
+        mix.selection_only = true;
         mix.selection = None;
         assert!(mix.gain_frames(file, 100).is_empty());
     }

@@ -92,6 +92,7 @@ const nativeClient: DesktopClient = {
     invoke("play_audio", { fileId, start, end, channels }),
   stop: () => invoke("stop_audio"),
   playback: () => invoke("playback_status"),
+  measureSelectionPeak: (generation, selection) => invoke("measure_selection_peak", { generation, selection }),
   configurePlayback: (value) => invoke("configure_playback", { value }),
   saveConfig: (value) => invoke("save_configuration", { value }),
   cancelAnalysis: () => invoke("cancel_audio_analysis"),
@@ -155,6 +156,16 @@ function recordDemoActivity(fileId: string, action: string, rows: number, change
   activity.splice(1000);
   return [...activity];
 }
+const demoPeaks = Array.from({ length: 1000 }, (_, i) => {
+  const x = i / 1000;
+  const envelope =
+    0.035 +
+    0.65 * Math.exp(-(((x - 0.26) / 0.09) ** 2)) +
+    0.5 * Math.exp(-(((x - 0.65) / 0.13) ** 2));
+  const amplitude =
+    envelope * (0.35 + 0.65 * Math.abs(Math.sin(i * 1.713)));
+  return [-amplitude * 0.9, amplitude];
+});
 const demoIcons = new Map<string, Uint8Array>();
 let previewFile: string | undefined;
 const demo: DesktopClient = {
@@ -291,16 +302,6 @@ const demo: DesktopClient = {
   },
   openAudio: async (fileId) => {
     previewFile=fileId;
-    const peaks = Array.from({ length: 1000 }, (_, i) => {
-      const x = i / 1000;
-      const envelope =
-        0.035 +
-        0.65 * Math.exp(-(((x - 0.26) / 0.09) ** 2)) +
-        0.5 * Math.exp(-(((x - 0.65) / 0.13) ** 2));
-      const amplitude =
-        envelope * (0.35 + 0.65 * Math.abs(Math.sin(i * 1.713)));
-      return [-amplitude * 0.9, amplitude];
-    });
     const document = documents.get(fileId) ?? {
       fields: [
         "start_sec",
@@ -313,13 +314,13 @@ const demo: DesktopClient = {
     };
     return {
       annotationModifiedMs: annotationDates.get(fileId) ?? null,
-      fileLevel: { generation: 0, peak: peaks.reduce((max, [low, high]) => Math.max(max, -low, high), 0) },
+      fileLevel: { generation: 0, peak: demoPeaks.reduce((max, [low, high]) => Math.max(max, -low, high), 0) },
       audio: {
         sampleRate: 48000,
         channels: 1,
         frameCount: 384000,
         duration: 8,
-        peaks,
+        peaks: demoPeaks,
       },
       document,
       documentError: null,
@@ -352,6 +353,13 @@ const demo: DesktopClient = {
   playback: async () => ({ playing: false, position: 0, error: null }),
   saveConfig: async (value) => {
     if ((value.annotation?.format ?? "txt") !== "txt" || value.annotation?.directory || value.annotation?.saveDirectory || value.annotation?.readLocations?.some(location => location.directory || location.depth) || (value.annotation?.readLocations?.length ?? 1) !== 1) throw new Error("浏览器演示不支持标注文件格式与读取／保存目录，请在桌面应用中设置");
+  },
+  measureSelectionPeak: async (_generation, [start, end]) => {
+    const first = Math.max(0, Math.ceil(start * 48000));
+    const last = Math.min(384000, Math.ceil(end * 48000));
+    if (first >= last) return null;
+    return demoPeaks.slice(Math.floor(first / 384), Math.ceil(last / 384))
+      .reduce((peak, [low, high]) => Math.max(peak, -low, high), 0);
   },
   configurePlayback: async () => {},
   analyze: async (fileId, start, end, pixels, spectral) => {

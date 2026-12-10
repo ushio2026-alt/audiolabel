@@ -12,10 +12,11 @@
   },
   "workspace": {
     "theme": "dark",
-    "leftWidth": 256,
-    "rightWidth": 240,
+    "leftWidth": 224,
+    "rightWidth": 208,
     "autoAdvance": true,
-    "annotationHeight": 120
+    "annotationHeight": 120,
+    "fileListContextRows": 3
   },
   "shortcuts": {},
   "providers": [],

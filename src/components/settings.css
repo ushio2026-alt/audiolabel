@@ -142,7 +142,7 @@
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-columns: minmax(100px, 1fr) minmax(0, 180px);
+  grid-template-columns: minmax(0, 1fr) fit-content(55%);
   align-items: center;
   gap: 16px;
   padding: 12px 0;
@@ -178,17 +178,19 @@
   justify-content: flex-end;
   align-items: center;
 }
-.settings-field-control > .setting-label,
-.settings-field-control > .color-setting {
+.settings-field-control > .setting-label {
   width: 100%;
 }
 .settings-field-wide .settings-field-control {
   display: block;
 }
-.settings-field input:not([type="color"]),
-.settings-field .select-trigger {
-  width: 100%;
+.settings-field-control > .input[type="number"] {
+  width: min(100%, 10ch);
 }
+.settings-field-control > .select-trigger {
+  width: fit-content;
+}
+.settings-field-control > .color-setting { width: min(100%, 12rem); }
 .settings-field-wide {
   display: block;
 }
@@ -220,7 +222,7 @@
 }
 
 .settings-field-control > .combobox {
-  width: 100%;
+  width: min(100%, 15rem);
 }
 .settings-field-control > .button {
   white-space: nowrap;
@@ -325,7 +327,7 @@
 @media (prefers-reduced-motion: reduce) {
   .settings-field[data-search-focus="true"]::before { animation: none; }
 }
-.status-icon-size-control { display: flex; align-items: center; gap: 8px; width: 100%; }
+.status-icon-size-control { display: flex; align-items: center; gap: 8px; width: 13rem; max-width: 100%; }
 .status-icon-size-control .slider { flex: 1; min-width: 0; }
 .status-icon-size-control > span { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .settings-results {

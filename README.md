@@ -39,7 +39,7 @@ Windows 缺少 WebView2 时安装器会联网安装；macOS 使用 ad-hoc 签名
 2. **应用模板**：打开“标注模板”，选择或编辑模板并应用到当前工作区。未应用模板时可以浏览和播放，不能新增或修改标注。
 3. **选区与试听**：框选时间范围，选择参与试听的通道。多通道新增标注时，选区必须包含设置指定的标注通道，默认 CH1。
 4. **保存标注**：填写字段并保存。默认 `audio.wav` → 同目录 `audio.txt`，内容为带表头的 UTF-8 TSV。标注是文件级时间区段，不另加通道列。
-5. **检查与整理**：右侧添加检查或统计页。日期筛选使用标注文件最后修改日期；文件 → 导出可复制当前工作区新增或所有标注文件，原文件保留。
+5. **检查与整理**：右侧添加检查或统计页。日期筛选使用标注文件最后修改日期；文件 → 导出可复制当前工作区中新增或编辑过的标注文件，也可导出全部，原文件保留。
 
 “设置 → 标注”管理读取、保存和文件导出；读取按配置顺序查找，已保存输出优先，同一位置出现多个同名候选会提示冲突。导出默认保留最近一层父目录，可配置层级；同名目标提示冲突，每次建立独立批次。新增导出包含本应用历史成功保存过的文件；同一条 Toast 显示实际复制进度及最终结果。路径、配置和备份规则见[存储说明](docs/design/storage.md)。
 
@@ -67,7 +67,7 @@ npm run package:windows
 
 - [产品结构与操作](docs/product/workspace.md) · [视觉规范](STYLE.md)
 - [模板契约](docs/design/configurable-annotation-templates.md) · [标注统计](docs/design/annotation-statistics.md) · [存储位置](docs/design/storage.md)
-- [功能范围](docs/design/feature-parity.md) · [实现与验证记录](docs/design/implementation.md) · [v0.0.9 发行说明](docs/releases/v0.0.9.md)
+- [功能范围](docs/design/feature-parity.md) · [实现与验证记录](docs/design/implementation.md) · [v0.0.10 发行说明](docs/releases/v0.0.10.md)
 
 ## Star History
 

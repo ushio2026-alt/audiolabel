@@ -14,6 +14,7 @@ export const settingItems = [
   ["appearancePreview", "appearance", "外观预览"],
   ["fileStatusIcons", "appearance", "文件状态图标"],
   ["fileStatusIconSize", "appearance", "文件状态图标大小"],
+  ["fileListContextRows", "appearance", "文件列表底部预留行数"],
   ["reducedMotion", "appearance", "减少动态效果"],
   ["leftWidth", "appearance", "左侧栏宽度 / px"],
   ["rightWidth", "appearance", "右侧栏宽度 / px"],

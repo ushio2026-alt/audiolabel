@@ -47,6 +47,7 @@
     "allow-play-audio",
     "allow-stop-audio",
     "allow-playback-status",
+    "allow-measure-selection-peak",
     "allow-configure-playback",
     "allow-save-configuration",
     "allow-import-status-icon",

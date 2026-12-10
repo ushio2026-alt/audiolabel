@@ -15,6 +15,35 @@
 .button:hover {
   background: var(--hover);
 }
+.button.ui-switch {
+  padding: 2px;
+  max-width: 100%;
+  white-space: normal;
+  text-align: start;
+}
+.ui-switch .switch-track {
+  display: flex;
+  flex: 0 0 30px;
+  align-items: center;
+  height: 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 2px;
+  background: var(--input-surface);
+}
+.switch-track::before {
+  content: "";
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.ui-switch[aria-checked="true"] .switch-track {
+  background: var(--accent);
+  border-color: var(--accent);
+  justify-content: flex-end;
+}
+.ui-switch[aria-checked="true"] .switch-track::before { background: var(--on-accent); }
 .button:disabled,
 [data-disabled]:not([data-disabled="false"]) {
   opacity: 0.4;

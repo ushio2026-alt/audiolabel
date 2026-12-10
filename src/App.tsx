@@ -1288,6 +1288,7 @@ export default function App() {
                               statuses={statuses}
                               statusIcons={boot.config.fileStatusIcons}
                               iconSize={boot.config.fileStatusIconSize}
+                              contextRows={boot.config.workspace.fileListContextRows ?? configDefaults.workspace.fileListContextRows}
                               durations={state.durations}
                               disabled={locked}
                               onOpen={(f) =>

@@ -6,7 +6,8 @@ import { errorText } from "../../lib/errors";
 import { native } from "../../lib/desktop";
 import { t } from "../../lib/i18n";
 import { Button } from "../../components/ui/button";
-import { Checkbox, IconButton, Input } from "../../components/ui/controls";
+import { Switch } from "../../components/ui/switch";
+import { IconButton, Input } from "../../components/ui/controls";
 import { annotationStorage } from "./annotation-storage";
 type Annotation = NonNullable<AppConfig["annotation"]>;
 type Props = { value: Annotation | undefined; onChange: (value: Annotation) => void; onError: (error: string) => void; mode: "read" | "save" };
@@ -30,7 +31,7 @@ export function AnnotationLocationSettings({ value, onChange, onError, mode }: P
   </div>
     {storage.saveDirectory && <div className="annotation-save-options">
       <div className="annotation-save-structure">
-        <Checkbox label={t("保留音频所在目录结构")} checked={preserveStructure} onChange={preserveDirectoryStructure => update({ preserveDirectoryStructure })} />
+        <Switch showLabel label={t("保留音频所在目录结构")} checked={preserveStructure} onChange={preserveDirectoryStructure => update({ preserveDirectoryStructure })} />
         {preserveStructure && <label>{t("保留层级")}<Input aria-label={t("保留层级")} type="number" min={1} max={16} step={1} value={storage.directoryDepth} onChange={event => update({ preserveDirectoryStructure: true, directoryDepth: Number(event.target.value) })} /></label>}
       </div>
       {storage.preserveDirectoryStructure === undefined

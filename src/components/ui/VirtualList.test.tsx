@@ -52,3 +52,17 @@ it("handles a different active file at the same filtered index without resetting
   viewport.scrollTop = 500;
   render(-1, []); expect(viewport.scrollTop).toBe(500);
 });
+it("reveals the configured number of following rows only on activation", () => {
+  function list(context: number) {
+    act(() => root.render(<VirtualList items={files} rowHeight={28} label="Files" itemKey={f => f}
+      header={<div>Header</div>} render={(f, _, reveal) => <button onClick={() => reveal(context)}>{f}</button>} />));
+  }
+  const click = (index: number) => act(() => host.querySelectorAll<HTMLButtonElement>('[role="listitem"] button')[index].click());
+  list(3);
+  const viewport = host.querySelector<HTMLElement>('[role="list"]')!;
+  viewport.scrollLeft = 45;
+  click(1); expect(viewport.scrollTop).toBe(0);
+  list(0); click(8); expect(viewport.scrollTop).toBe(0);
+  list(3); click(8); expect(viewport.scrollTop).toBe(84);
+  expect(viewport.scrollLeft).toBe(45);
+});

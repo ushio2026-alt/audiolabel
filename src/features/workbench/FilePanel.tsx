@@ -24,6 +24,7 @@ export const FilePanel = memo(function FilePanel({
   statuses,
   statusIcons,
   iconSize,
+  contextRows,
   durations,
   disabled,
   onOpen,
@@ -40,6 +41,7 @@ export const FilePanel = memo(function FilePanel({
   statuses: Record<string, FileStatus>;
   statusIcons?: FileStatusIcons;
   iconSize?: number;
+  contextRows?: number;
   durations: Record<string, number>;
   disabled: boolean;
   onOpen: (file: FileItem) => void;
@@ -185,7 +187,7 @@ export const FilePanel = memo(function FilePanel({
             <span className="file-count">{t("状态")}</span>
           </div>
         }
-        render={(f, index) => (
+        render={(f, index, revealFollowing) => (
           <ContextMenu>
           <ContextMenuTrigger asChild disabled={disabled}>
           <Button
@@ -194,7 +196,10 @@ export const FilePanel = memo(function FilePanel({
             variant="ghost"
             aria-pressed={f.id === activeId}
             disabled={disabled}
-            onClick={() => onOpen(f)}
+            onClick={() => {
+              if (contextRows) revealFollowing(contextRows);
+              onOpen(f);
+            }}
           >
             <span className="file-index">{ordinals.get(f.id)}</span>
             <span className="file-name">

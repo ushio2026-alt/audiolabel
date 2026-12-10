@@ -198,6 +198,21 @@ impl Analyzer {
     pub fn set_workers(&mut self, configured: usize) {
         self.workers = analysis_workers(configured);
     }
+    /// Exact source-channel peak over the half-open selection in source time.
+    pub fn selection_peak(&mut self, [start, end]: [f64; 2], check: &dyn Fn() -> Result<()>) -> Result<Option<f32>> {
+        let audio = &self.audio;
+        if !start.is_finite() || !end.is_finite() || start < 0.0 || end < start {
+            return Err(AppError::new("InvalidRange", "选区范围无效"));
+        }
+        let frames = audio.frame_count();
+        let frame = |time: f64| ((time * f64::from(audio.sample_rate)).ceil() as usize).min(frames);
+        let range = frame(start)..frame(end);
+        if range.is_empty() { return Ok(None); }
+        let tracks = if audio.channels > 1 { usize::from(audio.channels) + 1 } else { 1 };
+        let peaks = self.peaks.peaks(&mut audio.reader()?, range, 1, frames, tracks, check)?;
+        Ok(Some(peaks.into_iter().flatten().flatten().fold(0.0_f32, |peak, sample| peak.max(sample.abs()))))
+    }
+
     /// Build the opening overview through the same exact peak cache used by later viewports.
     pub fn snapshot_with_check(
         &mut self,
@@ -475,6 +490,26 @@ mod tests {
             channels: 1,
         }
     }
+    #[test]
+    fn selection_peak_uses_exact_source_frames_and_channels() {
+        let mut left = vec![0.125; 1024];
+        left[767] = -0.75;
+        left[768] = 1.0;
+        left[769] = 0.0;
+        let right = left.iter().map(|v| -v).collect();
+        let mut data = signal(vec![0.0; 1024]);
+        data.channels = 2;
+        data.sample_rate = 1024;
+        data.source_samples = vec![Arc::new(left), Arc::new(right)];
+        let mut analyzer = Analyzer::new(data);
+        let mut peak = |a: f64, b: f64| analyzer.selection_peak([a / 1024.0, b / 1024.0], &|| Ok(())).unwrap();
+        assert_eq!(peak(0.1, 767.0), Some(0.125));
+        assert_eq!(peak(0.1, 767.5), Some(0.75));
+        assert_eq!(peak(767.5, 769.0), Some(1.0));
+        assert_eq!(peak(769.0, 770.0), Some(0.0));
+        assert_eq!(peak(769.1, 769.9), None);
+    }
+
     #[test]
     fn fractional_pan_keeps_the_same_fft_lattice() {
         let mut analyzer = Analyzer::new(signal(vec![0.0; 16000 * 5]));

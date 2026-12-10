@@ -58,6 +58,7 @@ struct State {
     repair_preflight_tasks: audiolabel_core::tasks::TaskGroup,
     repair_runs: Arc<repair_batch::Registry>,
     open_generation: Arc<std::sync::atomic::AtomicU64>,
+    selection_peak_generation: Arc<AtomicU64>,
     analysis_generation: Arc<std::sync::atomic::AtomicU64>,
     _log_guard: tracing_appender::non_blocking::WorkerGuard,
 }
@@ -381,6 +382,7 @@ async fn clear_recent_sources(state: tauri::State<'_, State>) -> Result<()> {
 #[tauri::command]
 async fn open_audio(state: tauri::State<'_, State>, file_id: String) -> Result<Opened> {
     state.player.stop()?;
+    state.selection_peak_generation.fetch_add(1, Ordering::SeqCst);
     state.analysis_generation.fetch_add(1, Ordering::SeqCst);
     let generation = state.open_generation.fetch_add(1, Ordering::SeqCst) + 1;
     let epoch = state.open_generation.clone();
@@ -773,6 +775,33 @@ async fn select_audio_device(state: tauri::State<'_, State>, id: Option<String>)
 #[tauri::command]
 fn stop_audio(state: tauri::State<'_, State>) -> Result<()> {
     state.player.stop()
+}
+#[tauri::command]
+async fn measure_selection_peak(state: tauri::State<'_, State>, generation: u64, selection: [f64; 2]) -> Result<Option<f32>> {
+    let epoch = state.selection_peak_generation.clone();
+    let (analyzer, cache, request) = {
+        let r = state.runtime.lock().map_err(|_| AppError::new("Runtime", "运行状态不可用"))?;
+        let analyzer = r.analyzer.as_ref().filter(|_| r.loaded.is_some() && r.file_level.generation == generation)
+            .ok_or_else(|| AppError::new("StaleSession", "请重新打开要分析的音频"))?;
+        (analyzer.clone(), r.audio_cache.clone(), epoch.fetch_add(1, Ordering::SeqCst) + 1)
+    };
+    let player = state.player.clone();
+    state.audio_tasks.spawn(0, Priority::Foreground, move |ctx| {
+        let check = || {
+            ctx.checkpoint()?;
+            if epoch.load(Ordering::SeqCst) != request {
+                return Err(AppError::new("Cancelled", "选区峰值请求已替换"));
+            }
+            Ok(())
+        };
+        check()?;
+        let peak = analyzer.lock().map_err(|_| AppError::new("Analysis", "音频分析缓存不可用"))?
+            .selection_peak(selection, &check);
+        cache.lock().map_err(|_| AppError::new("AudioCache", "分析缓存不可用"))?.trim_analysis(&analyzer)?;
+        let peak = peak?;
+        player.set_selection_level(peak.map(|peak| playback::SelectionLevel { generation, selection, peak }), &check)?;
+        Ok(peak)
+    })?.await
 }
 #[tauri::command]
 fn configure_playback(state: tauri::State<'_, State>, value: playback::Mix) -> Result<()> {
@@ -1201,6 +1230,7 @@ fn main() {
                 repair_preflight_tasks: background_tasks.group(limits.repair_preflight_concurrency)?,
                 repair_runs: Arc::new(repair_batch::Registry::default()),
                 open_generation: Arc::new(AtomicU64::new(0)),
+                selection_peak_generation: Arc::new(AtomicU64::new(0)),
                 analysis_generation: Arc::new(AtomicU64::new(0)),
                 statistics: audiolabel_core::statistics::Statistics::new(background_tasks.clone())?,
                 _background_tasks: background_tasks,
@@ -1247,6 +1277,7 @@ fn main() {
             play_audio,
             stop_audio,
             playback_status,
+            measure_selection_peak,
             configure_playback,
             audio_devices,
             select_audio_device,

@@ -22,7 +22,7 @@ export function VirtualList<T>({
   rowHeight: number;
   label: string;
   itemKey: (item: T) => string;
-  render: (item: T, index: number) => ReactNode;
+  render: (item: T, index: number, revealFollowing: (count: number) => void) => ReactNode;
   activeIndex?: number;
   minWidth?: number;
   header?: ReactNode;
@@ -58,6 +58,19 @@ export function VirtualList<T>({
       setTop(Math.floor(element.scrollTop / rowHeight) * rowHeight);
     }
   }, [activeIndex, activeKey, rowHeight, height]);
+  function revealFollowing(index: number, count: number) {
+    const viewport = host.current;
+    if (!viewport || !rows.current || count <= 0) return;
+    const rowsTop = rows.current.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+    const rowBottom = rowsTop + (index + 1) * rowHeight;
+    const headerHeight = rowsTop + viewport.scrollTop;
+    const context = Math.min(count * rowHeight, Math.max(0, (viewport.clientHeight - headerHeight - rowHeight) / 2));
+    const delta = rowBottom + context - viewport.clientHeight;
+    if (delta > 0) {
+      viewport.scrollTop = Math.min(viewport.scrollHeight - viewport.clientHeight, viewport.scrollTop + delta);
+      setTop(Math.floor(viewport.scrollTop / rowHeight) * rowHeight);
+    }
+  }
   const start = Math.max(
     0,
     Math.min(
@@ -133,7 +146,7 @@ export function VirtualList<T>({
                 right: 0,
               }}
             >
-              {render(item, start + i)}
+              {render(item, start + i, count => revealFollowing(start + i, count))}
             </div>
           ))}
         </div>

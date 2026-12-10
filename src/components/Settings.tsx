@@ -33,7 +33,9 @@ import { DrawingViewSelect } from "../features/timeline/DrawingViewSelect";
 import { defaultCheckOptions, maxCheckIssues } from "../features/checks/checks-session";
 import { Spinner } from "./ui/spinner";
 import { Button } from "./ui/button";
-import { Dialog, Input, Select, Checkbox, Slider, IconButton } from "./ui/controls";
+import configDefaults from "../../config/defaults.json";
+import { Switch } from "./ui/switch";
+import { Dialog, Input, Select, Slider, IconButton } from "./ui/controls";
 import { ShortcutEditor } from "../features/settings/ShortcutEditor";
 import {
   editorDefaults,
@@ -206,6 +208,7 @@ export function Settings({
     <Input
       aria-label={t(label)}
       type="number"
+      style={{ width: `min(100%, calc(${Math.max(String(min).length, String(max).length)}ch + 3rem))` }}
       min={min}
       max={max}
       value={value}
@@ -326,8 +329,8 @@ export function Settings({
       `--${profile}-theme-accent`,
     ),
     reducedMotion: (
-      <Checkbox
-        label={t("启用")}
+      <Switch
+        label={t("减少动态效果")}
         checked={appearance.reducedMotion}
         onChange={(v) => changeAppearance({ reducedMotion: v })}
       />
@@ -371,13 +374,16 @@ export function Settings({
         }}
       />
     ),
+    fileListContextRows: number("文件列表底部预留行数", draft.workspace.fileListContextRows ?? configDefaults.workspace.fileListContextRows, 0, 10, fileListContextRows =>
+      setDraft({ ...draft, workspace: { ...draft.workspace, fileListContextRows } }),
+    ),
     leftWidth: number("左侧栏宽度 / px", draft.workspace.leftWidth, 180, 400, (v) =>
       setDraft({ ...draft, workspace: { ...draft.workspace, leftWidth: v } }),
     ),
     rightWidth: number(
       "右侧栏宽度 / px",
       draft.workspace.rightWidth,
-      240,
+      180,
       480,
       (v) =>
         setDraft({
@@ -389,8 +395,8 @@ export function Settings({
       setDraft({ ...draft, workspace: { ...draft.workspace, annotationHeight } }),
     ),
     autoAdvance: (
-      <Checkbox
-        label={t("启用")}
+      <Switch
+        label={t("保存后自动打开下一个文件")}
         checked={draft.workspace.autoAdvance}
         onChange={(v) =>
           setDraft({
@@ -434,22 +440,22 @@ export function Settings({
     ),
     mode: <DrawingViewSelect value={editor.mode} onChange={(mode) => changeEditor({ mode })} />,
     snap: (
-      <Checkbox
-        label={t("启用")}
+      <Switch
+        label={t("默认吸附标注边界")}
         checked={editor.snap}
         onChange={(v) => changeEditor({ snap: v })}
       />
     ),
     markers: (
-      <Checkbox
-        label={t("启用")}
+      <Switch
+        label={t("默认显示标注")}
         checked={editor.markers}
         onChange={(v) => changeEditor({ markers: v })}
       />
     ),
     rulerSelection: (
-      <Checkbox
-        label={t("启用")}
+      <Switch
+        label={t("时间刻度轴显示选区")}
         checked={editor.rulerSelection}
         onChange={(v) => changeEditor({ rulerSelection: v })}
       />
@@ -509,15 +515,15 @@ export function Settings({
     spectrumBackground: color("spectrumBackground", "频谱背景颜色"),
     spectrumGridColor: color("spectrumGridColor", "频谱网格颜色"),
     waveGrid: (
-      <Checkbox
-        label={t("启用")}
+      <Switch
+        label={t("波形网格线")}
         checked={editor.display.waveGrid}
         onChange={(v) => updateDisplay({ waveGrid: v })}
       />
     ),
     spectrumGrid: (
-      <Checkbox
-        label={t("启用")}
+      <Switch
+        label={t("频谱网格线")}
         checked={editor.display.spectrumGrid}
         onChange={(v) => updateDisplay({ spectrumGrid: v })}
       />
@@ -582,9 +588,9 @@ export function Settings({
     playheadFocus: select("无选区时聚焦范围", editor.viewport.playheadFocus,
       [["start", "文件起始到播放头"], ["center", "播放头居中"], ["end", "播放头到文件末尾"]],
       value => changeEditor({ viewport: { ...editor.viewport, playheadFocus: value as typeof editor.viewport.playheadFocus } })),
-    pauseOnSelectionChange: <Checkbox label={t("调整选区或播放头时暂停")} checked={playback.pauseOnSelectionChange}
+    pauseOnSelectionChange: <Switch label={t("调整选区或播放头时暂停")} checked={playback.pauseOnSelectionChange}
       onChange={pauseOnSelectionChange => setDraft({ ...draft, playback: { ...playback, pauseOnSelectionChange } })} />,
-    pauseOnAnnotationDialog: <Checkbox label={t("打开新增标注窗口时暂停")} checked={playback.pauseOnAnnotationDialog}
+    pauseOnAnnotationDialog: <Switch label={t("打开新增标注窗口时暂停")} checked={playback.pauseOnAnnotationDialog}
       onChange={pauseOnAnnotationDialog => setDraft({ ...draft, playback: { ...playback, pauseOnAnnotationDialog } })} />,
     format: select(
       "时间格式",
@@ -809,6 +815,7 @@ export function Settings({
                             {id === "selectionPadding" && <p className="setting-hint">{t("0 表示选区铺满绘图区；大于 0 时左右各增加指定秒数，遇文件边界截断。")}</p>}
                             {id === "playheadFocus" && <p className="setting-hint">{t("有选区时优先聚焦选区。播放头居中保留当前视图时长，靠近文件边界时保持范围在文件内。")}</p>}
                             {id === "selectionChannel" && <p className="setting-hint">{t("多通道选区包含此通道时才能新增标注；单通道文件始终使用 CH1。标注仍按文件保存，不写入通道列。")}</p>}
+                            {id === "fileListContextRows" && <p className="setting-hint">{t("点击靠近底部的文件时，在下方留出后续文件。默认 3 行，设为 0 关闭。")}</p>}
                             {id === "fileStatusIconSize" && <p className="setting-hint">{t("默认 16px，可设置 12–24px；上限保留文件行内留白。")}</p>}
                             {id === "pauseOnSelectionChange" && <p className="setting-hint">{t("关闭时，当前播放继续；新选区或位置将在暂停、停止或播放结束后用于下次播放。")}</p>}
                             {id === "pauseOnAnnotationDialog" && <p className="setting-hint">{t("关闭时，新增标注窗口保留当前播放；编辑已有标注仍暂停。")}</p>}

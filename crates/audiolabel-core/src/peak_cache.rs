@@ -70,6 +70,7 @@ impl PeakCache {
                 }
             }
             for cell in full_start / CELL..full_end / CELL {
+                if cell % (BLOCK_FRAMES / CELL) == 0 { check()?; }
                 if !self.cells.contains_key(&cell) {
                     // Sequential prefetch amortizes file decoding without scanning the whole view.
                     let stop = (cell + BLOCK_FRAMES / CELL).min(frames / CELL);

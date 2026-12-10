@@ -35,7 +35,7 @@ Windows downloads WebView2 if needed. Windows packages are not publisher-signed;
 2. Select a template and explicitly apply it to the workspace. Browsing and playback work without a binding; annotation changes require one.
 3. Select a time range and audition it. New multichannel annotations require the configured annotation channel in the selection (CH1 by default).
 4. Save the fields. By default, `audio.wav` uses adjacent `audio.txt`: UTF-8 TSV with a header. Annotations remain file-level time segments without an added channel column.
-5. Add a checks/statistics tab. Date filters use the annotation file's last modification date. File → Export copies new or all annotation files in the current workspace, without moving or rewriting originals.
+5. Add a checks/statistics tab. Date filters use the annotation file's last modification date. File → Export copies new or edited annotation files, or all annotation files in the current workspace, without moving or rewriting originals.
 
 Settings → Annotations provides ordered input locations, output and file-export options. Existing saved output takes priority over read locations; ambiguous matches report a conflict. File → Export copies new (previously saved by this app) or all annotation files in the current workspace. Each batch keeps the nearest parent folder by default, with configurable depth and collision checks. A single toast shows actual copy progress and the final result. See [storage](docs/design/storage.md).
 
@@ -59,7 +59,7 @@ Run packaging on the target platform. `npm run dev` is an in-memory browser demo
 - [Product layout](docs/product/workspace.md) · [Style](STYLE.md) · [Contributing](CONTRIBUTING.md)
 - [Templates](docs/design/configurable-annotation-templates.md) · [Statistics](docs/design/annotation-statistics.md) · [Storage](docs/design/storage.md)
 - [Feature scope](docs/design/feature-parity.md) · [Implementation and validation](docs/design/implementation.md)
-- [Build/release rules](packaging/README.md) · [v0.0.9 notes](docs/releases/v0.0.9.md)
+- [Build/release rules](packaging/README.md) · [v0.0.10 notes](docs/releases/v0.0.10.md)
 
 ## Star History
 

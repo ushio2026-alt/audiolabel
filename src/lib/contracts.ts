@@ -99,6 +99,7 @@ export type AppConfig = {
     leftWidth: number;
     rightWidth: number;
     annotationHeight?: number;
+    fileListContextRows?: number;
     autoAdvance: boolean;
   };
   playback?: Partial<import("../features/timeline/playback-preferences").PlaybackPreferences>;
@@ -293,6 +294,7 @@ export interface DesktopClient {
   ): Promise<void>;
   stop(): Promise<void>;
   playback(): Promise<Playback>;
+  measureSelectionPeak(generation: number, selection: [number, number]): Promise<number | null>;
   configurePlayback(value: PlaybackMix): Promise<void>;
   saveConfig(value: AppConfig): Promise<{ files?: FileItem[]; document?: LabelDocument } | void>;
   cancelAnalysis?: () => Promise<void>;

@@ -69,12 +69,13 @@
         },
         "rightWidth": {
           "type": "integer",
-          "minimum": 240,
+          "minimum": 180,
           "maximum": 480
         },
         "autoAdvance": {
           "type": "boolean"
         },
+        "fileListContextRows": { "type": "integer", "minimum": 0, "maximum": 10 },
         "annotationHeight": { "type": "integer", "minimum": 100, "maximum": 480 }
       },
       "required": [

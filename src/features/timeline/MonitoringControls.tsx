@@ -21,8 +21,9 @@ import {
   Slider,
   Tooltip,
 } from "../../components/ui/controls";
+import { client } from "../../lib/desktop";
 import { ListeningSession, maxGainDb } from "./listening-session";
-import { Button } from "../../components/ui/button";
+import { Switch } from "../../components/ui/switch";
 import type { Opened, PlaybackMix } from "../../lib/contracts";
 export type MonitoringHandle = {
   toggleMute: () => void;
@@ -42,6 +43,7 @@ export function MonitoringControls({
   onAudioPreferences: () => void;
 }) {
   const audioSettings = useRef<AudioSettingsHandle>(null);
+  const [gainOpen, setGainOpen] = useState(false);
   const [speedOpen, setSpeedOpen] = useState(false);
   const { value, error, pending } = useSyncExternalStore(
     session.subscribe,
@@ -59,8 +61,10 @@ export function MonitoringControls({
     if (current.selectionGeneration !== generation || current.selection?.[0] !== start || current.selection?.[1] !== end)
       session.update({ selectionGeneration: generation, selection: [start, end] });
   }, [session, value.selectionOnly, generation, start, end]);
-  const headroom = fileLevel && fileLevel.peak > 0 ? -20 * Math.log10(fileLevel.peak) : undefined;
-  const applied = headroom === undefined ? value.gainDb : value.fullScale ? headroom
+  const measured = useSelectionPeak(fileLevel?.generation, start, end, gainOpen || !!value.selectionOnly);
+  const peak = value.selectionOnly ? measured.peak : fileLevel?.peak;
+  const headroom = peak && peak > 0 ? -20 * Math.log10(peak) : undefined;
+  const applied = headroom === undefined ? undefined : value.fullScale ? headroom
     : value.protectClipping ? Math.min(headroom, value.gainDb) : value.gainDb;
   useNotice(error, "error", "monitor-error");
   const update = (patch: Partial<PlaybackMix>) => session.update(patch);
@@ -108,8 +112,8 @@ export function MonitoringControls({
         />
         <p className="muted">{t("改变速度同时改变音高。")}</p>
       </Popover>
-      <div className="monitor-parameter">
-        <Popover label={t("输出增益设置")} className="monitor-gain-settings" trigger={<Volume2 size={15} />}>
+      <div className="monitor-parameter monitor-gain-parameter">
+        <Popover label={t("输出增益设置")} className="monitor-gain-settings" open={gainOpen} onOpenChange={setGainOpen} trigger={<Volume2 size={15} />}>
           <strong>{t("输出增益")}</strong>
           <label>{t("增益作用范围")}
             <Select label={t("增益作用范围")} value={value.selectionOnly ? "selection" : "file"}
@@ -117,11 +121,13 @@ export function MonitoringControls({
               onChange={scope => update({ selectionOnly: scope === "selection", selectionGeneration: generation, selection: [start, end] })} />
           </label>
           {value.selectionOnly && end <= start && <p className="muted">{t("请先框选应用增益的时间范围。")}</p>}
-          <p>{t("文件峰值余量")} <b>{headroom === undefined ? t(fileLevel ? "静音文件" : "未知") : `${headroom.toFixed(1)} dB`}</b></p>
-          <GainSwitch label={t("满幅播放")} checked={!!value.fullScale} change={fullScale => update({ fullScale })} />
-          <GainSwitch label={t("截幅时回退至满幅")} checked={!!value.protectClipping} change={protectClipping => update({ protectClipping })} />
-          <p className="muted">{t("以文件各通道的最高采样峰值为准。")}</p>
-          {headroom !== undefined && (!value.selectionOnly || end > start) && <p>{t("范围内实际增益")} <b>{applied.toFixed(1)} dB</b></p>}
+          <Switch showLabel className="monitor-switch" label={t("满幅播放")} checked={!!value.fullScale} onChange={fullScale => update({ fullScale })} />
+          <Switch showLabel className="monitor-switch" label={t("截幅时回退至满幅")} checked={!!value.protectClipping} onChange={protectClipping => update({ protectClipping })} />
+          <div className="monitor-gain-levels">
+            <p>{t("文件峰值余量")} <b>{formatHeadroom(fileLevel?.peak, t("未知"), t("静音文件"))}</b></p>
+            <p>{t("选区峰值余量")} <b>{formatHeadroom(measured.peak, measured.label, t("静音选区"))}</b></p>
+            <p>{t("范围内实际增益")} <b>{applied === undefined ? "—" : formatDb(applied)}</b></p>
+          </div>
         </Popover>
         <Knob
           shortcuts={["gainDown", "gainUp"]}
@@ -166,10 +172,31 @@ export function MonitoringControls({
     </div>
   );
 }
-function GainSwitch({ label, checked, change }: { label: string; checked: boolean; change: (value: boolean) => void }) {
-  return <Button variant="ghost" role="switch" aria-checked={checked} className="monitor-switch" onClick={() => change(!checked)}>
-    {label}<span aria-hidden="true" />
-  </Button>;
+function formatDb(value: number) {
+  return `${Number(value.toFixed(1)).toFixed(1)} dB`;
+}
+function formatHeadroom(peak: number | null | undefined, unavailable: string, silent: string) {
+  return peak == null ? unavailable : peak === 0 ? silent : formatDb(-20 * Math.log10(peak));
+}
+function useSelectionPeak(generation: number | undefined, start: number, end: number, enabled: boolean) {
+  const [reading, setReading] = useState<{
+    generation: number; start: number; end: number; peak?: number | null; failed?: boolean;
+  }>();
+  useEffect(() => {
+    if (!enabled || generation === undefined || end <= start) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      void client.measureSelectionPeak(generation, [start, end]).then(
+        peak => { if (active) setReading({ generation, start, end, peak }); },
+        () => { if (active) setReading({ generation, start, end, failed: true }); },
+      );
+    }, 40);
+    return () => { active = false; clearTimeout(timer); };
+  }, [enabled, generation, start, end]);
+  if (generation === undefined || end <= start) return { label: t("未框选") };
+  if (!reading || reading.generation !== generation || reading.start !== start || reading.end !== end)
+    return { label: t("测量中…") };
+  return { peak: reading.peak, label: t(reading.failed ? "测量失败" : "无采样帧") };
 }
 /** Delay only the decoration; synchronization itself is already running. */
 function PendingIndicator() {

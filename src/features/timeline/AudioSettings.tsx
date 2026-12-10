@@ -61,10 +61,6 @@ export function AudioSettings({ ref, onPreferences }: { ref?: Ref<AudioSettingsH
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content className="menu-content" sideOffset={5}>
-          <Menu.Item className="menu-item" onSelect={onPreferences}>
-            <AudioLines size={14} />{t("音频内存与波形设置…")}
-          </Menu.Item>
-          <Menu.Separator asChild><Separator /></Menu.Separator>
           <Menu.Sub>
             <Menu.SubTrigger
               className="menu-item"
@@ -118,6 +114,10 @@ export function AudioSettings({ ref, onPreferences }: { ref?: Ref<AudioSettingsH
           <Menu.Separator asChild>
             <Separator />
           </Menu.Separator>
+          <Menu.Item className="menu-item" onSelect={onPreferences}>
+            <AudioLines size={14} />{t("音频内存与波形设置…")}
+          </Menu.Item>
+          <Menu.Separator asChild><Separator /></Menu.Separator>
           <Menu.Label className="menu-hint">
             <Info size={14} aria-hidden="true" />
             <span>
