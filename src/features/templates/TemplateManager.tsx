@@ -89,6 +89,15 @@ const freshField = (n: number): Field => ({
   required: false,
   default: "",
 });
+function SuggestionLines({ field, onChange }: { field: Field; onChange: (lines: string[]) => void }) {
+  const [editing, setEditing] = useState<string>();
+  return <Textarea rows={3} value={editing ?? fieldSuggestions(field).join("\n")}
+    onBlur={() => setEditing(undefined)}
+    onChange={event => {
+      setEditing(event.target.value);
+      onChange(event.target.value.split("\n").filter(Boolean));
+    }} />;
+}
 export function TemplateManager({
   active,
   templateBound = true,
@@ -879,17 +888,8 @@ export function TemplateManager({
                         {f.kind === "text" && item.widget === "combobox" && (
                           <label className="template-property-label">
                             <span>{t("建议词（每行一个，仍允许自由输入）")}</span>
-                            <Textarea
-                              rows={3}
-                              value={fieldSuggestions(f).join("\n")}
-                              onChange={(e) =>
-                                updateField({
-                                  suggestions: e.target.value
-                                    .split("\n")
-                                    .filter(Boolean),
-                                })
-                              }
-                            />
+                            <SuggestionLines key={f.identity ?? f.key} field={f}
+                              onChange={suggestions => updateField({ suggestions })} />
                           </label>
                         )}
                       </section>

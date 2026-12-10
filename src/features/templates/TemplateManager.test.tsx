@@ -144,3 +144,26 @@ it("keeps the template inspector and label choice after saving without binding t
     expect(apply).not.toHaveBeenCalled();
   } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
 });
+
+it("keeps the next empty suggestion line editable and saves the completed suggestions", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host), active = parseTemplate(raw);
+  active.ui!.groups[0].items[0].widget = "combobox";
+  const save = vi.fn(async (template: typeof active) => ({ ...template, revision: 2 }));
+  try {
+    await act(async () => root.render(<TooltipProvider><TemplateManager active={active} workspace="fixture"
+      client={{ ...client, listTemplates: async () => [active], saveTemplate: save }}
+      onApply={async () => true} onClose={() => {}} /></TooltipProvider>));
+    const input = document.querySelector<HTMLTextAreaElement>(".template-property-label textarea[rows='3']")!;
+    const type = async (value: string) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, value);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await type("甲\n");
+    expect(input.value).toBe("甲\n");
+    await type("甲\n乙\n");
+    await act(async () => button("保存新修订").click());
+    expect(save.mock.calls[0][0].fields[0].suggestions).toEqual(["甲", "乙"]);
+  } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});

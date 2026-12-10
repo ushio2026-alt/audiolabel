@@ -992,7 +992,8 @@
 .operation-status { display: grid; gap: 6px; }
 .operation-status p { color: var(--text); }
 .operation-status .spinner { display: inline-block; vertical-align: middle; }
-.operation-path { overflow-wrap: anywhere; }
+.operation-path, .operation-target { line-break: anywhere; overflow-wrap: anywhere; }
+.operation-path > b { display: inline-block; white-space: nowrap; }
 .operation-file-list { max-height: 180px; overflow: auto; }
 .operation-file-list + .checks-actions { margin-top: 12px; }
 

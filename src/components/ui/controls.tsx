@@ -19,15 +19,18 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
+import { useTextScroll } from "./use-text-scroll";
 import { Button } from "./button";
-export function Input({ className = "", ...props }: ComponentProps<"input">) {
-  return <input className={`input ${className}`} {...props} />;
+export function Input({ className = "", ref, ...props }: ComponentProps<"input">) {
+  const input = useTextScroll(ref);
+  return <input ref={input} className={`input ${className}`} {...props} />;
 }
 export function Textarea({
-  className = "",
+  className = "", ref,
   ...props
 }: ComponentProps<"textarea">) {
-  return <textarea className={`input textarea ${className}`} {...props} />;
+  const input = useTextScroll(ref);
+  return <textarea ref={input} className={`input textarea ${className}`} {...props} />;
 }
 export function Select({
   label,
