@@ -12,7 +12,14 @@ pub struct Mark {
     pub icon: String,
 }
 #[derive(Serialize)]
+pub struct MarkImage {
+    pub id: String,
+    pub name: String,
+    pub data: String,
+}
+#[derive(Serialize)]
 pub struct Marks {
+    pub images: Vec<MarkImage>,
     pub definitions: Vec<Mark>,
     pub assignments: BTreeMap<String, Vec<String>>,
 }
@@ -32,6 +39,17 @@ pub enum Change {
         id: String,
         name: String,
         icon: String,
+    },
+    AddImage {
+        id: String,
+        name: String,
+        data: String,
+    },
+    DeleteImage {
+        id: String,
+    },
+    Clear {
+        file_id: String,
     },
     Delete {
         id: String,
@@ -63,6 +81,38 @@ fn valid_icon(icon: &str) -> bool {
         .contains(icon)
 }
 
+fn validate_image(id: &str, name: &str, data: &str) -> Result<()> {
+    use base64::Engine;
+    let invalid = || AppError::new("InvalidMarkImage", "自定义图标图片无效");
+    let key = id.strip_prefix("custom:").ok_or_else(invalid)?;
+    if uuid::Uuid::parse_str(key).is_err()
+        || name.is_empty()
+        || name.chars().count() > 64
+        || name.chars().any(char::is_control)
+        || data.len() > 32 * 1024
+    {
+        return Err(invalid());
+    }
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(
+            data.strip_prefix("data:image/png;base64,")
+                .ok_or_else(invalid)?,
+        )
+        .map_err(|_| invalid())?;
+    let decoder =
+        png::Decoder::new_with_limits(bytes.as_slice(), png::Limits { bytes: 128 * 1024 });
+    let mut reader = decoder.read_info().map_err(|_| invalid())?;
+    if reader.info().width != 64
+        || reader.info().height != 64
+        || reader.info().animation_control.is_some()
+    {
+        return Err(invalid());
+    }
+    let mut buffer = vec![0; reader.output_buffer_size()];
+    reader.next_frame(&mut buffer).map_err(|_| invalid())?;
+    Ok(())
+}
+
 impl Database {
     pub fn marked_file_ids(&self, files: &[String]) -> Result<std::collections::HashSet<String>> {
         let mut query = self.connection.prepare("SELECT DISTINCT asset_id FROM file_mark_assignments WHERE asset_id IN (SELECT value FROM json_each(?1))")?;
@@ -72,6 +122,16 @@ impl Database {
 
     pub fn file_marks(&self, files: &[String]) -> Result<Marks> {
         let tx = self.connection.unchecked_transaction()?;
+        let images = tx
+            .prepare("SELECT id,name,data FROM file_mark_images ORDER BY rowid DESC")?
+            .query_map([], |r| {
+                Ok(MarkImage {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    data: r.get(2)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         let definitions = tx
             .prepare("SELECT id,name,icon FROM file_marks ORDER BY rowid")?
             .query_map([], |r| {
@@ -95,6 +155,7 @@ impl Database {
         }
         tx.commit()?;
         Ok(Marks {
+            images,
             definitions,
             assignments,
         })
@@ -125,7 +186,12 @@ impl Database {
             if name.is_empty()
                 || name.chars().count() > 64
                 || name.chars().any(char::is_control)
-                || !valid_icon(icon)
+                || !(valid_icon(icon)
+                    || tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM file_mark_images WHERE id=?1)",
+                        [icon],
+                        |r| r.get(0),
+                    )?)
             {
                 return Err(AppError::new(
                     "InvalidMark",
@@ -173,6 +239,33 @@ impl Database {
                     return Err(AppError::new("MissingMark", "标记已不存在"));
                 }
             }
+            Change::AddImage { id, name, data } => {
+                validate_image(&id, name.trim(), &data)?;
+                if tx.query_row("SELECT COUNT(*) FROM file_mark_images", [], |r| {
+                    r.get::<_, usize>(0)
+                })? >= 32
+                {
+                    return Err(AppError::new("MarkImageLimit", "最多可上传 32 张标记图片"));
+                }
+                tx.execute(
+                    "INSERT INTO file_mark_images(id,name,data) VALUES (?1,?2,?3)",
+                    params![id, name.trim(), data],
+                )?;
+            }
+            Change::DeleteImage { id } => {
+                if tx.execute("DELETE FROM file_mark_images WHERE id=?1", [&id])? > 0 {
+                    tx.execute("UPDATE file_marks SET icon='tag' WHERE icon=?1", [&id])?;
+                }
+            }
+            Change::Clear { file_id } => {
+                if !files.contains(&file_id) {
+                    return Err(AppError::new("StaleWorkspace", "文件已离开当前工作区"));
+                }
+                tx.execute(
+                    "DELETE FROM file_mark_assignments WHERE asset_id=?1",
+                    [&file_id],
+                )?;
+            }
             Change::Delete { id } => {
                 tx.execute("DELETE FROM file_mark_assignments WHERE mark_id=?1", [&id])?;
                 tx.execute("DELETE FROM file_marks WHERE id=?1", [&id])?;
@@ -196,6 +289,101 @@ mod tests {
         project::Project,
     };
     use std::{fs, path::Path};
+
+    #[test]
+    fn custom_images_survive_reopen_and_clearing_a_file_preserves_other_files() {
+        use base64::Engine;
+        let tmp = tempfile::tempdir().unwrap();
+        let db_path = tmp.path().join("index.db");
+        let mut db = Database::open(&db_path).unwrap();
+        let files: Vec<_> = ["a.wav", "b.wav"]
+            .iter()
+            .map(|name| db.register(&tmp.path().join(name), name).unwrap())
+            .collect();
+        let id = format!("custom:{}", uuid::Uuid::new_v4());
+        let add_image = |data: String| Change::AddImage {
+            id: id.clone(),
+            name: "My image".into(),
+            data,
+        };
+        assert!(db
+            .change_file_mark(&files, add_image("data:image/png;base64,AAAA".into()))
+            .is_err());
+        let mut png = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut png, 64, 64);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header()
+                .unwrap()
+                .write_image_data(&vec![130; 64 * 64 * 4])
+                .unwrap();
+        }
+        let data = format!(
+            "data:image/png;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(png)
+        );
+        db.change_file_mark(&files, add_image(data.clone()))
+            .unwrap();
+        for name in ["Listen", "Review"] {
+            db.change_file_mark(
+                &files,
+                Change::Create {
+                    name: name.into(),
+                    icon: id.clone(),
+                    file_id: Some(files[0].clone()),
+                },
+            )
+            .unwrap();
+        }
+        drop(db);
+        let mut db = Database::open(&db_path).unwrap();
+        let snapshot = db.file_marks(&files).unwrap();
+        assert_eq!(snapshot.images[0].data, data);
+        let mark = snapshot.definitions[0].id.clone();
+        db.change_file_mark(
+            &files,
+            Change::Assign {
+                id: mark.clone(),
+                file_id: files[1].clone(),
+                selected: true,
+            },
+        )
+        .unwrap();
+        assert!(db
+            .change_file_mark(
+                &files[..1],
+                Change::Clear {
+                    file_id: files[1].clone()
+                }
+            )
+            .is_err());
+        db.change_file_mark(
+            &files,
+            Change::Clear {
+                file_id: files[0].clone(),
+            },
+        )
+        .unwrap();
+        db.change_file_mark(&files, Change::DeleteImage { id: id.clone() })
+            .unwrap();
+        let snapshot = db.file_marks(&files).unwrap();
+        assert!(snapshot.images.is_empty());
+        assert_eq!(snapshot.definitions.len(), 2);
+        assert!(snapshot.definitions.iter().all(|m| m.icon == "tag"));
+        assert!(!snapshot.assignments.contains_key(&files[0]));
+        assert_eq!(snapshot.assignments[&files[1]], [mark]);
+        assert!(db
+            .change_file_mark(
+                &files,
+                Change::Create {
+                    name: "Stale".into(),
+                    icon: id,
+                    file_id: None
+                }
+            )
+            .is_err());
+    }
 
     #[test]
     fn mark_edits_persist_and_only_authorized_originals_are_copied() {

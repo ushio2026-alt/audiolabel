@@ -6,7 +6,7 @@ import { workspaceKey } from "../session/workspace-session";
 import { useFileMarks } from "./use-file-marks";
 import { markRows } from "./file-marks";
 import { FileMarkEditor } from "./FileMarkEditor";
-import { MarkIcon } from "./MarkIconPicker";
+import { MarkIcon, MarkImages } from "./MarkIconPicker";
 import { Popover, PopoverAnchor, PopoverContent } from "../../components/ui/popover";
 import { Dropdown } from "../../components/ui/Dropdown";
 import { DateRangeCalendar, matchesDate, rangeLabel } from "../../components/ui/date-range";
@@ -14,7 +14,7 @@ import { calendarValue } from "../../components/ui/calendar-date";
 import { useInterfaceFont } from "../../components/ui/use-theme-color";
 import { t, useLocale } from "../../lib/i18n";
 import { memo, useMemo, useState, useEffect, useRef, type CSSProperties } from "react";
-import { FileAudio2, Search, ListFilter, ArrowUpDown, FolderOpen, ListMinus, Trash2, Copy, Tag, Check } from "lucide-react";
+import { FileAudio2, Search, ListFilter, ArrowUpDown, FolderOpen, ListMinus, Trash2, Eraser, Copy, Tag, Check } from "lucide-react";
 import { Input } from "../../components/ui/controls";
 import { Button } from "../../components/ui/button";
 import { ContextSubmenu, ContextMenuCheckboxItem, ContextMenuItemIndicator, ContextMenu, ContextMenuTrigger, ContextMenuPortal, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from "../../components/ui/context-menu";
@@ -134,7 +134,7 @@ export const FilePanel = memo(function FilePanel({
     return result;
   }, [tab.files, statuses]);
   return (
-    <section
+    <MarkImages.Provider value={marks.images}><section
       className="files-panel"
       aria-label={t("文件列表")}
       style={
@@ -280,6 +280,10 @@ export const FilePanel = memo(function FilePanel({
                 <ContextMenuItem className="menu-item" onSelect={() => setEditor({fileId:f.id})}>{t("新建并添加标记")}</ContextMenuItem>
                 <ContextMenuItem className="menu-item" onSelect={() => setEditor({})}>{t("管理文件标记")}</ContextMenuItem>
               </ContextSubmenu>
+              {!!fileMarks.length && <ContextMenuItem className="menu-item" disabled={!ready}
+                onSelect={() => void save({kind:"clear", fileId:f.id}).catch(report)}>
+                <Eraser size={16}/><span>{t("清除标记")}</span>
+              </ContextMenuItem>}
               <ContextMenuItem className="menu-item" onSelect={async () => {
                 try { await navigator.clipboard.writeText(displayPath(f.path)); notify("success", t("文件路径已复制")); } catch (e) { report(e); }
               }}><Copy size={16} /><span>{t("复制文件路径")}</span></ContextMenuItem>
@@ -339,6 +343,6 @@ export const FilePanel = memo(function FilePanel({
           ))}
         </div>
       </div>
-    </section>
+    </section></MarkImages.Provider>
   );
 });

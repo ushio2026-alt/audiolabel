@@ -148,11 +148,11 @@ export function exportIcon(media: IconMedia, crop: Crop) {
   return data;
 }
 
-export function exportPoster(media: IconMedia, fit: "contain" | "cover" | "fill") {
-  const c = document.createElement("canvas"); c.width = c.height = iconSize;
+export function exportPoster(media: IconMedia, fit: "contain" | "cover" | "fill", pixels = iconSize) {
+  const c = document.createElement("canvas"); c.width = c.height = pixels;
   const ctx = c.getContext("2d"); if (!ctx) throw new Error("无法生成图标，请尝试其他图片。");
-  const scale = fit === "cover" ? Math.max(iconSize/media.width,iconSize/media.height) : Math.min(iconSize/media.width,iconSize/media.height);
-  const w = fit === "fill" ? iconSize : media.width*scale, h = fit === "fill" ? iconSize : media.height*scale;
-  ctx.drawImage(media.source,(iconSize-w)/2,(iconSize-h)/2,w,h);
+  const scale = fit === "cover" ? Math.max(pixels/media.width,pixels/media.height) : Math.min(pixels/media.width,pixels/media.height);
+  const w = fit === "fill" ? pixels : media.width*scale, h = fit === "fill" ? pixels : media.height*scale;
+  ctx.drawImage(media.source,(pixels-w)/2,(pixels-h)/2,w,h);
   return c.toDataURL("image/png");
 }

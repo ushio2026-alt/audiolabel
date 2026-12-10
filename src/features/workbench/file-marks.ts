@@ -2,13 +2,17 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { FileItem } from "../../lib/contracts";
 
 export type FileMark = { id: string; name: string; icon: string };
-export type FileMarks = { definitions: FileMark[]; assignments: Record<string, string[]> };
+export type MarkImage = { id: string; name: string; data: string };
+export type FileMarks = { images: MarkImage[]; definitions: FileMark[]; assignments: Record<string, string[]> };
 export type MarkChange =
   | { kind: "create"; name: string; icon: string; fileId?: string }
   | { kind: "edit"; id: string; name: string; icon: string }
+  | ({ kind: "addImage" } & MarkImage)
+  | { kind: "deleteImage"; id: string }
+  | { kind: "clear"; fileId: string }
   | { kind: "delete"; id: string }
   | { kind: "assign"; id: string; fileId: string; selected: boolean };
-export const emptyMarks: FileMarks = { definitions: [], assignments: {} };
+export const emptyMarks: FileMarks = { images: [], definitions: [], assignments: {} };
 
 // The demo has no native asset catalog. Keep its local marks separate from desktop data.
 let demoMarks = emptyMarks;
@@ -16,7 +20,16 @@ export async function workspaceMarks(workspace: string, change?: MarkChange): Pr
   if (isTauri()) return invoke("file_marks", { workspace, change });
   if (!change) return demoMarks;
   const marks = structuredClone(demoMarks);
-  if (change.kind === "delete") {
+  if (change.kind === "addImage") {
+    if (marks.images.length >= 32) throw new Error("最多可上传 32 张标记图片");
+    const { id, name, data } = change;
+    marks.images.unshift({id, name, data});
+  } else if (change.kind === "deleteImage") {
+    marks.images = marks.images.filter(image => image.id !== change.id);
+    for (const mark of marks.definitions) if (mark.icon === change.id) mark.icon = "tag";
+  } else if (change.kind === "clear") {
+    delete marks.assignments[change.fileId];
+  } else if (change.kind === "delete") {
     marks.definitions = marks.definitions.filter(mark => mark.id !== change.id);
     for (const [file, ids] of Object.entries(marks.assignments)) marks.assignments[file] = ids.filter(id => id !== change.id);
   } else if (change.kind === "assign") {

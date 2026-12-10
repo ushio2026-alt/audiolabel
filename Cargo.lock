@@ -270,12 +270,14 @@ dependencies = [
 name = "audiolabel-core"
 version = "0.0.10"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "csv",
  "fs2",
  "futures-channel",
  "hound",
  "jsonschema",
+ "png 0.17.16",
  "rusqlite",
  "rustfft",
  "rustix",

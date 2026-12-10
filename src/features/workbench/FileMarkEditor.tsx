@@ -38,7 +38,7 @@ export function FileMarkEditor({ definitions, fileId, save, close }: {
       footer={draft ? <><Button variant="outline" disabled={busy} onClick={() => fileId ? close() : edit(null)}>{t("取消")}</Button>
         <Button type="submit" form="file-mark-draft" disabled={busy || !draft.name.trim()}>{t("保存")}</Button></> : <Button variant="outline" onClick={close}>{t("关闭")}</Button>}>
       {draft ? <form key={draft.id} id="file-mark-draft" className="mark-draft" onSubmit={e => {e.preventDefault(); void submit();}}>
-        <fieldset disabled={busy}><div><span>{t("标记图标")}</span><MarkIconPicker value={draft.icon} onChange={icon => setDraft({...draft,icon})}/></div>
+        <fieldset disabled={busy}><div><span>{t("标记图标")}</span><MarkIconPicker save={save} value={draft.icon} onChange={icon => setDraft({...draft,icon})}/></div>
           <label>{t("标记名称")}<Input autoFocus maxLength={64} placeholder={t("输入标记名称")} value={draft.name} onChange={e => setDraft({...draft,name:e.target.value})}/></label></fieldset>
       </form> : <>
         <div className="mark-list-tools"><span>{t("文件标记")} · {definitions.length}</span><Button size="small" variant="outline" onClick={() => edit(blank)}><Plus size={15}/>{t("新建标记")}</Button></div>

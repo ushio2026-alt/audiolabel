@@ -71,7 +71,8 @@ impl Database {
             sequence INTEGER PRIMARY KEY REFERENCES annotation_activity(sequence) ON DELETE CASCADE,
             summary TEXT NOT NULL CHECK(length(CAST(summary AS BLOB)) <= 32768)
         );")?;
-        connection.execute_batch("CREATE TABLE IF NOT EXISTS file_marks(id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, icon TEXT NOT NULL);
+        connection.execute_batch("CREATE TABLE IF NOT EXISTS file_mark_images(id TEXT PRIMARY KEY, name TEXT NOT NULL, data TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS file_marks(id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, icon TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS file_mark_assignments(asset_id TEXT NOT NULL REFERENCES assets(id), mark_id TEXT NOT NULL REFERENCES file_marks(id), PRIMARY KEY(asset_id,mark_id));")?;
         Ok(Self { connection })
     }

@@ -1,4 +1,12 @@
 export const english: Record<string, string> = {
+  "清除标记": "Clear marks",
+  "自定义图片": "Custom images",
+  "上传图片": "Upload image",
+  "删除图片 {0}": "Delete image {0}",
+  "删除图片，关联标记恢复默认图标": "Delete image and restore the default icon for marks using it",
+  "最多可上传 32 张标记图片": "You can upload up to 32 mark images",
+  "自定义图标图片无效": "Invalid custom icon image",
+  "请选择 PNG、JPG、SVG 或 GIF 图片": "Choose a PNG, JPG, SVG, or GIF image",
   "默认": "Default",
   "其他…": "Other\u2026",
   "正在读取系统应用…": "Loading applications\u2026",
