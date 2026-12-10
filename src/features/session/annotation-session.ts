@@ -466,9 +466,14 @@ export class AnnotationSession {
       clearTimeout(timer);
     }
   }
-  select(index: number) {
+  select(index: number, toggle = false) {
     const row = this.state.opened?.document?.rows[index];
     if (!row || !this.available()) return;
+    if (toggle && this.state.selected === index) {
+      const start = Number(row.start_sec);
+      this.patch({ selected: null, selection: [start, start] });
+      return;
+    }
     this.patch({
       selected: index,
       wholeTracks: false,

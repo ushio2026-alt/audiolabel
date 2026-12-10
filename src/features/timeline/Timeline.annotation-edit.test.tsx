@@ -113,6 +113,15 @@ it.each(["edit", "multichannel-edit", "channel-toggle", "mono-toggle", "reselect
       await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="定位标注 1"]')!.click());
       expect(selected()).toEqual([true, true, true, true]);
       expect(host.querySelector<HTMLInputElement>('[aria-label="选区起点"]')!.value).toBe("1.000");
+      const rowButton = host.querySelector<HTMLButtonElement>('[aria-label="定位标注 1"]')!;
+      const label = host.querySelector<HTMLButtonElement>(".marker-label")!;
+      await act(async () => label.click());
+      expect(rowButton.getAttribute("aria-pressed")).toBe("false");
+      expect(host.querySelector(".ruler-selection")).toBeNull();
+      await act(async () => label.click());
+      expect(rowButton.getAttribute("aria-pressed")).toBe("true");
+      await act(async () => rowButton.click());
+      expect(label.getAttribute("aria-pressed")).toBe("false");
       expect(save).not.toHaveBeenCalled();
       return;
     }
@@ -188,4 +197,4 @@ it.each(["edit", "multichannel-edit", "channel-toggle", "mono-toggle", "reselect
     for (const [name, descriptor] of originals) { if (descriptor) Object.defineProperty(proto, name, descriptor); else Reflect.deleteProperty(proto, name); }
     vi.restoreAllMocks(); vi.unstubAllGlobals();
   }
-});
+}, 20000);

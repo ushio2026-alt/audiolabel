@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useState, type CSSProperties } from "react";
+import { CustomIcon, type CustomIconValue } from "../workbench/FileStatusIcon";
 import { MessageSquare, Tag, X } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { IconButton, Popover, Tooltip } from "../../components/ui/controls";
@@ -20,14 +21,16 @@ const toneStyle = (m: Marker): CSSProperties =>
   }) as CSSProperties;
 function MarkerIcon({
   marker,
+  custom,
   selected,
 }: {
   marker: Marker;
+  custom?: CustomIconValue | null;
   selected: boolean;
 }) {
   // A speech bubble denotes the spoken phrase; an unnamed annotation uses a tag.
   const Icon = (marker.label ?? markerLabel(marker.row)) ? MessageSquare : Tag;
-  return (
+  const fallback = (
     <Icon
       className="marker-semantic-icon"
       size={14}
@@ -36,9 +39,11 @@ function MarkerIcon({
       data-selected={selected}
     />
   );
+  return custom ? <CustomIcon value={custom} pixels={14} fallback={fallback} /> : fallback;
 }
 export const MarkerOverlay = memo(function MarkerOverlay({
   markers,
+  markerIcon,
   view,
   width,
   selected,
@@ -50,6 +55,7 @@ export const MarkerOverlay = memo(function MarkerOverlay({
   onDelete,
 }: {
   markers: Marker[];
+  markerIcon?: CustomIconValue | null;
   view: Range;
   width: number;
   selected: number | null;
@@ -146,10 +152,10 @@ export const MarkerOverlay = memo(function MarkerOverlay({
               disabled={disabled}
               aria-pressed={selected === m.index}
               aria-label={`${t("选择标注 {0}", [m.index + 1])}：${label(m)}`}
-              onClick={() => onSelect(m.index)}
+              onClick={e => { if (e.detail < 2) onSelect(m.index); }}
               onDoubleClick={() => onEdit(m.index)}
             >
-              <MarkerIcon marker={m} selected={selected === m.index} />
+              <MarkerIcon custom={markerIcon} marker={m} selected={selected === m.index} />
               <span>{label(m)}</span>
             </Button>
           </Tooltip>
@@ -188,6 +194,7 @@ export const MarkerOverlay = memo(function MarkerOverlay({
                   <Button
                     variant="ghost"
                     className="marker-overflow-item"
+                    aria-pressed={selected === m.index}
                     disabled={disabled}
                     aria-label={`${t("选择标注 {0}", [m.index + 1])}：${label(m)}`}
                     onClick={() => {
@@ -195,7 +202,7 @@ export const MarkerOverlay = memo(function MarkerOverlay({
                       setOpen(false);
                     }}
                   >
-                    <MarkerIcon marker={m} selected={selected === m.index} />
+                    <MarkerIcon custom={markerIcon} marker={m} selected={selected === m.index} />
                     <span>{label(m)}</span>
                     <small>{times(m)}</small>
                   </Button>

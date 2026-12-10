@@ -118,6 +118,7 @@ import {
   MonitoringControls,
   type MonitoringHandle,
 } from "./features/timeline/MonitoringControls";
+import { RmsControl } from "./features/timeline/RmsControl";
 import { DisplaySettings } from "./features/timeline/DisplaySettings";
 import {
   defaultDisplay,
@@ -328,7 +329,8 @@ export default function App() {
     [workspace],
   );
   const select = useCallback((i: number) => session.select(i), [session]);
-  const edit = useCallback((i: number) => session.beginEdit(i), [session]);
+  const toggleAnnotation = useCallback((i: number) => session.select(i, true), [session]);
+  const edit = useCallback((i: number) => { session.select(i); session.beginEdit(i); }, [session]);
   const editTiming = useCallback((index: number, range: Range) => session.editTiming(index, range), [session]);
   const add = useCallback(() => session.beginEdit(), [session]);
   const selectChannels = useCallback((channels: number[], fileId: string, wholeTracks?: boolean) => session.setSelectionChannels(channels, fileId, state.audioVersion, wholeTracks), [session, state.audioVersion]);
@@ -1450,6 +1452,8 @@ export default function App() {
                               { id: "clearDividers", label: t("删除所有分隔线"), action: () => timeline.current?.clearDividers() },
                               { label: t("选区吸附到分隔线"), separatorBefore: true, checked: snapReferences, action: () => setSnapReferences(value => !value) },
                             ]} />
+                          <RmsControl key={state.audioVersion} generation={timelineLocked ? undefined : opened.fileLevel?.generation}
+                            selection={selection} channels={state.selectionChannels} channelCount={opened.audio.channels} />
                           <span className="toolbar-separator" />
                           <IconButton
                             shortcutId="undo"
@@ -1494,7 +1498,6 @@ export default function App() {
                             onWaveformVisibilityChange={setHasWaveform}
                             fileId={active.id}
                             channelControlsHost={channelControlsHost}
-                            generation={opened.fileLevel?.generation}
                             onChannelsChange={selectChannels}
                             committedChannels={state.selectionChannels}
                             wholeTracks={state.wholeTracks}
@@ -1523,6 +1526,7 @@ export default function App() {
                             snap={snap}
                             snapReferences={snapReferences}
                             markers={markers}
+                            markerIcon={boot.config.markerIcon}
                             rulerSelection={boot.config.editor?.rulerSelection ?? true}
                             initialView={
                               tab?.activeId === active.id ? tab.view : undefined
@@ -1533,7 +1537,7 @@ export default function App() {
                             onTimingChange={editTiming}
                             onCancelTiming={() => session.cancelDraft()}
                             onSelection={selectTime}
-                            onSelect={select}
+                            onSelect={toggleAnnotation}
                             onEdit={edit}
                             onDelete={(i) => {
                               select(i);
@@ -1573,7 +1577,7 @@ export default function App() {
                                 selected={selected}
                                 disabled={!canAnnotate}
                                 canAdd={canAddAnnotation}
-                                onSelect={select}
+                                onSelect={toggleAnnotation}
                                 onEdit={edit}
                                 onAdd={add}
                                 onDelete={() => setDeleteConfirm(true)}

@@ -1,8 +1,8 @@
 import { t } from "../../lib/i18n";
 import { useMemo, useRef } from "react";
-import { Maximize, Menu } from "lucide-react";
+import { Menu } from "lucide-react";
 import { Button } from "../../components/ui/button";
-import { IconButton, Slider } from "../../components/ui/controls";
+import { Slider } from "../../components/ui/controls";
 import { Dropdown } from "../../components/ui/Dropdown";
 import type { AudioSnapshot } from "../../lib/contracts";
 import { constrainView, type Range } from "./model";
@@ -96,12 +96,6 @@ export function Overview({
         />
       </div>
       <div className="overview-actions">
-        <IconButton
-          label={t("概览适配全长")}
-          onClick={() => onChange([0, audio.duration])}
-        >
-          <Maximize size={14} />
-        </IconButton>
         <Dropdown label={t("导航视图菜单")} icon={<Menu size={13} />} items={[
           { label: t("显示完整音频"), action: () => onChange([0, audio.duration]) },
           { label: t("缩放到选区"), disabled: selection[1] <= selection[0], action: () => onChange(constrainView(...selection, audio.duration)) },

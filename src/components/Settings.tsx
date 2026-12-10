@@ -25,7 +25,7 @@ import {
 } from "../features/settings/appearance";
 import { LivePreferences } from "../features/settings/live-preferences";
 import { useTheme } from "../features/settings/use-theme";
-import { StatusIconEditor } from "../features/settings/StatusIconEditor";
+import { MarkerIconEditor, StatusIconEditor } from "../features/settings/StatusIconEditor";
 import { statusIconSize, statusIconSizes } from "../features/workbench/file-status";
 import { ThemeChoices } from "../features/settings/ThemeChoices";
 import { AboutAudioLabel } from "../features/settings/AboutAudioLabel";
@@ -338,6 +338,10 @@ export function Settings({
     fileStatusIcons: <StatusIconEditor value={draft.fileStatusIcons} size={statusIconSize(draft.fileStatusIconSize)} onChange={fileStatusIcons => {
       setDraft(d => ({ ...d, fileStatusIcons }));
       live.change({ fileStatusIcons });
+    }} />,
+    markerIcon: <MarkerIconEditor value={draft.markerIcon} onChange={markerIcon => {
+      setDraft(d => ({ ...d, markerIcon }));
+      live.change({ markerIcon });
     }} />,
     fileStatusIconSize: <div className="status-icon-size-control">
       <Slider label={t("文件状态图标大小")} min={statusIconSizes.min} max={statusIconSizes.max} step={1} value={[statusIconSize(draft.fileStatusIconSize)]} onChange={([value]) => {
@@ -805,7 +809,7 @@ export function Settings({
                         data-setting={id}
                         data-search-focus={focusedSetting === id || undefined}
                         tabIndex={-1}
-                        className={`settings-field ${["bindings", "paths", "annotationReadLocations", "annotationDirectory", "annotationExportDirectory", "appearancePreview", "fileStatusIcons", "theme", "appInfo"].includes(id) ? "settings-field-wide" : ""}`}
+                        className={`settings-field ${["bindings", "paths", "annotationReadLocations", "annotationDirectory", "annotationExportDirectory", "appearancePreview", "fileStatusIcons", "markerIcon", "theme", "appInfo"].includes(id) ? "settings-field-wide" : ""}`}
                         aria-label={t(label)}
                       >
                         {id !== "bindings" && id !== "theme" && id !== "appInfo" && (

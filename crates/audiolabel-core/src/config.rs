@@ -1294,11 +1294,17 @@ mod quick_annotation_tests {
     fn status_icons_are_bounded_and_survive_configuration_roundtrip() {
         let mut value: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
         value["fileStatusIcons"] = serde_json::json!({"pending": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAYAAADDPmHLAAABaElEQVR4nO3OMREAAAgAIfuX1hgM/lGAmc1rPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg/E4oFYPBCLB2LxQCweiMUDsXggFg+EOpMRh3LDgw/hAAAAAElFTkSuQmCC"});
+        value["markerIcon"] = value["fileStatusIcons"]["pending"].clone();
         validate_config(&value).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
         atomic_json(&path, &value).unwrap();
-        assert_eq!(load_config(&path).unwrap()["fileStatusIcons"], value["fileStatusIcons"]);
+        let saved = load_config(&path).unwrap();
+        assert_eq!(saved["fileStatusIcons"], value["fileStatusIcons"]);
+        assert_eq!(saved["markerIcon"], value["markerIcon"]);
+        value["markerIcon"] = "https://example.com/invalid".into();
+        assert!(validate_config(&value).is_err());
+        value["markerIcon"] = Value::Null;
         for invalid in ["https://example.com/icon.png".to_string(), "data:image/svg+xml;base64,PHN2Zz4=".to_string(), "A".repeat(100001)] {
             value["fileStatusIcons"]["pending"] = invalid.into();
             assert!(validate_config(&value).is_err());

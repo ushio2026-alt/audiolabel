@@ -1,4 +1,13 @@
 export const english: Record<string, string> = {
+  "标注标签": "Annotation label",
+  "选择图标图片文件": "Choose an icon image file",
+  "裁剪图标：{0}": "Crop icon: {0}",
+  "标注标签图标": "Annotation label icon",
+  "图标显示尺寸：{0}px": "Icon size: {0}px",
+  "分析工具": "Analysis tools",
+  "音频主机": "Audio host",
+  "音频主机不可用": "Audio host unavailable",
+  "播放时视图跟随播放头": "Follow the playhead during playback",
   "单声道": "Mono",
   "{0} 个文件 · 新增 {1} · 编辑 {2} · 删除 {3}": "{0} files · {1} added · {2} edited · {3} deleted",
   "编辑标注数": "Edited annotations",

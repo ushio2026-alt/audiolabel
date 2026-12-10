@@ -2,7 +2,7 @@ import { errorText } from "../../lib/errors";
 import type { AppConfig } from "../../lib/contracts";
 import type { Outcome } from "../session/annotation-session";
 
-export type LivePreferencePatch = Pick<AppConfig, "appearance" | "fileStatusIcons" | "fileStatusIconSize"> & Pick<NonNullable<AppConfig["editor"]>, "time" | "display" | "mode" | "snap" | "markers"> & {
+export type LivePreferencePatch = Pick<AppConfig, "appearance" | "markerIcon" | "fileStatusIcons" | "fileStatusIconSize"> & Pick<NonNullable<AppConfig["editor"]>, "time" | "display" | "mode" | "snap" | "markers"> & {
   theme?: AppConfig["workspace"]["theme"];
 };
 /** One running save and one latest patch. Only explicitly immediate fields are
@@ -37,6 +37,7 @@ export class LivePreferences {
       const base = this.read();
       const next = {
         ...base,
+        ...(patch.markerIcon !== undefined ? { markerIcon: patch.markerIcon } : {}),
         ...(patch.fileStatusIcons ? { fileStatusIcons: patch.fileStatusIcons } : {}),
         ...(patch.fileStatusIconSize !== undefined ? { fileStatusIconSize: patch.fileStatusIconSize } : {}),
         ...(patch.appearance ? { appearance: patch.appearance } : {}),

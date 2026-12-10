@@ -15,7 +15,7 @@ it("keeps font defaults and safely quotes local font names", () => {
 it("finds appearance settings and annotation behavior in their functional groups", () => {
   expect(searchSettings("界面字体").map((i) => i[0])).toEqual(["fontFamily"]);
   expect(searchSettings("标注保存").map((i) => i[0])).toContain("autoAdvance");
-  expect(searchSettings("图标").map(i => i[0])).toEqual(["fileStatusIcons", "fileStatusIconSize"]);
+  expect(searchSettings("图标").map(i => i[0])).toEqual(["fileStatusIcons", "fileStatusIconSize", "markerIcon"]);
 });
 it("restores theme colors even inside a preview inheriting a custom accent", () => {
   const value = appearanceSettings(config as AppConfig);

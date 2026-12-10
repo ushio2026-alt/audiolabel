@@ -5,7 +5,6 @@ import { ChannelLayout } from "./channel-layout";
 import { Dropdown } from "../../components/ui/Dropdown";
 import { ChevronDown, AudioWaveform, ChartNoAxesColumn, Rows2 } from "lucide-react";
 import { createPortal } from "react-dom";
-import { RmsControl } from "./RmsControl";
 import { ChannelSelectionControls } from "./ChannelSelectionControls";
 import { ReferenceLines, defaultReferences, type ReferenceSettings } from "./reference-lines";
 import { ReferenceOverlay } from "./ReferenceOverlay";
@@ -113,7 +112,6 @@ export type TimelineHandle = {
 export const Timeline = memo(function Timeline({
   fileId,
   channelControlsHost,
-  generation,
   onChannelsChange,
   committedChannels,
   wholeTracks,
@@ -147,6 +145,7 @@ export const Timeline = memo(function Timeline({
   snapReferences = true,
   markers,
   rulerSelection = true,
+  markerIcon,
   onViewChange,
   onWaveformVisibilityChange,
   initialView,
@@ -154,7 +153,6 @@ export const Timeline = memo(function Timeline({
   ref,
 }: {
   channelControlsHost?: HTMLElement | null;
-  generation?: number;
   committedChannels: number[];
   wholeTracks: boolean;
   onChannelsChange: (channels: number[], fileId: string, wholeTracks?: boolean) => void;
@@ -181,6 +179,7 @@ export const Timeline = memo(function Timeline({
   snapReferences?: boolean;
   markers: boolean;
   rulerSelection?: boolean;
+  markerIcon?: import("../workbench/FileStatusIcon").CustomIconValue | null;
   onViewChange: (range: Range) => void;
   onWaveformVisibilityChange?: (visible: boolean) => void;
   onSelection: (range: Range, channels?: number[]) => void;
@@ -922,6 +921,7 @@ export const Timeline = memo(function Timeline({
               unit={referenceSettings.unit} sampleRate={audio.sampleRate} armed={referenceState.armed} />
             {markers && (
               <MarkerOverlay
+                markerIcon={markerIcon}
                 markers={visibleMarkers.map((m) => ({
                   ...m,
                   ...(m.index === selected && (timingEditing || boundaryPreview) ? { row: { ...m.row, start_sec: String(currentSelection[0]), end_sec: String(currentSelection[1]) } } : {}),
@@ -1029,7 +1029,6 @@ export const Timeline = memo(function Timeline({
         <div className="transport-group" role="group" aria-label={t("边界精听")}>
           <IconButton label={t("试听选区起点")} shortcutId="auditionStart" disabled={disabled || selection[1] <= selection[0]} onClick={() => void transport.audition(selection, "start", Number(boundaryPadding), channelSelectionRef.current)}><ArrowLeftFromLine size={15} /></IconButton>
           <IconButton label={t("试听选区终点")} shortcutId="auditionEnd" disabled={disabled || selection[1] <= selection[0]} onClick={() => void transport.audition(selection, "end", Number(boundaryPadding), channelSelectionRef.current)}><ArrowRightFromLine size={15} /></IconButton>
-          <RmsControl generation={disabled ? undefined : generation} selection={selection} channels={channelSelection} channelCount={audio.channels} />
           <Popover label={t("边界精听设置")} trigger={<Headphones size={15} />} className="boundary-audition">
             <p>{t("试听选区边界前后，不改变选区。循环使用工具栏的循环开关。")}</p>
             <label>{t("边界前后各")}<Select label={t("精听范围")} value={boundaryPadding} onChange={setBoundaryPadding} options={[

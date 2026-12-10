@@ -381,6 +381,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.marker-label[aria-pressed="true"] .file-status-icon,
+.marker-overflow-item[aria-pressed="true"] .file-status-icon {
+  outline: 1px solid currentColor;
+  outline-offset: 1px;
+  border-radius: 2px;
+}
 .marker-semantic-icon {
   flex-shrink: 0;
   color: var(--marker);

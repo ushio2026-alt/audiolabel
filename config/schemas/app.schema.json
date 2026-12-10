@@ -929,6 +929,9 @@
       "minimum": 12,
       "maximum": 24
     },
+    "markerIcon": {
+      "anyOf": [{ "$ref": "#/$defs/statusIcon" }, { "type": "null" }]
+    },
     "fileStatusIcons": {
       "type": "object",
       "additionalProperties": false,

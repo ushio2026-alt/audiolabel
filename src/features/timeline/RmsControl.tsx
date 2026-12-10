@@ -1,3 +1,4 @@
+import { ChartNoAxesCombined } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Popover, Select } from "../../components/ui/controls";
 import { Button } from "../../components/ui/button";
@@ -12,7 +13,7 @@ export function RmsControl({ generation, selection, channels, channelCount }: Pr
   const [open, setOpen] = useState(false);
   const [unit, setUnit] = useState("dBFS");
   const [start, end] = selection;
-  return <Popover label={t("测量 RMS")} trigger="RMS" open={open} onOpenChange={setOpen} className="rms-panel">
+  return <Popover label={t("分析工具")} trigger={<ChartNoAxesCombined size={17} />} open={open} onOpenChange={setOpen} className="rms-panel">
     <strong>{t("测量 RMS")}</strong>
     <label className="rms-unit">{t("RMS 显示单位")}<Select label={t("RMS 显示单位")} value={unit} onChange={setUnit}
       options={["dBFS", "dB"].map(value => ({ value, label: value }))} /></label>

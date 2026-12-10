@@ -172,8 +172,8 @@ export const AnnotationTable = memo(function AnnotationTable({
                   <TableRow
                     key={index}
                     data-selected={selected === index}
-                    onClick={() => onSelect(index)}
-                    onDoubleClick={() => onEdit(index)}
+                    onClick={e => { if (!disabled && e.detail < 2) onSelect(index); }}
+                    onDoubleClick={() => { if (!disabled) onEdit(index); }}
                   >
                     <TableCell>
                       <Button
@@ -182,7 +182,7 @@ export const AnnotationTable = memo(function AnnotationTable({
                         aria-label={t("定位标注 {0}", [index + 1])}
                         aria-pressed={selected === index}
                         disabled={disabled}
-                        onClick={() => onSelect(index)}
+                        onClick={e => { e.stopPropagation(); if (e.detail < 2) onSelect(index); }}
                       >
                         {index + 1}
                       </Button>

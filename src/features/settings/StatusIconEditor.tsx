@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ImagePlus, RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { ImagePlus, RotateCcw, MessageSquare } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { Dialog, IconButton, Slider, Select } from "../../components/ui/controls";
 import { Spinner } from "../../components/ui/spinner";
 import { t } from "../../lib/i18n";
-import { FileStatusIcon, type FileStatusIcons, type IconFit } from "../workbench/FileStatusIcon";
-import { statusLabels, type FileStatus } from "../workbench/file-status";
+import { CustomIcon, type CustomIconValue, type FileStatusIcons, type IconFit } from "../workbench/FileStatusIcon";
+import { statusLabels, statusEmoji, type FileStatus } from "../workbench/file-status";
 import { cropBounds, drawIcon, type Crop } from "./status-icon-media";
 import { StatusIconSession } from "./status-icon-session";
 import { client } from "../../lib/desktop";
@@ -14,7 +14,24 @@ import { StatusIconAnimation } from "./StatusIconAnimation";
 const fits = [{value:"contain",label:"完整显示"},{value:"cover",label:"等比铺满（居中裁切）"},{value:"fill",label:"拉伸"}] as const;
 
 export function StatusIconEditor({ value = {}, size = 16, onChange }: { value?: FileStatusIcons; size?: number; onChange: (icons: FileStatusIcons) => void }) {
-  const [target, setTarget] = useState<FileStatus>("pending");
+  return <IconEditor value={value} size={size} onChange={onChange} options={statusOptions} />;
+}
+type IconOption<K extends string> = { key: K; label: string; fallback: ReactNode };
+const statusOptions = (Object.keys(statusLabels) as FileStatus[]).filter(key => key !== "loading")
+  .map(key => ({ key, label: statusLabels[key], fallback: statusEmoji[key] }));
+const markerOptions = [{ key: "marker", label: "标注标签", fallback: <MessageSquare size={14} /> }] as const;
+
+export function MarkerIconEditor({ value, onChange }: { value?: CustomIconValue | null; onChange: (value: CustomIconValue | null) => void }) {
+  return <IconEditor options={markerOptions} value={{ marker: value ?? undefined }} size={14}
+    onChange={next => onChange(next.marker ?? null)} />;
+}
+
+function IconEditor<K extends string>({ value, size, onChange, options }: {
+  value: Partial<Record<K, CustomIconValue>>; size: number;
+  onChange: (value: Partial<Record<K, CustomIconValue>>) => void; options: readonly IconOption<K>[];
+}) {
+  const [target, setTarget] = useState<K>(options[0].key);
+  const targetLabel = options.find(option => option.key === target)!.label;
   const [session] = useState(() => new StatusIconSession(client));
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const { media, busy } = state;
@@ -33,9 +50,9 @@ export function StatusIconEditor({ value = {}, size = 16, onChange }: { value?: 
     }
   }, [media, state.fit]);
   const close = session.close;
-  const choose = (status: FileStatus) => { setTarget(status); input.current?.click(); };
+  const choose = (status: K) => { setTarget(status); input.current?.click(); };
   const load = (file: File) => session.load(file);
-  const edit = (status: FileStatus) => {
+  const edit = (status: K) => {
     const icon = value[status]; if (!icon || typeof icon === "string") return;
     setTarget(status);
     return session.edit(icon);
@@ -57,16 +74,16 @@ export function StatusIconEditor({ value = {}, size = 16, onChange }: { value?: 
   }, [media, crop, frame]);
   return <div className="status-icon-editor">
     <p className="setting-hint">{t("静态图片支持 PNG、JPG、SVG；动态图支持 GIF、WebM（需系统支持），每个文件最多 15MB。确认后自动保存。")}</p>
-    <input ref={input} type="file" hidden accept=".png,.jpg,.jpeg,.svg,.gif,.webm" aria-label={t("选择状态图标文件")} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void load(file); }} />
-    {(Object.keys(statusLabels) as FileStatus[]).filter(status => status !== "loading").map(status => <div className="status-icon-setting" key={status}>
-      <span className="status-icon-name"><FileStatusIcon status={status} icons={value} size={size} />{t(statusLabels[status])}</span>
-      <Button variant="outline" disabled={busy} onClick={() => choose(status)} aria-label={t("选择图标：{0}", [t(statusLabels[status])])}><ImagePlus size={15} />{t("选择图片")}</Button>
-      {typeof value[status] === "object" && <Button variant="outline" disabled={busy} onClick={()=>void edit(status)} aria-label={t("调整动态图：{0}",[t(statusLabels[status])])}>{t("调整显示")}</Button>}
-      <IconButton label={t("恢复默认图标：{0}", [t(statusLabels[status])])} disabled={!value[status] || busy} onClick={() => { const next = { ...value }; delete next[status]; onChange(next); }}><RotateCcw size={15} /></IconButton>
+    <input ref={input} type="file" hidden accept=".png,.jpg,.jpeg,.svg,.gif,.webm" aria-label={t("选择图标图片文件")} onChange={e => { const file = e.target.files?.[0]; e.target.value = ""; if (file) void load(file); }} />
+    {options.map(({ key: status, label, fallback }) => <div className="status-icon-setting" key={status}>
+      <span className="status-icon-name"><CustomIcon value={value[status]} pixels={size} fallback={fallback} />{t(label)}</span>
+      <Button variant="outline" disabled={busy} onClick={() => choose(status)} aria-label={t("选择图标：{0}", [t(label)])}><ImagePlus size={15} />{t("选择图片")}</Button>
+      {typeof value[status] === "object" && <Button variant="outline" disabled={busy} onClick={()=>void edit(status)} aria-label={t("调整动态图：{0}",[t(label)])}>{t("调整显示")}</Button>}
+      <IconButton label={t("恢复默认图标：{0}", [t(label)])} disabled={!value[status] || busy} onClick={() => { const next = { ...value }; delete next[status]; onChange(next); }}><RotateCcw size={15} /></IconButton>
     </div>)}
     {busy && !media && <p role="status"><Spinner />{t("正在读取图片…")}</p>}
     {error && !media && <p className="template-error" role="alert">{error}</p>}
-    {media && <Dialog open className="status-icon-dialog" title={t(media.animated ? "动态图显示：{0}" : "裁剪状态图标：{0}", [t(statusLabels[target])])} description={t(media.animated ? "选择适合图标的显示方式，无需逐帧裁剪。" : "拖动图片或使用方向键调整位置，缩放后选取正方形区域。")}
+    {media && <Dialog open className="status-icon-dialog" title={t(media.animated ? "动态图显示：{0}" : "裁剪图标：{0}", [t(targetLabel)])} description={t(media.animated ? "选择适合图标的显示方式，无需逐帧裁剪。" : "拖动图片或使用方向键调整位置，缩放后选取正方形区域。")}
       onClose={close} footer={<><Button variant="outline" onClick={close}>{t("取消")}</Button><Button disabled={busy} onClick={()=>void apply()}>{t("使用此图标")}</Button></>}>
       {media.animated ? <>
         <StatusIconAnimation media={media} fit={fit} />
@@ -79,7 +96,7 @@ export function StatusIconEditor({ value = {}, size = 16, onChange }: { value?: 
           onPointerDown={e => { if(busy || e.button!==0) return; e.currentTarget.focus(); e.currentTarget.setPointerCapture(e.pointerId); drag.current={x:e.clientX,y:e.clientY,crop}; }}
           onPointerMove={e => { const start=drag.current; if (!start || !e.currentTarget.hasPointerCapture(e.pointerId)) return; const scale=240/cropBounds(media.width,media.height,start.crop).size*e.currentTarget.getBoundingClientRect().width/320; update({...start.crop,x:start.crop.x-(e.clientX-start.x)/scale,y:start.crop.y-(e.clientY-start.y)/scale}); }}
           onPointerUp={()=>{drag.current=undefined;}} onPointerCancel={()=>{drag.current=undefined;}} onLostPointerCapture={()=>{drag.current=undefined;}} />
-        <div className="status-icon-preview"><strong>{t("显示预览")}</strong>{[16,32,64].map((pixels,i)=><div key={pixels}><canvas ref={e=>{previews.current[i]=e;}} width={128} height={128} style={{width:pixels,height:pixels}} aria-label={`${pixels}px`} /><small>{pixels}px</small></div>)}<p className="setting-hint">{t("左栏显示 {0}px，状态文字保持不变。", [size])}</p></div>
+        <div className="status-icon-preview"><strong>{t("显示预览")}</strong>{[16,32,64].map((pixels,i)=><div key={pixels}><canvas ref={e=>{previews.current[i]=e;}} width={128} height={128} style={{width:pixels,height:pixels}} aria-label={`${pixels}px`} /><small>{pixels}px</small></div>)}<p className="setting-hint">{t("图标显示尺寸：{0}px", [size])}</p></div>
       </div>
       <div className="status-icon-adjust"><span>{t("缩放")}</span><Slider label={t("图标缩放")} min={1} max={8} step={.01} value={[crop.zoom]} disabled={busy} onChange={([zoom])=>update({...crop,zoom})}/><span>{crop.zoom.toFixed(2)}×</span><IconButton label={t("重置选区")} disabled={busy} onClick={()=>update({x:media.width/2,y:media.height/2,zoom:1})}><RotateCcw size={15}/></IconButton></div>
       </>}

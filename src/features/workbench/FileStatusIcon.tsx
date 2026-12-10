@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { statusEmoji, statusIconSize, type FileStatus } from "./file-status";
 import { useMotionPlayback } from "../../components/ui/use-motion-playback";
 import { acquireStatusIcon, paintStatusVideo } from "./status-icon-resources";
@@ -13,11 +13,17 @@ function reportFailure(key: string, animated: boolean) {
 }
 export type IconFit = "contain" | "cover" | "fill";
 export type AnimatedStatusIcon = { asset: string; fit: IconFit; poster: string };
-export type FileStatusIcons = Partial<Record<FileStatus, string | AnimatedStatusIcon>>;
+export type CustomIconValue = string | AnimatedStatusIcon;
+export type FileStatusIcons = Partial<Record<FileStatus, CustomIconValue>>;
 /** Keep status text separate; unavailable assets and reduced motion use the saved cover. */
 export function FileStatusIcon({ status, icons, size }: { status: FileStatus; icons?: FileStatusIcons; size?: number }) {
-  const pixels = statusIconSize(size);
-  const value = icons?.[status], animated = value && typeof value !== "string" ? value : undefined;
+  return <CustomIcon value={icons?.[status]} pixels={statusIconSize(size)} fallback={statusEmoji[status]} />;
+}
+
+export function CustomIcon({ value, pixels, fallback }: {
+  value?: CustomIconValue | null; pixels: number; fallback: ReactNode;
+}) {
+  const animated = value && typeof value !== "string" ? value : undefined;
   const host = useRef<HTMLSpanElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const playing = useMotionPlayback(host, !!animated);
   const [url, setUrl] = useState("");
@@ -37,6 +43,6 @@ export function FileStatusIcon({ status, icons, size }: { status: FileStatus; ic
     {animated && playing && failedAsset !== animated.asset && (url || animated.asset.endsWith(".webm")) ? (
       animated.asset.endsWith(".webm") ? <canvas ref={canvas} width={pixels * 2} height={pixels * 2} /> :
         <img src={url} alt="" draggable={false} style={{objectFit:animated.fit}} onError={failAsset} />
-    ) : source && failedImage !== source ? <img src={source} alt="" draggable={false} onError={()=>{setFailedImage(source);reportFailure(source,false);}} /> : statusEmoji[status]}
+    ) : source && failedImage !== source ? <img src={source} alt="" draggable={false} onError={()=>{setFailedImage(source);reportFailure(source,false);}} /> : fallback}
   </span>;
 }

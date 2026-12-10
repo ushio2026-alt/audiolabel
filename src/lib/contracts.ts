@@ -82,6 +82,7 @@ export type AppConfig = {
   quickAnnotations?: QuickAnnotation[];
   fileStatusIcons?: import("../features/workbench/FileStatusIcon").FileStatusIcons;
   fileStatusIconSize?: number;
+  markerIcon?: import("../features/workbench/FileStatusIcon").CustomIconValue | null;
   schemaVersion: number;
   appearance?: import("../features/settings/appearance").AppearanceConfig;
   logging: {
