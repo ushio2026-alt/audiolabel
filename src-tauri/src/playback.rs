@@ -175,13 +175,29 @@ impl Mix {
 }
 #[derive(Clone, Default)]
 struct OutputDevices {
+    host_id: Option<cpal::HostId>,
     generation: u64,
     available: Vec<(String, cpal::Device)>,
     selected: Option<(String, cpal::Device)>,
 }
+impl OutputDevices {
+    fn host(&self) -> Result<cpal::Host> {
+        match self.host_id {
+            Some(id) => cpal::host_from_id(id).map_err(|_| AppError::new("Playback", "音频主机不可用")),
+            None => Ok(cpal::default_host()),
+        }
+    }
+
+    fn output(&self) -> Option<cpal::Device> {
+        self.selected.as_ref().map(|(_, d)| d.clone())
+            .or_else(|| self.host().ok()?.default_output_device())
+    }
+}
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceList {
+    pub hosts: Vec<&'static str>,
+    pub selected_host: &'static str,
     pub devices: Vec<DeviceInfo>,
     pub selected: Option<String>,
 }
@@ -296,12 +312,7 @@ impl Player {
                         output.clone(),
                         controls.clone(),
                         feeder.as_ref().map(|f| f.buffer.clone()),
-                        outputs
-                            .lock()
-                            .unwrap()
-                            .selected
-                            .as_ref()
-                            .map(|(_, d)| d.clone()),
+                        outputs.lock().unwrap().output(),
                     ) {
                         Ok(next) => {
                             stream = Some(next);
@@ -358,10 +369,19 @@ impl Player {
         }
     }
 
-    pub fn list_devices(&self, rescan: bool) -> Result<DeviceList> {
+    pub fn list_devices(&self, rescan: bool, requested_host: Option<&str>) -> Result<DeviceList> {
         let mut state = self.devices.lock().unwrap();
-        if rescan || state.available.is_empty() {
-            let devices = cpal::default_host()
+        let hosts = cpal::available_hosts();
+        let current = state.host_id.unwrap_or_else(|| cpal::default_host().id());
+        let host = match requested_host {
+            Some(name) => *hosts.iter().find(|id| id.name() == name)
+                .ok_or_else(|| AppError::new("Playback", "音频主机不可用"))?,
+            None => current,
+        };
+        let switching = current != host;
+        if switching || rescan || state.available.is_empty() {
+            let devices = cpal::host_from_id(host)
+                .map_err(|_| AppError::new("Playback", "音频主机不可用"))?
                 .output_devices()
                 .map_err(|_| AppError::new("Playback", "无法扫描音频设备"))?
                 .collect::<Vec<_>>();
@@ -372,7 +392,10 @@ impl Player {
                 .enumerate()
                 .map(|(i, d)| (format!("{generation}:{i}"), d))
                 .collect();
-            if let Some((_, selected)) = &state.selected {
+            if switching {
+                self.stop()?;
+                state.selected = None;
+            } else if let Some((_, selected)) = &state.selected {
                 let name = selected.name().ok();
                 let matches: Vec<_> = available
                     .iter()
@@ -383,9 +406,12 @@ impl Player {
                     state.selected = Some(matches[0].clone());
                 }
             }
+            state.host_id = Some(host);
             state.available = available;
         }
         Ok(DeviceList {
+            hosts: hosts.into_iter().map(|id| id.name()).collect(),
+            selected_host: host.name(),
             devices: state
                 .available
                 .iter()
@@ -414,7 +440,7 @@ impl Player {
         let device = candidate
             .as_ref()
             .map(|(_, d)| d.clone())
-            .or_else(|| cpal::default_host().default_output_device())
+            .or_else(|| state.host().ok()?.default_output_device())
             .ok_or_else(|| AppError::new("Playback", "没有可用的播放设备"))?;
         let format = device
             .default_output_config()
@@ -462,9 +488,7 @@ fn start_stream(
     buffer: Option<Arc<Buffer>>,
     device: Option<cpal::Device>,
 ) -> std::result::Result<cpal::Stream, Box<dyn std::error::Error>> {
-    let device = device
-        .or_else(|| cpal::default_host().default_output_device())
-        .ok_or("No output device")?;
+    let device = device.ok_or("No output device")?;
     let supported = device.default_output_config()?;
     let config: cpal::StreamConfig = supported.clone().into();
     *status.lock().unwrap() = Status {
@@ -653,6 +677,15 @@ mod tests {
         );
         assert!(source_mask(&[8], 8).is_err());
         assert_eq!(source_mask(&[31], 32).unwrap(), 1 << 31);
+    }
+    #[test]
+    fn unknown_host_keeps_the_current_output() {
+        let player = Player::new(Arc::new(TaskPool::new()));
+        let result = player.list_devices(false, Some("unavailable-test-host"));
+        assert!(matches!(result, Err(error) if error.message == "音频主机不可用"));
+        let state = player.devices.lock().unwrap();
+        assert!(state.host_id.is_none());
+        assert_eq!(state.generation, 0);
     }
     #[test]
     fn stale_output_choice_keeps_previous_selection() {

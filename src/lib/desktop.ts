@@ -72,7 +72,7 @@ const nativeClient: DesktopClient = {
       fileIds,
       template: template ?? null,
     }),
-  audioDevices: (rescan) => invoke("audio_devices", { rescan }),
+  audioDevices: (rescan, host) => invoke("audio_devices", { rescan, host }),
   selectAudioDevice: (id) => invoke("select_audio_device", { id }),
   bootstrap: () => invoke("bootstrap"),
   readFileSummaries: (workspace, fileIds) => invoke("read_file_summaries", { workspace, fileIds }),
@@ -287,7 +287,7 @@ const demo: DesktopClient = {
     activeTemplateWorkspace = workspace;
     return { template: structuredClone(next), bound: previewBindings.has(workspace) };
   },
-  audioDevices: async () => ({ devices: [], selected: null }),
+  audioDevices: async () => ({ devices: [], selected: null, hosts: [], selectedHost: null }),
   selectAudioDevice: async () => {
     throw new Error("浏览器演示不支持音频设备选择");
   },

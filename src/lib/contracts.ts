@@ -243,6 +243,8 @@ export type Analysis = {
   } | null;
 };
 export type AudioDevices = {
+  hosts: string[];
+  selectedHost: string | null;
   devices: { id: string; name: string }[];
   selected: string | null;
 };
@@ -272,7 +274,7 @@ export interface DesktopClient {
     fileIds: string[],
     template?: TemplateRef,
   ): Promise<{ template: Template; bound: boolean }>;
-  audioDevices(rescan: boolean): Promise<AudioDevices>;
+  audioDevices(rescan: boolean, host?: string): Promise<AudioDevices>;
   selectAudioDevice(id: string | null): Promise<void>;
   bootstrap(): Promise<Boot>;
   exportWorkspaceAnnotations?(workspace: string, scope: "saved" | "all", destination: string, onProgress: (progress: AnnotationExportProgress) => void): Promise<{ path: string; files: number; bytes: number }>;

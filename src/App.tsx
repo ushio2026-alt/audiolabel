@@ -1476,7 +1476,6 @@ export default function App() {
                           <MonitoringControls
                             fileLevel={opened.fileLevel}
                             selection={selection}
-                            onAudioPreferences={() => { setSettingsPage("audio"); setSettings(true); }}
                             ref={monitoring}
                             session={listening}
                           />

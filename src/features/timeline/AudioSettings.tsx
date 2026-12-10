@@ -8,9 +8,10 @@ import type { AudioDevices } from "../../lib/contracts";
 import { useNotice } from "../notifications/notifications";
 import { t } from "../../lib/i18n";
 export type AudioSettingsHandle = { open: () => void; rescan: () => void };
-export function AudioSettings({ ref, onPreferences }: { ref?: Ref<AudioSettingsHandle>; onPreferences: () => void }) {
+export function AudioSettings({ ref }: { ref?: Ref<AudioSettingsHandle> }) {
   const [open, setOpen] = useState(false);
   const [devices, setDevices] = useState<AudioDevices>({
+    hosts: [], selectedHost: null,
     devices: [],
     selected: null,
   });
@@ -32,8 +33,8 @@ export function AudioSettings({ ref, onPreferences }: { ref?: Ref<AudioSettingsH
       setPending(false);
     }
   };
-  const scan = (rescan: boolean) =>
-    void run(async () => setDevices(await client.audioDevices(rescan)));
+  const scan = (rescan: boolean, host?: string) =>
+    void run(async () => setDevices(await client.audioDevices(rescan, host)));
   const select = (id: string | null) =>
     void run(async () => {
       await client.selectAudioDevice(id);
@@ -61,6 +62,18 @@ export function AudioSettings({ ref, onPreferences }: { ref?: Ref<AudioSettingsH
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Content className="menu-content" sideOffset={5}>
+          <Menu.Sub>
+            <Menu.SubTrigger className="menu-item" disabled={pending || !native || !devices.hosts.length}>
+              {t("音频主机")}<ChevronRight className="menu-chevron" size={14} />
+            </Menu.SubTrigger>
+            <Menu.Portal><Menu.SubContent className="menu-content device-menu" sideOffset={4}>
+              <Menu.RadioGroup value={devices.selectedHost ?? ""} onValueChange={host => scan(false, host)}>
+                {devices.hosts.map(host => <Menu.RadioItem key={host} value={host} className="menu-item menu-item-check">
+                  <Menu.ItemIndicator className="menu-check"><Check size={14} /></Menu.ItemIndicator>{host}
+                </Menu.RadioItem>)}
+              </Menu.RadioGroup>
+            </Menu.SubContent></Menu.Portal>
+          </Menu.Sub>
           <Menu.Sub>
             <Menu.SubTrigger
               className="menu-item"
@@ -114,10 +127,6 @@ export function AudioSettings({ ref, onPreferences }: { ref?: Ref<AudioSettingsH
           <Menu.Separator asChild>
             <Separator />
           </Menu.Separator>
-          <Menu.Item className="menu-item" onSelect={onPreferences}>
-            <AudioLines size={14} />{t("音频内存与波形设置…")}
-          </Menu.Item>
-          <Menu.Separator asChild><Separator /></Menu.Separator>
           <Menu.Label className="menu-hint">
             <Info size={14} aria-hidden="true" />
             <span>

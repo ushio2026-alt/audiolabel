@@ -637,7 +637,7 @@
   flex-shrink: 0;
   transition: background var(--motion-fast);
 }
-.monitor-parameter:not(.monitor-gain-parameter):hover {
+.monitor-parameter:hover {
   background: var(--hover);
 }
 .monitor-parameter > svg {

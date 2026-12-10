@@ -757,12 +757,13 @@ async fn play_audio(
 async fn audio_devices(
     state: tauri::State<'_, State>,
     rescan: bool,
+    host: Option<String>,
 ) -> Result<playback::DeviceList> {
     let player = state.player.clone();
     state
         .device_tasks
         .spawn(0, Priority::Foreground, move |_| {
-            player.list_devices(rescan)
+            player.list_devices(rescan, host.as_deref())
         })?
         .await
 }

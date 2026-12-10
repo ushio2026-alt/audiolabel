@@ -34,13 +34,12 @@ export type MonitoringHandle = {
 export function MonitoringControls({
   ref,
   session,
-  onAudioPreferences, fileLevel, selection,
+  fileLevel, selection,
 }: {
   ref?: Ref<MonitoringHandle>;
   session: ListeningSession;
   fileLevel?: Opened["fileLevel"];
   selection: [number, number];
-  onAudioPreferences: () => void;
 }) {
   const audioSettings = useRef<AudioSettingsHandle>(null);
   const [gainOpen, setGainOpen] = useState(false);
@@ -88,7 +87,7 @@ export function MonitoringControls({
       >
         {value.muted ? <VolumeX size={17} /> : <Volume2 size={17} />}
       </IconButton>
-      <AudioSettings ref={audioSettings} onPreferences={onAudioPreferences} />
+      <AudioSettings ref={audioSettings} />
       <Popover
         label={t("播放速度")}
         className="playback-speed-settings"
@@ -114,7 +113,6 @@ export function MonitoringControls({
       </Popover>
       <div className="monitor-parameter monitor-gain-parameter">
         <Popover label={t("输出增益设置")} className="monitor-gain-settings" open={gainOpen} onOpenChange={setGainOpen} trigger={<Volume2 size={15} />}>
-          <strong>{t("输出增益")}</strong>
           <label>{t("增益作用范围")}
             <Select label={t("增益作用范围")} value={value.selectionOnly ? "selection" : "file"}
               options={[{ value: "file", label: t("全文件") }, { value: "selection", label: t("当前选区") }]}
