@@ -15,7 +15,7 @@ pub struct Settings {
 }
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Scope { Saved, All }
+pub enum Scope { Saved, All, Marked }
 pub struct Source { pub audio: PathBuf, pub labels: PathBuf, pub workspace_root: PathBuf }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -37,14 +37,14 @@ fn relative_target(source: &Source, depth: usize) -> Result<PathBuf> {
     Ok(target)
 }
 /// Host resolves only files authorized by the selected workspace. No source writes.
-/// Memory: <=8 workers, each with one <=8 MiB file; <=100k paths/completion messages.
+/// Memory: <=8 workers, each with one 64 KiB copy buffer; <=100k paths/completion messages.
 /// Each output is synced before reporting completion; the batch publishes only after joins.
 pub fn copy_files(sources: Vec<Source>, settings: &Settings, destination: &Path, check: impl Fn() -> Result<()> + Sync, mut progress: impl FnMut(Progress)) -> Result<Exported> {
     use std::sync::{atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering}, mpsc};
     let max_mib = settings.max_mib.unwrap_or(1024);
     let depth = settings.directory_depth.unwrap_or(1);
     let concurrency = settings.concurrency.unwrap_or(4);
-    if sources.len() > MAX_FILES || !(1..=102_400).contains(&max_mib) || !(1..=8).contains(&concurrency) || depth > 16 || !destination.is_absolute()
+    if sources.len() > 2 * MAX_FILES || !(1..=102_400).contains(&max_mib) || !(1..=8).contains(&concurrency) || depth > 16 || !destination.is_absolute()
         || destination.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err(AppError::new("ExportConfiguration", "导出目录、层级、容量或并发数配置无效"));
     }
@@ -56,7 +56,7 @@ pub fn copy_files(sources: Vec<Source>, settings: &Settings, destination: &Path,
     let mut plan = Vec::new();
     for source in sources {
         check()?;
-        if !seen.insert(source.audio.clone()) { continue; }
+        if !seen.insert((source.audio.clone(), source.labels.clone())) { continue; }
         let relative = relative_target(&source, depth)?;
         // Validate all destinations before parallel writes; protect case-insensitive volumes.
         if !targets.insert(relative.to_string_lossy().to_lowercase()) {
@@ -67,7 +67,7 @@ pub fn copy_files(sources: Vec<Source>, settings: &Settings, destination: &Path,
         plan.push((source, target));
     }
     let total = plan.len();
-    if total == 0 { return Err(AppError::new("ExportEmpty", "当前工作区没有符合范围的标注文件")); }
+    if total == 0 { return Err(AppError::new("ExportEmpty", "当前工作区没有符合范围的文件")); }
     for directory in directories { check()?; fs::create_dir_all(directory)?; }
     progress(Progress { phase: Phase::Copying, completed: 0, total });
     let next = AtomicUsize::new(0);
@@ -84,7 +84,7 @@ pub fn copy_files(sources: Vec<Source>, settings: &Settings, destination: &Path,
             let send = send.clone();
             let (plan, next, reserved, stopped, check) = (&plan, &next, &reserved, &stopped, &check);
             match std::thread::Builder::new().name("annotation-export".into()).spawn_scoped(scope, move || {
-                let mut buffer = Vec::new();
+                let mut buffer = vec![0u8; 64 * 1024];
                 while !stopped.load(Ordering::Relaxed) {
                     let index = next.fetch_add(1, Ordering::Relaxed);
                     let Some((source, target)) = plan.get(index) else { break; };
@@ -92,20 +92,25 @@ pub fn copy_files(sources: Vec<Source>, settings: &Settings, destination: &Path,
                         check()?;
                         let mut input = File::open(&source.labels)?;
                         let before = input.metadata()?;
-                        if !before.is_file() || before.len() > FILE_BYTES { return Err(AppError::new("ExportLimit", "单份标注超过 8 MiB 或不是普通文件")); }
-                        buffer.clear();
-                        buffer.reserve_exact(before.len() as usize + 1);
-                        (&mut input).take(before.len() + 1).read_to_end(&mut buffer)?;
-                        let bytes = buffer.len() as u64;
-                        let after = fs::metadata(&source.labels)?;
-                        if bytes > FILE_BYTES || bytes != before.len() || before.len() != after.len() || before.modified()? != after.modified()? {
-                            return Err(AppError::new("ExportConflict", "导出期间标注文件发生变化，请重新导出"));
+                        let bytes = before.len();
+                        if !before.is_file() || (source.audio != source.labels && bytes > FILE_BYTES) {
+                            return Err(AppError::new("ExportLimit", "单份标注超过 8 MiB 或不是普通文件"));
                         }
                         reserved.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |used| used.checked_add(bytes).filter(|sum| *sum <= max_mib * 1024 * 1024))
                             .map_err(|_| AppError::new("ExportLimit", "导出超过容量上限，请调整设置"))?;
-                        check()?;
                         let mut output = fs::OpenOptions::new().write(true).create_new(true).open(target)?;
-                        output.write_all(&buffer)?;
+                        let mut remaining = bytes;
+                        while remaining > 0 {
+                            check()?;
+                            let count = remaining.min(buffer.len() as u64) as usize;
+                            input.read_exact(&mut buffer[..count])?;
+                            output.write_all(&buffer[..count])?;
+                            remaining -= count as u64;
+                        }
+                        let after = fs::metadata(&source.labels)?;
+                        if bytes != after.len() || before.modified()? != after.modified()? {
+                            return Err(AppError::new("ExportConflict", "导出期间源文件发生变化，请重新导出"));
+                        }
                         output.set_times(fs::FileTimes::new().set_modified(before.modified()?))?;
                         // macOS sync_all requests a drive-wide flush. Sync each file to the
                         // filesystem here, then flush the drive once after every worker joins.

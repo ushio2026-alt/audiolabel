@@ -11,7 +11,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import type { ReactNode } from "react";
 import { IconButton } from "./controls";
 export type DropdownItem = {
-  id?: ActionId; separatorBefore?: boolean; label: string; action: () => void;
+  key?: string; id?: ActionId; separatorBefore?: boolean; label: string; action: () => void;
   disabled?: boolean; checked?: boolean; icon?: ReactNode; children?: DropdownItem[];
 };
 export function Dropdown({
@@ -56,7 +56,7 @@ export function Dropdown({
 function DropdownItems({ items, showShortcuts }: { items: DropdownItem[]; showShortcuts: boolean }) {
   return <>
           {items.map((item) => (
-            <Fragment key={item.label}>
+            <Fragment key={item.key ?? item.label}>
               {item.separatorBefore && (
                 <DropdownMenu.Separator asChild>
                   <Separator />

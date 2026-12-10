@@ -1,3 +1,10 @@
+import { errorText } from "../../lib/errors";
+import { displayPath } from "../../lib/path-display";
+import { notify } from "../notifications/notifications";
+import { workspaceKey } from "../session/workspace-session";
+import { useFileMarks } from "./use-file-marks";
+import { markRows } from "./file-marks";
+import { FileMarkEditor, MarkIcon } from "./FileMarkEditor";
 import { Popover, PopoverAnchor, PopoverContent } from "../../components/ui/popover";
 import { Dropdown } from "../../components/ui/Dropdown";
 import { DateRangeCalendar, matchesDate, rangeLabel } from "../../components/ui/date-range";
@@ -5,10 +12,10 @@ import { calendarValue } from "../../components/ui/calendar-date";
 import { useInterfaceFont } from "../../components/ui/use-theme-color";
 import { t, useLocale } from "../../lib/i18n";
 import { memo, useMemo, useState, useEffect, useRef, type CSSProperties } from "react";
-import { FileAudio2, Search, ListFilter, ArrowUpDown, FolderOpen, ListMinus, Trash2 } from "lucide-react";
+import { FileAudio2, Search, ListFilter, ArrowUpDown, FolderOpen, ListMinus, Trash2, Copy, ExternalLink, Tag, Check } from "lucide-react";
 import { Input } from "../../components/ui/controls";
 import { Button } from "../../components/ui/button";
-import { ContextMenu, ContextMenuTrigger, ContextMenuPortal, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from "../../components/ui/context-menu";
+import { ContextSubmenu, ContextMenuCheckboxItem, ContextMenuItemIndicator, ContextMenu, ContextMenuTrigger, ContextMenuPortal, ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from "../../components/ui/context-menu";
 import { VirtualList } from "../../components/ui/VirtualList";
 import { DeleteAnnotationDialog } from "./DeleteAnnotationDialog";
 import type { AnnotationDeletePlan, FileItem } from "../../lib/contracts";
@@ -29,6 +36,7 @@ export const FilePanel = memo(function FilePanel({
   disabled,
   onOpen,
   onChange,
+  onExternal,
   onReveal,
   onRemove,
   readAnnotationDeletion,
@@ -45,14 +53,19 @@ export const FilePanel = memo(function FilePanel({
   durations: Record<string, number>;
   disabled: boolean;
   onOpen: (file: FileItem) => void;
+  onExternal?: (file: FileItem, choose: boolean) => Promise<void>;
   onReveal?: (file: FileItem) => void;
   onRemove?: (file: FileItem, neighborId?: string) => Promise<unknown> | void;
   readAnnotationDeletion?: (fileId: string) => Promise<AnnotationDeletePlan>;
   onDeleteAnnotation?: (fileId: string, plan: AnnotationDeletePlan) => Promise<void>;
   onChange: (
-    v: Partial<Pick<WorkspaceTab, "query" | "filter" | "ascending" | "annotationDates">>,
+    v: Partial<Pick<WorkspaceTab, "query" | "filter" | "ascending" | "annotationDates" | "markFilter" | "groupByMark">>,
   ) => void;
 }) {
+  const {marks, ready, error: markError, save, refresh} = useFileMarks(workspaceKey(tab), tab.revision);
+  const [editor, setEditor] = useState<{fileId?: string}>();
+  const byId = useMemo(() => new Map(marks.definitions.map(m => [m.id, m])), [marks.definitions]);
+  const report = (e: unknown) => notify("error", errorText(e));
   const [dateOpen, setDateOpen] = useState(false);
   const dateRequested = useRef(false);
   const restoreDateFocus = useRef(true);
@@ -99,12 +112,14 @@ export const FilePanel = memo(function FilePanel({
     const query = tab.query.toLocaleLowerCase();
     return ordered.filter(
       (f) =>
+        (!tab.markFilter || (tab.markFilter === "unmarked" ? !marks.assignments[f.id]?.length : marks.assignments[f.id]?.includes(tab.markFilter))) &&
         (!matchedFiles || matchedFiles.has(f.id)) &&
         matchesDate(f.summary?.annotationModifiedMs, tab.annotationDates) &&
         f.name.toLocaleLowerCase().includes(query) &&
         (tab.filter === "all" || statuses[f.id] === tab.filter),
     );
-  }, [ordered, tab.query, tab.filter, statuses, matchedFiles, tab.annotationDates]);
+  }, [ordered, tab.query, tab.filter, statuses, matchedFiles, tab.annotationDates, marks.assignments, tab.markFilter]);
+  const entries = useMemo(() => markRows(visible, marks, !!tab.groupByMark, tab.markFilter), [visible, marks, tab.groupByMark, tab.markFilter]);
   const totals = useMemo(() => {
     const result: Record<string, number> = {};
     for (const f of tab.files)
@@ -132,6 +147,13 @@ export const FilePanel = memo(function FilePanel({
         <Popover open={dateOpen} onOpenChange={setDateOpen}><PopoverAnchor asChild><div ref={filterAnchor}><Dropdown onCloseAutoFocus={event => { if (dateRequested.current) { event.preventDefault(); dateRequested.current = false; } }} label={t("文件状态筛选")} icon={<ListFilter size={16} />} showShortcuts={false} items={[
           { label: t("全部文件"), checked: tab.filter === "all", action: () => onChange({ filter: "all" }) },
           ...Object.entries(statusLabels).map(([value, label]) => ({ label: t(label), checked: tab.filter === value, action: () => onChange({ filter: value }) })),
+          { label: t("按标记筛选"), disabled: !ready, action: () => {}, children: [
+            { label: t("不限标记"), checked: !tab.markFilter, action: () => onChange({markFilter: undefined}) },
+            { label: t("未标记"), checked: tab.markFilter === "unmarked", action: () => onChange({markFilter: "unmarked"}) },
+            ...marks.definitions.map(m => ({key: m.id, label: m.name, icon: <MarkIcon icon={m.icon} />, checked: tab.markFilter === m.id, action: () => onChange({markFilter: m.id})})),
+          ] },
+          { label: t("按标记分组"), disabled: !ready, checked: !!tab.groupByMark, action: () => onChange({groupByMark: !tab.groupByMark}) },
+          { label: t("管理文件标记"), disabled: !ready, action: () => setEditor({}) },
           { label: t("标注日期筛选"), action: () => {}, separatorBefore: true, children: [
             { label: t("不限日期"), checked: !tab.annotationDates, action: () => onChange({ annotationDates: undefined }) },
             { label: t("今天"), action: () => { const today = calendarValue(new Date()); onChange({ annotationDates: { from: today, to: today } }); } },
@@ -141,6 +163,9 @@ export const FilePanel = memo(function FilePanel({
           <DateRangeCalendar value={tab.annotationDates} onChange={annotationDates => { onChange({ annotationDates }); setDateOpen(false); }} />
         </PopoverContent></Popover>
       </div>
+      {editor && <FileMarkEditor definitions={marks.definitions} fileId={editor.fileId} save={save} close={() => setEditor(undefined)} />}
+      {markError && <div className="statistics-filter" role="alert">{t(markError)}<Button size="small" variant="ghost" onClick={() => void refresh()}>{t("重试")}</Button></div>}
+      {tab.markFilter && <div className="statistics-filter"><span>{tab.markFilter === "unmarked" ? t("未标记") : byId.get(tab.markFilter)?.name}</span><Button size="small" variant="ghost" onClick={() => onChange({markFilter: undefined})}>{t("清除")}</Button></div>}
       {tab.annotationDates && <div className="statistics-filter"><span>{rangeLabel(tab.annotationDates)}</span><Button size="small" variant="ghost" onClick={() => onChange({ annotationDates: undefined })}>{t("清除")}</Button></div>}
       {matchedFiles && (
         <div className="statistics-filter">
@@ -154,7 +179,7 @@ export const FilePanel = memo(function FilePanel({
         backToTop
         empty={<div className="empty-state">{t("没有匹配的文件")}</div>}
         recent={{
-          index: visible.findIndex((file) => file.id === tab.lastAnnotatedId),
+          index: entries.findIndex(row => "file" in row && row.file.id === tab.lastAnnotatedId),
           disabled:
             disabled ||
             !tab.files.some((file) => file.id === tab.lastAnnotatedId),
@@ -166,12 +191,12 @@ export const FilePanel = memo(function FilePanel({
             onOpen(file);
           },
         }}
-        items={visible}
-        minWidth={contentWidth + extraIconWidth}
+        items={entries}
+        minWidth={contentWidth + extraIconWidth + (marks.definitions.length ? 46 : 0)}
         rowHeight={28}
         label={t("音频文件")}
-        itemKey={(f) => f.id}
-        activeIndex={visible.findIndex((f) => f.id === activeId)}
+        itemKey={row => row.key}
+        activeIndex={entries.findIndex(row => "file" in row && row.file.id === activeId)}
         header={
           <div className="file-columns">
             <span className="file-index">{t("序号")}</span>
@@ -187,7 +212,11 @@ export const FilePanel = memo(function FilePanel({
             <span className="file-count">{t("状态")}</span>
           </div>
         }
-        render={(f, index, revealFollowing) => (
+        render={(row, rowIndex, revealFollowing) => {
+          if (!("file" in row)) return <div className="file-mark-group">{row.mark && <MarkIcon icon={row.mark.icon} />}<span>{row.mark?.name ?? t("未标记")}</span> · {row.count}</div>;
+          const f = row.file;
+          const fileMarks = (marks.assignments[f.id] ?? []).flatMap(id => byId.get(id) ?? []);
+          return (
           <ContextMenu>
           <ContextMenuTrigger asChild disabled={disabled}>
           <Button
@@ -203,7 +232,9 @@ export const FilePanel = memo(function FilePanel({
           >
             <span className="file-index">{ordinals.get(f.id)}</span>
             <span className="file-name">
-              <FileAudio2 size={14} />
+              {fileMarks.length ? <span className="file-mark-icons" title={fileMarks.map(m => m.name).join(" · ")} aria-label={fileMarks.map(m => m.name).join(" · ")}>
+                {fileMarks.slice(0, 2).map(m => <MarkIcon key={m.id} icon={m.icon} />)}{fileMarks.length > 2 && "+" + (fileMarks.length - 2)}
+              </span> : <FileAudio2 size={14} />}
               <span>{f.name}</span>
             </span>
             <span className="file-duration">
@@ -223,7 +254,7 @@ export const FilePanel = memo(function FilePanel({
                 // A removed virtual row no longer owns a focusable trigger.
                 event.preventDefault();
                 requestAnimationFrame(() => {
-                  if (document.querySelector('[role="alertdialog"]')) return;
+                  if (document.querySelector('[role="alertdialog"], [role="dialog"]')) return;
                   const rows = document.querySelectorAll<HTMLButtonElement>(".file-row");
                   const target = Array.from(rows).find((row) => row.dataset.fileId === f.id)
                     ?? document.querySelector<HTMLButtonElement>('.file-row[aria-pressed="true"]')
@@ -231,12 +262,37 @@ export const FilePanel = memo(function FilePanel({
                   target?.focus({ preventScroll: true });
                 });
               }}>
+              <ContextSubmenu label={t("打开方式")} icon={<ExternalLink size={16} />}>
+                <ContextMenuItem className="menu-item" onSelect={() => onOpen(f)}>AudioLabel</ContextMenuItem>
+                <ContextMenuItem className="menu-item" disabled={!onExternal} onSelect={() => void onExternal?.(f, false).catch(report)}>{t("系统默认应用")}</ContextMenuItem>
+                <ContextMenuItem className="menu-item" disabled={!onExternal} onSelect={() => void onExternal?.(f, true).catch(report)}>{t("选择其他应用…")}</ContextMenuItem>
+              </ContextSubmenu>
+              <ContextSubmenu label={t("添加标记")} icon={<Tag size={16} />} disabled={!ready}>
+                {marks.definitions.map(m => <ContextMenuCheckboxItem key={m.id} className="menu-item" checked={!!marks.assignments[f.id]?.includes(m.id)}
+                  onCheckedChange={selected => void save({kind: "assign", fileId: f.id, id:m.id, selected: selected === true}).catch(report)}>
+                  <MarkIcon icon={m.icon} /><span>{m.name}</span><span className="menu-check-trailing"><ContextMenuItemIndicator><Check size={12} /></ContextMenuItemIndicator></span>
+                </ContextMenuCheckboxItem>)}
+                {!!marks.definitions.length && <ContextMenuSeparator className="separator" />}
+                <ContextMenuItem className="menu-item" onSelect={() => setEditor({fileId:f.id})}>{t("新建并添加标记")}</ContextMenuItem>
+                <ContextMenuItem className="menu-item" onSelect={() => setEditor({})}>{t("管理文件标记")}</ContextMenuItem>
+              </ContextSubmenu>
+              <ContextMenuItem className="menu-item" onSelect={async () => {
+                try { await navigator.clipboard.writeText(displayPath(f.path)); notify("success", t("文件路径已复制")); } catch (e) { report(e); }
+              }}><Copy size={16} /><span>{t("复制文件路径")}</span></ContextMenuItem>
               <ContextMenuItem className="menu-item" disabled={disabled || !onReveal} onSelect={() => onReveal?.(f)}>
                 <FolderOpen size={16} /><span>{t("打开文件所在位置")}</span>
               </ContextMenuItem>
               <ContextMenuItem className="menu-item" disabled={disabled || !onRemove}
                 onSelect={() => {
-                  void Promise.resolve(onRemove?.(f, visible[index + 1]?.id ?? visible[index - 1]?.id)).then(() => {
+                  let neighborId: string | undefined;
+                  for (const direction of [1, -1]) {
+                    for (let i = rowIndex + direction; i >= 0 && i < entries.length; i += direction) {
+                      const entry = entries[i];
+                      if ("file" in entry && entry.file.id !== f.id) { neighborId = entry.file.id; break; }
+                    }
+                    if (neighborId) break;
+                  }
+                  void Promise.resolve(onRemove?.(f, neighborId)).then(() => {
                     requestAnimationFrame(() => {
                       if (document.activeElement === document.body) {
                         const target = document.querySelector<HTMLButtonElement>('.file-row[aria-pressed="true"]')
@@ -255,13 +311,13 @@ export const FilePanel = memo(function FilePanel({
             </ContextMenuContent>
           </ContextMenuPortal>
           </ContextMenu>
-        )}
+        ); }}
       />
 
       {deletion?.tabId === tab.id && readAnnotationDeletion && onDeleteAnnotation && <DeleteAnnotationDialog key={`${deletion.tabId}:${deletion.file.id}`} file={deletion.file} read={readAnnotationDeletion} remove={onDeleteAnnotation} onClose={() => {
         const id = deletion.file.id; setDeletion(undefined);
         requestAnimationFrame(() => {
-          if (document.querySelector('[role="alertdialog"]')) return;
+          if (document.querySelector('[role="alertdialog"], [role="dialog"]')) return;
           const target = Array.from(document.querySelectorAll<HTMLButtonElement>(".file-row")).find(row => row.dataset.fileId === id)
             ?? document.querySelector<HTMLButtonElement>('.file-row[aria-pressed="true"], .file-columns button');
           target?.focus({ preventScroll: true });

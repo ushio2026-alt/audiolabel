@@ -21,6 +21,8 @@ export type WorkspaceTab = {
   files: FileItem[];
   activeId?: string;
   lastAnnotatedId?: string;
+  markFilter?: string;
+  groupByMark?: boolean;
   annotationDates?: import("../../components/ui/date-range").CalendarRange;
   query: string;
   filter: string;
@@ -599,7 +601,7 @@ export class WorkspaceSession {
   }
   updateTab(
     value: Partial<
-      Pick<WorkspaceTab, "query" | "filter" | "ascending" | "view" | "annotationDates">
+      Pick<WorkspaceTab, "query" | "filter" | "ascending" | "view" | "annotationDates" | "markFilter" | "groupByMark">
     >,
   ) {
     this.patch({

@@ -1,6 +1,7 @@
 {
   "bindings": {
     "exportSavedAnnotations": "",
+    "exportMarkedFiles": "",
     "exportAllAnnotations": "",
     "newWindow": "Meta+Shift+KeyN",
     "closeWindow": "Meta+Shift+KeyW",

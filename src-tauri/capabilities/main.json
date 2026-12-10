@@ -25,6 +25,8 @@
     "allow-new-window",
     "allow-import-local",
     "allow-remove-local",
+    "allow-file-marks",
+    "allow-open-file-with",
     "allow-reveal-file",
     "allow-open-audio",
     "allow-recent-sources",

@@ -249,6 +249,7 @@ version = "0.0.10"
 dependencies = [
  "audiolabel-core",
  "cpal",
+ "dunce",
  "hound",
  "serde",
  "serde_json",

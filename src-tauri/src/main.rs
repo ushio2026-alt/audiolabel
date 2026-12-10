@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod file_actions;
 mod native_menu;
 mod template_migration;
 mod log_export;
@@ -1284,6 +1285,8 @@ fn main() {
             template_migration::refresh_template_workspace,
             import_local,
             remove_local,
+            file_actions::file_marks,
+            file_actions::open_file_with,
             reveal_file,
             open_audio,
             recent_sources,

@@ -21,6 +21,8 @@ fn main() {
             "new_window",
             "import_local",
             "remove_local",
+            "file_marks",
+            "open_file_with",
             "reveal_file",
             "open_audio",
             "recent_sources",

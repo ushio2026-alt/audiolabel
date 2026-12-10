@@ -90,6 +90,7 @@
       "additionalProperties": false,
       "properties": {
         "exportSavedAnnotations": { "type": "string", "maxLength": 256 },
+        "exportMarkedFiles": { "type": "string", "maxLength": 256 },
         "exportAllAnnotations": { "type": "string", "maxLength": 256 },
         "newWindow": {
           "type": "string",

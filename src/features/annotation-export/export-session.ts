@@ -1,6 +1,6 @@
 import type { AnnotationExportProgress, DesktopClient } from "../../lib/contracts";
 import { errorText } from "../../lib/errors";
-type Scope = "saved" | "all";
+type Scope = "saved" | "all" | "marked";
 type Exported = { path: string; files: number; bytes: number };
 type Outcome = { kind: "exported"; value: Exported } | { kind: "cancelled" | "busy" } | { kind: "error"; error: string };
 /** Owns picker lifetime and single-flight submission. The request keeps its workspace

@@ -539,15 +539,15 @@ export default function App() {
       ];
     if (next) select(next.index);
   };
-  const exportWorkspace = async (scope: "saved" | "all") => {
+  const exportWorkspace = async (scope: "saved" | "all" | "marked") => {
     if (!tab || locked || exportingAnnotations) return;
     const result = await annotationExport.run(workspaceKey(tab), scope, boot.config.annotationExport?.directory, progress => {
-      const message = progress.phase === "preparing" ? t("正在准备导出标注…")
+      const message = progress.phase === "preparing" ? t(scope === "marked" ? "正在准备导出文件…" : "正在准备导出标注…")
         : progress.phase === "finalizing" || progress.completed === progress.total ? t("正在完成导出…")
-        : t("正在导出标注：{0}/{1} 个文件（{2}%）", [progress.completed, progress.total, Math.floor(progress.completed / progress.total * 100)]);
+        : t(scope === "marked" ? "正在导出：{0}/{1} 个文件（{2}%）" : "正在导出标注：{0}/{1} 个文件（{2}%）", [progress.completed, progress.total, Math.floor(progress.completed / progress.total * 100)]);
       notify("loading", message, "annotation-export");
     });
-    if (result.kind === "exported") notify("success", t("已导出 {0} 份标注文件到 {1}", [result.value.files, result.value.path]), "annotation-export");
+    if (result.kind === "exported") notify("success", t(scope === "marked" ? "已导出 {0} 个文件到 {1}" : "已导出 {0} 份标注文件到 {1}", [result.value.files, result.value.path]), "annotation-export");
     else if (result.kind === "error") notify("error", result.error, "annotation-export");
   };
   const menus: AppMenu = [
@@ -622,6 +622,7 @@ export default function App() {
           disabled: !native || locked || !tab?.files.length || exportingAnnotations,
           children: [
             { id: "exportSavedAnnotations", label: t("新增或编辑过的标注文件"), action: () => void exportWorkspace("saved") },
+            { id: "exportMarkedFiles", label: t("已标记的音频及标注文件"), action: () => void exportWorkspace("marked") },
             { id: "exportAllAnnotations", label: t("所有标注文件"), action: () => void exportWorkspace("all") },
           ],
         },
@@ -1277,7 +1278,7 @@ export default function App() {
                             className="workspace-tab-content"
                             value={tab.id}
                           >
-                            <FilePanel
+                            <FilePanel key={tab.id}
                               tab={tab}
                               matchedFiles={matchedFiles}
                               onClearMatch={clearStatisticsMatch}
@@ -1291,6 +1292,7 @@ export default function App() {
                               onOpen={(f) =>
                                 void workspace.openFile(tab.id, f.id)
                               }
+                              onExternal={native ? (f, choose) => invoke<void>("open_file_with", { fileId: f.id, choose }) : undefined}
                               onReveal={native ? (file) => {
                                 setPickerError("");
                                 void client.revealFile(file.id).catch((error) => setPickerError(errorText(error)));

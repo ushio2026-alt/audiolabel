@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-file-marks"
+description = "Enables the file_marks command without any pre-configured scope."
+commands.allow = ["file_marks"]
+
+[[permission]]
+identifier = "deny-file-marks"
+description = "Denies the file_marks command without any pre-configured scope."
+commands.deny = ["file_marks"]

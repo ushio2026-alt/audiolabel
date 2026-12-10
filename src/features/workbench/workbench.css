@@ -745,3 +745,12 @@
 }
 
 .annotation-repair-dialog .annotation-preview-source { max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.file-mark-form input { max-width: 100%; }
+.file-mark-form { display: grid; gap: 12px; }
+.file-mark-form label { display: grid; gap: 4px; }
+.file-mark-form .select-trigger { justify-self: start; }
+.file-mark-form [role="alert"] { color: var(--error); }
+.file-mark-group { display: flex; align-items: center; gap: 6px; padding-inline: 8px; height: 100%; background: var(--input-surface); border-block-end: 1px solid var(--border); font-weight: var(--font-weight-semibold); }
+.file-mark-group span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.file-name .file-mark-icons { display: inline-flex; align-items: center; gap: 2px; flex-shrink: 0; color: var(--accent); }

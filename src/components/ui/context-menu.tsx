@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import * as Primitive from "@radix-ui/react-context-menu";
 import type { ComponentProps } from "react";
 
@@ -35,3 +36,14 @@ export const ContextMenuPortal = Primitive.Portal;
 export const ContextMenuContent = Primitive.Content;
 export const ContextMenuItem = Primitive.Item;
 export const ContextMenuSeparator = Primitive.Separator;
+
+export const ContextMenuCheckboxItem = Primitive.CheckboxItem;
+export const ContextMenuItemIndicator = Primitive.ItemIndicator;
+export function ContextSubmenu({ label, icon, children, disabled }: {
+  label: string; icon: React.ReactNode; children: React.ReactNode; disabled?: boolean;
+}) {
+  return <Primitive.Sub>
+    <Primitive.SubTrigger className="menu-item" disabled={disabled}>{icon}<span>{label}</span><ChevronRight size={14} className="menu-sub-arrow" /></Primitive.SubTrigger>
+    <Primitive.Portal><Primitive.SubContent className="menu-content menu-sub-content" sideOffset={4} collisionPadding={8}>{children}</Primitive.SubContent></Primitive.Portal>
+  </Primitive.Sub>;
+}

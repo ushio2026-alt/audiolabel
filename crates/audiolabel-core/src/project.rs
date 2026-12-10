@@ -136,7 +136,7 @@ impl Project {
         use crate::annotation_export::{Scope, Source, MAX_FILES};
         if authorized.len() > MAX_FILES { return Err(AppError::new("ExportLimit", "导出最多 100000 个文件")); }
         let roots = self.workspace_roots(workspace)?;
-        let saved = match scope { Scope::Saved => Some(db.annotated_files(authorized)?.into_iter().collect::<std::collections::HashSet<_>>()), Scope::All => None };
+        let saved = match scope { Scope::Saved => Some(db.annotated_files(authorized)?.into_iter().collect::<std::collections::HashSet<_>>()), Scope::Marked => Some(db.marked_file_ids(authorized)?), Scope::All => None };
         let locations = self.annotation_files.for_read_batch();
         let mut sources = Vec::new();
         let mut path_bytes = 0;
@@ -145,10 +145,13 @@ impl Project {
             let workspace_root = roots.get(&audio).ok_or_else(|| AppError::new("StaleWorkspace", "工作区文件已变化，请重新打开后导出"))?.clone();
             if saved.as_ref().is_some_and(|ids| !ids.contains(id)) { continue; }
             let labels = locations.resolve(&audio)?;
-            if !labels.try_exists()? { continue; }
+            if matches!(scope, Scope::Marked) {
+                path_bytes += audio.as_os_str().len() * 2 + workspace_root.as_os_str().len();
+                sources.push(Source { audio: audio.clone(), labels: audio.clone(), workspace_root: workspace_root.clone() });
+            }
             path_bytes += audio.as_os_str().len() + labels.as_os_str().len() + workspace_root.as_os_str().len();
             if path_bytes > 32 * 1024 * 1024 { return Err(AppError::new("ExportLimit", "导出路径超过容量，请缩小范围")); }
-            sources.push(Source { audio, labels, workspace_root });
+            if labels.try_exists()? { sources.push(Source { audio, labels, workspace_root }); }
         }
         Ok(sources)
     }
