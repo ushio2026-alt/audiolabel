@@ -31,7 +31,7 @@ export function MarkIconPicker({value, onChange}: {value: string; onChange: (ico
   const sections = groups.map(group => ({title: locale === "en" ? group.en : group.zh,
     items: group.icons.filter(item => item.join(" ").toLowerCase().includes(query.trim().toLowerCase()))}));
   if (!query.trim() && recent.length) sections.unshift({title:t("最近使用"),items:recent.map(id => catalog.get(id)!)});
-  return <Popover open={open} onOpenChange={next => { setOpen(next); setQuery(""); }}>
+  return <Popover modal open={open} onOpenChange={next => { setOpen(next); setQuery(""); }}>
     <PopoverTrigger asChild><Button variant="outline" className="mark-picker-trigger" aria-label={t("标记图标")}>
       <MarkIcon icon={value} size={24}/><ChevronDown size={14}/></Button></PopoverTrigger>
     <PopoverContent className="mark-picker" aria-label={t("选择标记图标")} onOpenAutoFocus={e => {e.preventDefault(); input.current?.focus();}}>
