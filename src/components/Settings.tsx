@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import { t, getLocale, setLocale, type Locale } from "../lib/i18n";
 import { SearchInput } from "./ui/search-input";
-import { Combobox } from "./ui/combobox";
+import { SystemFontPicker } from "../features/settings/SystemFontPicker";
 import {
   appearanceSettings,
   appearanceVariables,
@@ -260,11 +260,9 @@ export function Settings({
     label: string,
     suggestions: string[],
   ) => (
-    <Combobox
+    <SystemFontPicker
       id={key}
       label={t(label)}
-      placeholder={t("系统默认")}
-      maxLength={100}
       value={appearance[key]}
       onChange={(v) => changeAppearance({ [key]: v })}
       suggestions={suggestions}

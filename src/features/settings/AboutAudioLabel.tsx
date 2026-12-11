@@ -4,7 +4,7 @@ import { Button } from "../../components/ui/button";
 import { Spinner } from "../../components/ui/spinner";
 import { readAppInfo, type AppInfo } from "../../lib/app-info";
 import type { Boot } from "../../lib/contracts";
-import { t } from "../../lib/i18n";
+import { getLocale, t } from "../../lib/i18n";
 
 export function AboutAudioLabel({ platform = "browser", architecture, debugBuild }: Pick<Boot, "platform" | "architecture" | "debugBuild">) {
   const platformName = { browser: t("浏览器演示"), macos: "macOS", windows: "Windows", linux: "Linux" }[platform];
@@ -45,7 +45,7 @@ export function AboutAudioLabel({ platform = "browser", architecture, debugBuild
         <dt>{t("版本")}</dt><dd>{info.version}</dd>
         <dt>{t("运行平台")}</dt><dd>{platformName}{architecture && ` · ${architecture}`}</dd>
         <dt>{t("构建模式")}</dt><dd>{t(debug ? "开发构建" : "发布构建")}</dd>
-        <dt>{t("前端构建时间")}</dt><dd><time dateTime={__BUILD_TIME__}>{__BUILD_TIME__.replace("T", " ").slice(0, 19)} UTC</time></dd>
+        <dt>{t("前端构建时间")}</dt><dd><time dateTime={__BUILD_TIME__}>{new Intl.DateTimeFormat(getLocale(), { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23", timeZoneName: "shortOffset" }).format(new Date(__BUILD_TIME__))}</time></dd>
         <dt>{t("源码修订")}</dt><dd>{__BUILD_REVISION__ || t("未知")}</dd>
       </dl>
     </div>

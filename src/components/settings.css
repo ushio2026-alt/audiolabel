@@ -221,7 +221,9 @@
   }
 }
 
-.settings-field-control > .combobox {
+.settings-field-control > .combobox,
+.settings-field-control > .font-picker {
+  min-width: 0;
   width: min(100%, 15rem);
 }
 .settings-field-control > .button {

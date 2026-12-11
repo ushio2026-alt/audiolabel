@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod file_actions;
+mod fonts;
 mod native_menu;
 mod template_migration;
 mod log_export;
@@ -1288,6 +1289,7 @@ fn main() {
             file_actions::file_marks,
             file_actions::open_file_with,
             file_actions::file_applications,
+            fonts::system_fonts,
             reveal_file,
             open_audio,
             recent_sources,
