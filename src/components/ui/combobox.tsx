@@ -31,6 +31,7 @@ export function Combobox({
 }) {
   const listId = useId();
   const anchor = useRef<HTMLDivElement>(null);
+  const dialog = anchor.current?.closest<HTMLElement>('[role="dialog"]');
   const input = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -151,11 +152,13 @@ export function Combobox({
           </div>
         </PopoverPrimitive.Anchor>
       </div>
-      <PopoverPrimitive.Portal>
+      {/* Keep the list inside its modal so the dialog permits wheel and touch scrolling. */}
+      <PopoverPrimitive.Portal container={dialog}>
         <PopoverPrimitive.Content
           ref={content}
           sideOffset={4}
           align="start"
+          collisionBoundary={dialog ?? undefined}
           collisionPadding={8}
           hideWhenDetached
           onOpenAutoFocus={(e) => e.preventDefault()}

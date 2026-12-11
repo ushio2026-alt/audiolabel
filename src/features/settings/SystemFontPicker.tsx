@@ -31,6 +31,7 @@ export function SystemFontPicker({ id, label, value, onChange, suggestions }: {
   return <div className="font-picker">
     <Combobox id={id} label={label} value={value} onChange={onChange} maxLength={100}
       placeholder={t("系统默认")} suggestions={fonts ?? suggestions} onRequestSuggestions={request} />
+    {fonts && <small className="setting-hint">{t("已识别 {0} 个字体家族", [fonts.length])}</small>}
     {failed && <small role="status">{t("无法读取系统字体，可输入字体名称。")}</small>}
   </div>;
 }
