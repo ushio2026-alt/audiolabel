@@ -231,12 +231,12 @@ impl Project {
         let header = crate::audio::probe_duration(path).map_err(|error| error.message);
         let labels = settings.resolve(path);
         let annotation_modified_ms = labels.as_ref().ok().and_then(|path| crate::annotation_dates::modified_ms(path));
-        let doc = labels.and_then(|labels| crate::document::read_limited_at(&labels, template, 4 * 1024 * 1024));
+        let count = labels.and_then(|labels| crate::document::count_limited_at(&labels, template, 4 * 1024 * 1024));
         item.summary = Some(FileSummary {
             annotation_modified_ms,
-            rows: doc.as_ref().map(|d| d.rows.len()).unwrap_or(0),
+            rows: count.as_ref().copied().unwrap_or(0),
             duration: header.as_ref().ok().copied(),
-            error: header.err().or_else(|| doc.err().map(|e| e.message)),
+            error: header.err().or_else(|| count.err().map(|e| e.message)),
         });
         item
     }

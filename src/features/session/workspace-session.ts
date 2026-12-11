@@ -339,14 +339,17 @@ export class WorkspaceSession {
     const publish = () => {
       if (!active()) return;
       const current = this.state.tabs.find(item => item.id === tab.id)!;
-      // Capture current edits before merging a delayed read. Known rows always win.
-      const files = this.captureCatalog(current.files).map(file => file.summaryPending && updates.has(file.id)
-        ? { ...file, summary: updates.get(file.id)!.summary, summaryPending: false } : file);
-      this.annotations.hydrateSummaries([...updates.values()]);
-      updates.clear();
-      this.patch({ tabs: this.state.tabs.map(item => item.id === tab.id ? { ...item, files } : item),
-        summaryName: tab.name, summaryProgress: completed < captured.length
-          ? { phase: "reading", completed, total: captured.length, discovered: captured.length } : undefined });
+      let tabs = this.state.tabs;
+      if (updates.size) {
+        // Capture current edits before merging a delayed read. Known rows always win.
+        const files = this.captureCatalog(current.files).map(file => file.summaryPending && updates.has(file.id)
+          ? { ...file, summary: updates.get(file.id)!.summary, summaryPending: false } : file);
+        this.annotations.hydrateSummaries([...updates.values()]);
+        updates.clear();
+        tabs = this.state.tabs.map(item => item.id === tab.id ? { ...item, files } : item);
+      }
+      this.patch({ tabs, summaryName: tab.name, summaryProgress: completed < captured.length
+        ? { phase: "reading", completed, total: captured.length, discovered: captured.length } : undefined });
       publishedAt = Date.now();
     };
     publish();
@@ -358,7 +361,10 @@ export class WorkspaceSession {
         // two per second so a slow render cannot consume every read interval.
         if (Date.now() - publishedAt >= 500 || completed === captured.length) publish();
       }
-      if (active()) { publish(); this.patch({ summaryProgress: undefined }); }
+      if (active()) {
+        if (updates.size) publish();
+        if (this.state.summaryProgress) this.patch({ summaryProgress: undefined });
+      }
     } catch (error) {
       if (active()) { publish(); this.patch({ summaryProgress: undefined, warning: t("文件摘要读取未完成，请重新加载工作区重试：{0}", [errorText(error)]) }); }
     }

@@ -39,15 +39,13 @@ fn bytes(path: &Path) -> Result<Vec<u8>> {
 fn read_bytes(path: &Path, limit: u64, scan: bool) -> Result<Vec<u8>> {
     // A small bounded buffer avoids read_to_end's repeated tiny probe reads on
     // the common one-row annotation. The Take limit still detects growing files.
-    let mut payload = Vec::with_capacity(limit.saturating_add(1).min(4096) as usize);
-    match std::fs::File::open(path) {
-        Ok(file) => {
-            file.take(limit.saturating_add(1))
-                .read_to_end(&mut payload)?;
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e.into()),
-    }
+    };
+    let mut payload = Vec::with_capacity(limit.saturating_add(1).min(4096) as usize);
+    file.take(limit.saturating_add(1)).read_to_end(&mut payload)?;
     if payload.len() as u64 > limit {
         return Err(if scan {
             AppError::new("AnalysisLimit", "标签文件超过分析扫描容量，未纳入统计")
@@ -177,13 +175,15 @@ pub fn headers(template: &Template) -> Vec<String> {
     fields
 }
 fn range(row: &Row) -> Result<(f64, f64)> {
-    let get = |key: &str| {
-        row.get(key)
-            .and_then(|v| v.parse::<f64>().ok())
+    parse_range(row.get("start_sec").map(String::as_str), row.get("end_sec").map(String::as_str))
+}
+fn parse_range(start: Option<&str>, end: Option<&str>) -> Result<(f64, f64)> {
+    let get = |value: Option<&str>| {
+        value.and_then(|v| v.parse::<f64>().ok())
             .filter(|v| v.is_finite())
             .ok_or_else(|| AppError::new("InvalidRange", "标注时间无效"))
     };
-    let (start, end) = (get("start_sec")?, get("end_sec")?);
+    let (start, end) = (get(start)?, get(end)?);
     if start < 0.0 || end - start < 0.001 - 1e-12 {
         return Err(AppError::new(
             "InvalidRange",
@@ -246,6 +246,17 @@ pub fn read_limited_at(path: &Path, template: &Template, limit: u64) -> Result<D
         path,
     )
 }
+/// Catalog scans need a checked record count, not editable rows or a conflict token.
+pub(crate) fn count_limited_at(path: &Path, template: &Template, limit: u64) -> Result<usize> {
+    let payload = read_bytes(path, limit.min(MAX_DOCUMENT_BYTES), true)?;
+    let format = Format::from_path(path)?;
+    if payload.iter().all(u8::is_ascii_whitespace) { return Ok(0); }
+    if format == Format::Json {
+        return Ok(parse_payload(&payload, template, path)?.rows.len());
+    }
+    let (_, count) = scan_delimited(document_text(&payload)?, format, true, |_, _| {})?;
+    Ok(count)
+}
 fn revision(path: &Path, payload: &[u8]) -> String {
     let mut hash = Sha256::new();
     hash.update(path.as_os_str().as_encoded_bytes());
@@ -280,9 +291,7 @@ fn parse_payload_with_ranges(
             revision,
         });
     }
-    let text = std::str::from_utf8(payload)
-        .map_err(|_| AppError::new("InvalidDocument", "标注文件不是有效 UTF-8"))?
-        .trim_start_matches('\u{feff}');
+    let text = document_text(payload)?;
     if format == Format::Json {
         #[derive(Deserialize)]
         struct JsonDocument {
@@ -298,6 +307,25 @@ fn parse_payload_with_ranges(
             revision,
         });
     }
+    let mut rows = Vec::new();
+    let (fields, _) = scan_delimited(text, format, validate_ranges, |fields, record| {
+        rows.push(fields.iter().cloned().zip(record.iter().map(str::to_owned)).collect());
+    })?;
+    Ok(Document { fields, rows, revision })
+}
+fn document_text(payload: &[u8]) -> Result<&str> {
+    std::str::from_utf8(payload)
+        .map_err(|_| AppError::new("InvalidDocument", "标注文件不是有效 UTF-8"))
+        .map(|text| text.trim_start_matches('\u{feff}'))
+}
+// Reuse the record buffer for both catalog counts and editable imports. Quoted
+// newlines are a single record. The same range and expansion limits apply to both.
+fn scan_delimited(
+    text: &str,
+    format: Format,
+    validate_ranges: bool,
+    mut visit: impl FnMut(&[String], &csv::StringRecord),
+) -> Result<(Vec<String>, usize)> {
     let mut reader = csv::ReaderBuilder::new()
         .delimiter(if format == Format::Csv { b',' } else { b'\t' })
         .from_reader(text.as_bytes());
@@ -306,40 +334,27 @@ fn parse_payload_with_ranges(
         return Err(capacity_error());
     }
     let unique: HashSet<_> = fields.iter().collect();
-    if unique.len() != fields.len()
-        || !fields.iter().any(|x| x == "start_sec")
-        || !fields.iter().any(|x| x == "end_sec")
-    {
+    let start = fields.iter().position(|key| key == "start_sec");
+    let end = fields.iter().position(|key| key == "end_sec");
+    let (Some(start), Some(end), true) = (start, end, unique.len() == fields.len()) else {
         return Err(AppError::new(
             "InvalidDocument",
             "标注表头缺少时间字段或有重复列；原文件未修改",
         ));
-    }
-    let mut rows = Vec::new();
-    let row_key_bytes = fields.iter().fold(0usize, |total, field| total.saturating_add(field.len()));
-    for record in reader.records() {
-        if rows.len() >= MAX_ROWS
-            || (rows.len() + 1).saturating_mul(fields.len()) > MAX_CELLS
-            || (rows.len() + 1).saturating_mul(row_key_bytes) > MAX_EXPANDED_KEY_BYTES
-        {
+    };
+    let row_key_bytes = fields.iter().map(String::len).sum::<usize>();
+    let mut count = 0usize;
+    let mut record = csv::StringRecord::new();
+    while reader.read_record(&mut record)? {
+        count += 1;
+        if count > MAX_ROWS || count.saturating_mul(fields.len()) > MAX_CELLS
+            || count.saturating_mul(row_key_bytes) > MAX_EXPANDED_KEY_BYTES {
             return Err(capacity_error());
         }
-        let record = record?;
-        let row: Row = fields
-            .iter()
-            .cloned()
-            .zip(record.iter().map(str::to_owned))
-            .collect();
-        if validate_ranges {
-            range(&row)?;
-        }
-        rows.push(row);
+        if validate_ranges { parse_range(record.get(start), record.get(end))?; }
+        visit(&fields, &record);
     }
-    Ok(Document {
-        fields,
-        rows,
-        revision,
-    })
+    Ok((fields, count))
 }
 fn validate_document(fields: &[String], rows: &[Row], validate_ranges: bool) -> Result<()> {
     if fields.len() > MAX_FIELDS
@@ -858,6 +873,32 @@ mod tests {
             &serde_json::from_str(crate::config::DEFAULT_TEMPLATE).unwrap(),
         )
         .unwrap()
+    }
+    #[test]
+    fn summary_counts_logical_records_and_reports_invalid_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let template = template();
+        let limit = 4 * 1024 * 1024;
+        let path = dir.path().join("sample.csv");
+        let count = || count_limited_at(&path, &template, limit);
+        assert_eq!(count().unwrap(), 0);
+        for (text, expected) in [
+            (" \t\n", 0),
+            ("start_sec,end_sec,note\n", 0),
+            ("\u{feff}end_sec,note,start_sec\r\n1,\"x,\ny\",0\r\n2,,1", 2),
+        ] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(count().unwrap(), expected);
+        }
+        for text in ["start_sec,start_sec\n", "start_sec,end_sec\n0,nan", "start_sec,end_sec\n0,1\n1", "start_sec,end_sec\n2,1"] {
+            std::fs::write(&path, text).unwrap();
+            assert_eq!(count().unwrap_err().code, read_limited_at(&path, &template, limit).unwrap_err().code);
+        }
+        std::fs::write(&path, b"start_sec,end_sec\n0,1").unwrap();
+        assert_eq!(count_limited_at(&path, &template, 1).unwrap_err().code, "AnalysisLimit");
+        let json = path.with_extension("json");
+        std::fs::write(&json, r#"{"fields":["start_sec","end_sec"],"rows":[{"start_sec":"0","end_sec":"1"}]}"#).unwrap();
+        assert_eq!(count_limited_at(&json, &template, limit).unwrap(), 1);
     }
     #[test]
     fn writes_millisecond_seconds_and_restores_more_precise_history() {
