@@ -129,12 +129,19 @@ import type { Range } from "./features/timeline/model";
 import type { AppMenu } from "./features/platform/NativeMenus";
 import { MigrationRecoveryDialog } from "./features/templates/TemplateMigrationDialog";
 import { client, native, errorText } from "./lib/desktop";
+import type { FileNeighbor } from "./features/workbench/file-navigation";
 import type { Row } from "./lib/contracts";
 const emptyRows: Row[] = [];
 const listFileApplications = (fileId: string) => invoke<import("./features/workbench/OpenWithMenu").FileApplication[]>("file_applications", {fileId});
 export default function App() {
   const locale = useLocale();
-  const session = useMemo(() => new AnnotationSession(client), []);
+  const [navigation, setNavigation] = useState<{tabId: string; neighbor: FileNeighbor}>();
+  const neighborRef = useRef<FileNeighbor>(undefined);
+  const receiveFileOrder = useCallback((tabId: string, neighbor: FileNeighbor) => {
+    neighborRef.current = neighbor;
+    setNavigation({tabId, neighbor});
+  }, []);
+  const session = useMemo(() => new AnnotationSession(client, id => neighborRef.current?.(id, 1)), []);
   const workspace = useMemo(
     () => new WorkspaceSession(client, session),
     [session],
@@ -479,17 +486,9 @@ export default function App() {
       window.removeEventListener("beforeunload", before);
     };
   }, [draft, state.phase]);
-  const navigate = useCallback(
-    (delta: number) => {
-      const w = workspace.getSnapshot(),
-        s = session.getSnapshot(),
-        t = w.tabs.find((t) => t.id === w.activeId);
-      const index = t?.files.findIndex((f) => f.id === s.active?.id) ?? -1;
-      const f = t?.files[index + delta];
-      if (f && t) void workspace.openFile(t.id, f.id);
-    },
-    [workspace, session],
-  );
+  const neighbor = navigation?.tabId === tab?.id ? navigation?.neighbor : undefined;
+  const previousFile = neighbor?.(active?.id, -1);
+  const nextFile = neighbor?.(active?.id, 1);
   useNotice(error?.message, error?.code.startsWith("AnnotationChannel") ? "warning" : "error", "session-error", error);
   useNotice(pickerError, "error", "picker-error");
   useNotice(opened?.audio.source?.warning, "warning", "audio-header-warning", active?.id);
@@ -860,21 +859,14 @@ export default function App() {
           separatorBefore: true,
           id: "previous",
           label: t("上一个文件"),
-          action: () => navigate(-1),
-          disabled:
-            locked ||
-            !tab ||
-            tab.files.findIndex((f) => f.id === active?.id) <= 0,
+          action: () => { if (tab && previousFile) void workspace.openFile(tab.id, previousFile.id); },
+          disabled: locked || !previousFile,
         },
         {
           id: "next",
           label: t("下一个文件"),
-          action: () => navigate(1),
-          disabled:
-            locked ||
-            !tab ||
-            tab.files.findIndex((f) => f.id === active?.id) >=
-              tab.files.length - 1,
+          action: () => { if (tab && nextFile) void workspace.openFile(tab.id, nextFile.id); },
+          disabled: locked || !nextFile,
         },
       ],
     },
@@ -1215,6 +1207,7 @@ export default function App() {
             <ResizablePanelGroup orientation="horizontal" id="workspace-panels">
                 <CollapsiblePanel
                   open={left}
+                  keepMounted
                   id="files"
                   panelRef={leftPanel}
                   defaultSize={sizes.current.left}
@@ -1284,6 +1277,8 @@ export default function App() {
                             value={tab.id}
                           >
                             <FilePanel key={tab.id}
+                              onFileOrder={receiveFileOrder}
+                              latestAnnotated={client.latestAnnotated}
                               tab={tab}
                               matchedFiles={matchedFiles}
                               onClearMatch={clearStatisticsMatch}

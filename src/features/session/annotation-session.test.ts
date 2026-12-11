@@ -459,6 +459,26 @@ it.each(["format", "readLocations", "saveDirectory"])("changes annotation storag
   expect(f.session.getSnapshot().documentVersion).toBe(before.documentVersion + 1);
 });
 
+it("advances through the filtered list only after a successful save and stops at its end", async () => {
+  const { adapter, setFail } = await fixture();
+  const files = ["a", "b", "c", "d"].map(id => ({ id, name: id, path: id, sourceId: "test" }));
+  const session = new AnnotationSession(adapter, id => id === "a" ? files[2] : undefined);
+  await session.initialize();
+  await session.activateFiles(files, "a");
+  session.setSelection([1, 2]);
+  session.beginEdit();
+  setFail(true);
+  expect((await session.submit()).ok).toBe(false);
+  expect(session.getSnapshot().active?.id).toBe("a");
+  setFail(false);
+  expect((await session.submit()).ok).toBe(true);
+  expect(session.getSnapshot().active?.id).toBe("c");
+  session.setSelection([3, 4]);
+  session.beginEdit();
+  expect((await session.submit()).ok).toBe(true);
+  expect(session.getSnapshot().active?.id).toBe("c");
+});
+
 it("defaults to advancing only after a successful new annotation save", async () => {
   const f = await fixture();
   expect(f.session.getSnapshot().boot!.config.workspace.autoAdvance).toBe(true);

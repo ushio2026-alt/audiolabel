@@ -375,7 +375,7 @@ export class WorkspaceSession {
         if (attempt === this.importAttempt) this.patch({ sourceProgress: progress });
       });
       this.patch({ sourceProgress: { phase: "preparing", completed: files.length, total: files.length, discovered: files.length } });
-      return orderFiles(files, paths);
+      return orderFiles(files, paths).map((file, index) => ({ ...file, ordinal: index + 1 }));
     } finally {
       // A channel message already in flight must not overwrite the next stage or attempt.
       if (attempt === this.importAttempt) ++this.importAttempt;
@@ -625,7 +625,7 @@ export class WorkspaceSession {
       });
     });
   }
-  removeFile(tabId: string, fileId: string, neighborId?: string) {
+  removeFile(tabId: string, fileId: string, neighborId?: string | null) {
     return this.transaction(async () => {
       this.capture();
       const tab = this.state.tabs.find((item) => item.id === tabId);
@@ -637,7 +637,7 @@ export class WorkspaceSession {
       let activeId = tab.activeId;
       if (removingActive) {
         activeId = files.find((file) => file.id === neighborId)?.id;
-        if (!activeId) {
+        if (!activeId && neighborId === undefined) {
           const collator = new Intl.Collator("zh-CN", { numeric: true });
           const ordered = [...tab.files].sort((a, b) =>
             collator.compare(a.name, b.name) * (tab.ascending ? 1 : -1),

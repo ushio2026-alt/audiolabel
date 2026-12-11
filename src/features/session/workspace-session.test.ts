@@ -33,7 +33,7 @@ it.each([true, false])("reloads with a failed recent lookup, foreground=%s, keep
   const b = f.workspace.getSnapshot().tabs[0].files[1];
   vi.mocked(f.adapter.importLocal).mockResolvedValueOnce([b]);
   expect(await f.workspace.reloadTab(id)).toBe(true);
-  expect(f.workspace.getSnapshot().tabs[0]).toMatchObject({ files: [b], lastAnnotatedId: undefined });
+  expect(f.workspace.getSnapshot().tabs[0]).toMatchObject({ files: [{ ...b, ordinal: 1 }], lastAnnotatedId: undefined });
   expect(f.workspace.getSnapshot()).toMatchObject({ error: "", warning: expect.stringContaining("最近标注") });
   expect(f.adapter.retainLocal).toHaveBeenLastCalledWith(foreground ? ["b"] : ["b", "other"], expect.any(Array));
   expect(f.session.getSnapshot().active?.id).toBe(foreground ? "b" : "other");
@@ -790,6 +790,7 @@ it("reuses in-flight summaries during file and history navigation and preserves 
   expect(adapter.readFileSummaries).toHaveBeenCalledTimes(1);
   expect(await workspace.removeFile(tab, "b")).toBe(true);
   expect(session.getSnapshot().counts.c).toBe(7);
+  expect(workspace.getSnapshot().tabs[0].files.map(file => file.ordinal)).toEqual([1, 3]);
 });
 
 it("discards late summary batches after switching and resumes only unknown files on return", async () => {

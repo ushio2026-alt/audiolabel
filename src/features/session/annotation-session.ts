@@ -112,7 +112,12 @@ export class AnnotationSession {
   private cursor = 0;
   private configBusy = false;
   private initializing?: Promise<Outcome>;
-  constructor(private client: DesktopClient) {}
+  constructor(private client: DesktopClient, private nextVisibleFile?: (id: string) => FileItem | undefined) {}
+  private followingFile(id: string) {
+    if (this.nextVisibleFile) return this.nextVisibleFile(id);
+    const index = this.state.files.findIndex(file => file.id === id);
+    return index >= 0 ? this.state.files[index + 1] : undefined;
+  }
   getSnapshot = () => this.state;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -641,6 +646,11 @@ export class AnnotationSession {
       const rows = [...opened.document.rows];
       if (draft.index === null) rows.push(row);
       else rows[draft.index] = row;
+      // Saving can immediately remove this file from a pending/date filter.
+      const activeId = this.state.active?.id;
+      const next = draft.index === null && boot.config.workspace.autoAdvance && activeId
+        ? this.followingFile(activeId)
+        : undefined;
       const result = await this.commit(
         rows,
         draft.index === null ? "新增标注" : `修改标注 ${draft.index + 1}`,
@@ -651,18 +661,7 @@ export class AnnotationSession {
         this.patch({ selected: draft.index, selection: [Number(saved.start_sec), Number(saved.end_sec)] });
       }
       if (!result.ok && revealOnFailure) this.patch({ draft });
-      if (
-        result.ok &&
-        draft.index === null &&
-        boot.config.workspace.autoAdvance
-      ) {
-        const next =
-          this.state.files[
-            this.state.files.findIndex((f) => f.id === this.state.active?.id) +
-              1
-          ];
-        if (next) return await this.open(next);
-      }
+      if (result.ok && next) return await this.open(next);
       return result;
     } catch (e) {
       if (revealOnFailure) this.patch({ draft });

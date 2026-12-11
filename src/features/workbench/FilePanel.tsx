@@ -4,6 +4,7 @@ import { displayPath } from "../../lib/path-display";
 import { notify } from "../notifications/notifications";
 import { workspaceKey } from "../session/workspace-session";
 import { useFileMarks } from "./use-file-marks";
+import { fileNavigation, type FileNeighbor } from "./file-navigation";
 import { markRows } from "./file-marks";
 import { FileMarkEditor } from "./FileMarkEditor";
 import { MarkIcon, MarkImages } from "./MarkIconPicker";
@@ -13,7 +14,7 @@ import { DateRangeCalendar, matchesDate, rangeLabel } from "../../components/ui/
 import { calendarValue } from "../../components/ui/calendar-date";
 import { useInterfaceFont } from "../../components/ui/use-theme-color";
 import { t, useLocale } from "../../lib/i18n";
-import { memo, useMemo, useState, useEffect, useRef, type CSSProperties } from "react";
+import { memo, useMemo, useState, useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import { ChevronRight, FileAudio2, Search, ListFilter, ArrowUpDown, FolderOpen, ListMinus, Trash2, Eraser, Copy, Tag, Check } from "lucide-react";
 import { Input } from "../../components/ui/controls";
 import { Button } from "../../components/ui/button";
@@ -38,6 +39,8 @@ export const FilePanel = memo(function FilePanel({
   durations,
   disabled,
   onOpen,
+  onFileOrder,
+  latestAnnotated,
   onChange,
   listApplications,
   onExternal,
@@ -58,10 +61,12 @@ export const FilePanel = memo(function FilePanel({
   durations: Record<string, number>;
   disabled: boolean;
   onOpen: (file: FileItem) => void;
+  onFileOrder?: (tabId: string, neighbor: FileNeighbor) => void;
+  latestAnnotated?: (ids: string[]) => Promise<string | null>;
   listApplications?: (id: string) => Promise<FileApplication[]>;
   onExternal?: (file: FileItem, choose: boolean, application?: string) => Promise<void>;
   onReveal?: (file: FileItem) => void;
-  onRemove?: (file: FileItem, neighborId?: string) => Promise<unknown> | void;
+  onRemove?: (file: FileItem, neighborId?: string | null) => Promise<unknown> | void;
   readAnnotationDeletion?: (fileId: string) => Promise<AnnotationDeletePlan>;
   onDeleteAnnotation?: (fileId: string, plan: AnnotationDeletePlan) => Promise<void>;
   onChange: (
@@ -89,7 +94,7 @@ export const FilePanel = memo(function FilePanel({
   useEffect(() => setDeletion(undefined), [tab.id]);
   const locale = useLocale();
   const pixels = statusIconSize(iconSize);
-  const indexDigits = Math.max(3, String(tab.files.length).length);
+  const indexDigits = Math.max(3, String(tab.files.at(-1)?.ordinal ?? tab.files.length).length);
   const interfaceFont = useInterfaceFont(".file-row");
   const { totals, countDigits } = useMemo(() => {
     const totals: Record<string, number> = {};
@@ -146,7 +151,15 @@ export const FilePanel = memo(function FilePanel({
   }, [ordered, tab.query, tab.filter, statuses, matchedFiles, tab.annotationDates, marks.assignments, tab.markFilter]);
   const collapsed = useMemo(() => new Set(tab.collapsedMarkGroups), [tab.collapsedMarkGroups]);
   const entries = useMemo(() => markRows(visible, marks, !!tab.groupByMark, tab.markFilter, collapsed), [visible, marks, tab.groupByMark, tab.markFilter, collapsed]);
-  const recentIndex = entries.findIndex(row => "file" in row && row.file.id === tab.lastAnnotatedId);
+  const neighbor = useMemo(() => fileNavigation(ordered, entries.flatMap(row => "file" in row ? [row.file] : [])), [ordered, entries]);
+  useLayoutEffect(() => { onFileOrder?.(tab.id, neighbor); }, [onFileOrder, tab.id, neighbor]);
+  const recentRequest = useRef(0);
+  const recentList = useRef({ visible, entries });
+  useLayoutEffect(() => { recentList.current = { visible, entries }; }, [visible, entries]);
+  useLayoutEffect(() => () => { recentRequest.current++; }, [
+    tab.id, tab.query, tab.filter, tab.annotationDates, tab.markFilter, tab.groupByMark,
+    tab.collapsedMarkGroups, matchedFiles, marks.assignments, tab.lastAnnotatedId, disabled,
+  ]);
   function toggleGroup(id: string) {
     const next = new Set(collapsed);
     if (next.has(id)) next.delete(id);
@@ -206,19 +219,23 @@ export const FilePanel = memo(function FilePanel({
         backToTop
         empty={<div className="empty-state">{t("没有匹配的文件")}</div>}
         recent={{
-          index: recentIndex,
-          disabled:
-            disabled ||
-            !tab.files.some((file) => file.id === tab.lastAnnotatedId),
-          onJump: () => {
-            const file = tab.files.find(
-              (file) => file.id === tab.lastAnnotatedId,
-            );
-            if (!file) return;
-            if (tab.groupByMark && recentIndex < 0 && visible.includes(file)) {
+          disabled: disabled || !visible.length || !tab.lastAnnotatedId,
+          onJump: async reveal => {
+            const request = ++recentRequest.current;
+            let file = visible.find(f => f.id === tab.lastAnnotatedId);
+            if (!file && latestAnnotated) {
+              try {
+                const id = await latestAnnotated(visible.map(f => f.id));
+                if (request !== recentRequest.current) return;
+                file = recentList.current.visible.find(f => f.id === id);
+              } catch (error) { if (request === recentRequest.current) report(error); return; }
+            }
+            if (!file) { notify("info", t("当前列表中没有最近标注记录")); return; }
+            const index = recentList.current.entries.findIndex(row => "file" in row && row.file.id === file.id);
+            if (tab.groupByMark && index < 0) {
               const group = tab.markFilter ?? marks.assignments[file.id]?.[0] ?? "unmarked";
               if (collapsed.has(group)) toggleGroup(group);
-            }
+            } else reveal(index);
             onOpen(file);
           },
         }}
@@ -243,7 +260,7 @@ export const FilePanel = memo(function FilePanel({
             <span className="file-count">{t("状态")}</span>
           </div>
         }
-        render={(row, rowIndex, revealFollowing) => {
+        render={(row, _rowIndex, revealFollowing) => {
           if (!("file" in row)) return (
             <Button variant="ghost" className="file-mark-group" aria-expanded={!collapsed.has(row.key)} onClick={() => toggleGroup(row.key)}>
               <ChevronRight className="group-chevron" size={14} aria-hidden="true" />
@@ -268,7 +285,7 @@ export const FilePanel = memo(function FilePanel({
               onOpen(f);
             }}
           >
-            <span className="file-index">{ordinals.get(f.id)}</span>
+            <span className="file-index">{f.ordinal ?? ordinals.get(f.id)}</span>
             <span className="file-name">
               {fileMarks.length ? <span className="file-mark-icons" title={fileMarks.map(m => m.name).join(" · ")} aria-label={fileMarks.map(m => m.name).join(" · ")}>
                 {fileMarks.slice(0, 2).map(m => <MarkIcon key={m.id} icon={m.icon} />)}{fileMarks.length > 2 && "+" + (fileMarks.length - 2)}
@@ -324,15 +341,8 @@ export const FilePanel = memo(function FilePanel({
               </ContextMenuItem>
               <ContextMenuItem className="menu-item" disabled={disabled || !onRemove}
                 onSelect={() => {
-                  let neighborId: string | undefined;
-                  for (const direction of [1, -1]) {
-                    for (let i = rowIndex + direction; i >= 0 && i < entries.length; i += direction) {
-                      const entry = entries[i];
-                      if ("file" in entry && entry.file.id !== f.id) { neighborId = entry.file.id; break; }
-                    }
-                    if (neighborId) break;
-                  }
-                  void Promise.resolve(onRemove?.(f, neighborId)).then(() => {
+                  const neighborId = (neighbor(f.id, 1) ?? neighbor(f.id, -1))?.id;
+                  void Promise.resolve(onRemove?.(f, neighborId ?? null)).then(() => {
                     requestAnimationFrame(() => {
                       if (document.activeElement === document.body) {
                         const target = document.querySelector<HTMLButtonElement>('.file-row[aria-pressed="true"]')

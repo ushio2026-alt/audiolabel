@@ -162,6 +162,7 @@ export type Boot = {
   taskSourceAvailable: boolean;
 };
 export type FileItem = {
+  ordinal?: number;
   sortPath?: string;
   summaryPending?: boolean;
   id: string;

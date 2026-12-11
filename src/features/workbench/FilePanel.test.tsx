@@ -48,20 +48,25 @@ it("updates background summaries without remeasuring unchanged filenames or losi
   }
 });
 
-it("preserves original numbers and filters when jumping to the last annotated file", () => {
+it("preserves import numbers and jumps to the most recent file within the filter", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   const host = document.createElement("div"); document.body.append(host);
+  const scroll = vi.fn();
   const root = createRoot(host), onOpen = vi.fn(), onChange = vi.fn();
+  const latest = vi.fn(async (_ids: string[]) => "b");
   const files = ["a", "b", "c"].map(id => ({ id, name: `${id}.wav`, path: `/${id}.wav`, sourceId: "local" }));
   const tab: WorkspaceTab = { id: "w", name: "w", sourcePaths: [], revision: 0, query: "b", filter: "all", ascending: true,
     selection: [0, 0], visits: [], cursor: -1, files, lastAnnotatedId: "c" };
   try {
-    act(() => root.render(<TooltipProvider><FilePanel tab={tab} counts={{ c: 2 }} statuses={{ a: "pending", b: "pending", c: "annotated" }} durations={{}} disabled={false} onOpen={onOpen} onChange={onChange} /></TooltipProvider>));
+    act(() => root.render(<TooltipProvider><FilePanel tab={tab} latestAnnotated={latest} counts={{ c: 2 }} statuses={{ a: "pending", b: "pending", c: "annotated" }} durations={{}} disabled={false} onOpen={onOpen} onChange={onChange} /></TooltipProvider>));
     expect(host.querySelector('[data-file-id="b"] .file-index')?.textContent).toBe("2");
-    act(() => host.querySelector<HTMLButtonElement>('[aria-label="跳转到最近标注的文件"]')!.click());
+    Object.defineProperty(host.querySelector('[role="list"]')!, "scrollTo", { value: scroll });
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="跳转到最近标注的文件"]')!.click());
+    expect(latest).toHaveBeenCalledWith(["b"]);
     expect(onChange).not.toHaveBeenCalled();
-    expect(onOpen).toHaveBeenCalledWith(files[2]);
+    expect(scroll).toHaveBeenCalledOnce();
+    expect(onOpen).toHaveBeenCalledWith(files[1]);
   } finally { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); }
 });

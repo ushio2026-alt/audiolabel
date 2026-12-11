@@ -610,6 +610,7 @@ export const english: Record<string, string> = {
 
   重置画布布局: "Reset canvas layout",
   文件列表定位: "File navigation",
+  当前列表中没有最近标注记录: "No recent annotation in the current list",
   跳转到最近标注的文件: "Go to last annotated file",
   删除分组并保留字段: "Remove group and keep fields",
   字段标签布局: "Field label layout",

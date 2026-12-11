@@ -27,7 +27,7 @@ export function VirtualList<T>({
   minWidth?: number;
   header?: ReactNode;
   backToTop?: boolean;
-  recent?: { index: number; disabled: boolean; onJump: () => void };
+  recent?: { disabled: boolean; onJump: (reveal: (index: number) => void) => void };
   empty?: ReactNode;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -99,17 +99,16 @@ export function VirtualList<T>({
               <IconButton
                 label={t("跳转到最近标注的文件")}
                 disabled={recent.disabled}
-                onClick={() => {
-                  if (recent.index >= 0)
+                onClick={() => recent.onJump(index => {
+                  if (index >= 0)
                     host.current?.scrollTo({
                       top: Math.max(
                         0,
-                        recent.index * rowHeight - height / 2 + rowHeight,
+                        index * rowHeight - height / 2 + rowHeight,
                       ),
                       behavior: "instant",
                     });
-                  recent.onJump();
-                }}
+                })}
               >
                 <LocateFixed size={16} />
               </IconButton>
