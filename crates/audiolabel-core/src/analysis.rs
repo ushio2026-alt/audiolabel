@@ -4,7 +4,7 @@ use rustfft::{num_complex::Complex, Fft, FftPlanner};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, VecDeque},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 const DEFAULT_FFT_SIZE: usize = 4096;
@@ -57,11 +57,75 @@ pub struct AnalysisRequest {
     pub window_size: usize,
     pub zero_padding: usize,
 }
+fn quantize_amplitude(amplitude: f32) -> u8 {
+    let db = (20.0 * amplitude.max(1e-8).log10()).clamp(FLOOR_DB, 0.0);
+    ((db - FLOOR_DB) / -FLOOR_DB * 255.0).round() as u8
+}
+
+// Each bucket spans adjacent positive f32 powers with the same exponent and
+// top eight mantissa bits. Only buckets crossing a quantization boundary need
+// the original magnitude/log calculation. All transforms share the 27 KiB table.
+#[derive(Clone)]
+struct SpectrumLevels {
+    normalization: f32,
+    power_scale: f32,
+    buckets: &'static [u16],
+}
+impl SpectrumLevels {
+    const LOW: u32 = (127 - 54) << 23; // 2^-54 is below the -160 dB floor in power.
+    const ONE: u32 = 127 << 23;
+    const SHIFT: u32 = 15;
+    const AMBIGUOUS: u16 = 256;
+
+    fn new(normalization: f32) -> Self {
+        static TABLE: OnceLock<Vec<u16>> = OnceLock::new();
+        let buckets = TABLE.get_or_init(|| {
+            let stride = 1 << Self::SHIFT;
+            (Self::LOW..Self::ONE)
+                .step_by(stride as usize)
+                .map(|bits| {
+                    // Pad both ends for f32 rounding in norm_sqr, scaling and sqrt.
+                    let low = quantize_amplitude(f32::from_bits(bits - 16).sqrt());
+                    let high = quantize_amplitude(f32::from_bits(bits + stride + 16).sqrt());
+                    if low == high {
+                        u16::from(low)
+                    } else {
+                        Self::AMBIGUOUS
+                    }
+                })
+                .collect()
+        });
+        Self {
+            normalization,
+            power_scale: (2.0 / normalization).powi(2),
+            buckets,
+        }
+    }
+
+    fn interior(&self, value: Complex<f32>) -> u8 {
+        let power = value.norm_sqr() * self.power_scale;
+        if power < f32::from_bits(Self::LOW) {
+            return 0;
+        }
+        if power >= 1.0 {
+            return 255;
+        }
+        if power.is_finite() {
+            let index = (power.to_bits() - Self::LOW) >> Self::SHIFT;
+            let level = self.buckets[index as usize];
+            if level != Self::AMBIGUOUS {
+                return level as u8;
+            }
+        }
+        quantize_amplitude(value.norm() * 2.0 / self.normalization)
+    }
+}
+
 #[derive(Clone)]
 struct Transform {
     key: (usize, usize),
     window: Vec<f32>,
-    normalization: f32,
+    levels: SpectrumLevels,
     fft: Arc<dyn Fft<f32>>,
     buffer: Vec<Complex<f32>>,
     scratch: Vec<Complex<f32>>,
@@ -82,48 +146,55 @@ impl Transform {
     fn column(
         &mut self,
         reader: &mut crate::audio::FrameReader<'_>,
-        frames: usize,
-        tracks: usize,
+        audio: &AudioData,
         center: usize,
         check: &(dyn Fn() -> Result<()> + Sync),
     ) -> Result<Arc<Vec<u8>>> {
         let window_size = self.window.len();
         let fft_size = self.buffer.len();
         let bins = fft_size / 2 + 1;
+        let frames = audio.frame_count();
+        let tracks = audio.channels as usize;
         let window_start = center.saturating_sub(window_size / 2).min(frames);
         let window_end = (center + window_size / 2).min(frames);
-        // Read/interleave once per center, not once per channel.
-        let block = reader.read(window_start, window_end - window_start)?;
+        // Stream one bounded window, or borrow the decoded channels directly.
+        let streamed;
+        let (source, range) = if audio.stream.is_some() {
+            streamed = reader.read(window_start, window_end - window_start)?;
+            (&streamed, 0..window_end - window_start)
+        } else {
+            (audio, window_start..window_end)
+        };
+        let leading_zeros = (window_size / 2).saturating_sub(center);
+        let padding = (fft_size - window_size) / 2;
+        let weights = &self.window[leading_zeros..leading_zeros + range.len()];
         let mut values = Vec::with_capacity(bins * tracks);
         for track in 0..tracks {
             check()?;
-            let samples = if tracks == 1 {
-                &block.samples
+            let channel = if tracks == 1 {
+                &source.samples
             } else {
-                &block.source_samples[track]
+                &source.source_samples[track]
             };
             self.buffer.fill(Complex::default());
-            let padding = (fft_size - window_size) / 2;
-            for (i, &weight) in self.window.iter().enumerate() {
-                let source = center as isize + i as isize - (window_size / 2) as isize;
-                let sample = if source < 0 {
-                    0.0
-                } else {
-                    samples
-                        .get((source as usize).wrapping_sub(window_start))
-                        .copied()
-                        .unwrap_or(0.0)
-                };
-                self.buffer[padding + i].re = sample * weight;
+            let target = &mut self.buffer[padding + leading_zeros..][..range.len()];
+            for ((bin, sample), weight) in
+                target.iter_mut().zip(&channel[range.clone()]).zip(weights)
+            {
+                bin.re = sample * weight;
             }
             self.fft
                 .process_with_scratch(&mut self.buffer, &mut self.scratch);
-            for (i, value) in self.buffer[..bins].iter().enumerate() {
-                let factor = if i == 0 || i == bins - 1 { 1.0 } else { 2.0 };
-                let amplitude = value.norm() * factor / self.normalization;
-                let db = (20.0 * amplitude.max(1e-8).log10()).clamp(FLOOR_DB, 0.0);
-                values.push(((db - FLOOR_DB) / -FLOOR_DB * 255.0).round() as u8);
-            }
+            // DC and Nyquist have single-sided gain 1; interior bins have gain 2.
+            let edge =
+                |value: Complex<f32>| quantize_amplitude(value.norm() / self.levels.normalization);
+            values.push(edge(self.buffer[0]));
+            values.extend(
+                self.buffer[1..bins - 1]
+                    .iter()
+                    .map(|&value| self.levels.interior(value)),
+            );
+            values.push(edge(self.buffer[bins - 1]));
         }
         check()?;
         Ok(Arc::new(values))
@@ -152,8 +223,7 @@ fn parallel_columns(
                                 transform
                                     .column(
                                         &mut reader,
-                                        audio.frame_count(),
-                                        audio.channels as usize,
+                                        audio,
                                         center,
                                         check,
                                     )
@@ -362,7 +432,7 @@ impl Analyzer {
                 self.transform = Some(Transform {
                     key: (window_size, zero_padding),
                     window,
-                    normalization,
+                    levels: SpectrumLevels::new(normalization),
                     fft,
                     buffer: vec![Complex::default(); fft_size],
                     scratch,
@@ -412,8 +482,7 @@ impl Analyzer {
                         Some(value) => value,
                         None => self.transform.as_mut().unwrap().column(
                             &mut reader,
-                            self.audio.frame_count(),
-                            tracks,
+                            &audio,
                             center,
                             check,
                         )?,
@@ -490,6 +559,27 @@ mod tests {
             channels: 1,
         }
     }
+    #[test]
+    fn fast_spectrum_levels_match_reference_near_every_rounding_boundary() {
+        let levels = SpectrumLevels::new(511.99997);
+        for index in 0..255 {
+            let db = FLOOR_DB + (index as f32 + 0.5) * -FLOOR_DB / 255.0;
+            let radius = 10_f32.powf(db / 20.0) * levels.normalization / 2.0;
+            for offset in [-65536, -32, -2, -1, 0, 1, 2, 32, 65536] {
+                let r = f32::from_bits((radius.to_bits() as i32 + offset) as u32);
+                for (re, im) in [(r, 0.0), (0.6 * r, -0.8 * r), (-r, r)] {
+                    let value = Complex::new(re, im);
+                    assert_eq!(
+                        levels.interior(value),
+                        quantize_amplitude(value.norm() * 2.0 / levels.normalization)
+                    );
+                }
+            }
+        }
+        assert_eq!(levels.interior(Complex::new(0.0, 0.0)), 0);
+        assert_eq!(levels.interior(Complex::new(f32::MAX, 0.0)), 255);
+    }
+
     #[test]
     fn selection_peak_uses_exact_source_frames_and_channels() {
         let mut left = vec![0.125; 1024];

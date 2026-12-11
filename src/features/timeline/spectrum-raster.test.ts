@@ -39,3 +39,15 @@ it("applies high boost relative to 1 kHz without changing the source", () => {
   const high = spectrumRaster(s, 1, 16000, { ...defaultDisplay, minFrequency: 7000, maxFrequency: 7100, frequencyGain: 20 });
   expect(high[0]).toBeGreaterThan(base[0]);
 });
+
+it("colors multicolumn quantized values identically for aligned and unaligned RGBA buffers", () => {
+  const columns = 7, height = 25, bins = 65;
+  const source = { ...spectrum, columns, bins, fftSize: 128, floorDb: -160,
+    magnitudes: Uint8Array.from({ length: columns * bins }, (_, i) => (37 * i) % 256) };
+  for (const frequencyScale of ["linear", "mel"] as const) {
+    const settings = { ...defaultDisplay, frequencyScale, spectrumGain: 35 };
+    const reference = new Uint8ClampedArray(new ArrayBuffer(1 + columns * height * 4), 1);
+    spectrumRaster(source, height, 16000, settings, roseus, reference);
+    expect(spectrumRaster(source, height, 16000, settings)).toEqual(reference);
+  }
+});

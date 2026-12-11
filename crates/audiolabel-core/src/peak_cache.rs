@@ -36,6 +36,11 @@ impl PeakCache {
         let first = range.start;
         let last = range.end;
         let width = width.min(last - first);
+        // No output bin can contain a complete cached cell. A single sequential
+        // pass gives the same sample-aligned extrema without a read per bin.
+        if width > 0 && (last - first).div_ceil(width) < CELL && width <= 8192 {
+            return reader.peaks(first, last, width, check);
+        }
         let mut output = vec![vec![[f32::INFINITY, f32::NEG_INFINITY]; width]; tracks];
         self.cell_bytes = tracks * 8 + 96;
         let capacity = (self.budget / self.cell_bytes).max(BLOCK_FRAMES / CELL);
