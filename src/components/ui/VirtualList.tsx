@@ -1,8 +1,10 @@
 import { ScrollArea } from "./scroll-area";
 import { IconButton } from "./controls";
-import { ArrowUp, LocateFixed } from "lucide-react";
+import { ArrowUp, FileAudio2, LocateFixed } from "lucide-react";
 import { t } from "../../lib/i18n";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+
+type ListJump = { disabled: boolean; onJump: (reveal: (index: number) => void) => void };
 
 /** Fixed row geometry bounds DOM work independently of dataset size. */
 export function VirtualList<T>({
@@ -16,6 +18,7 @@ export function VirtualList<T>({
   header,
   backToTop = false,
   recent,
+  currentFile,
   empty,
 }: {
   items: T[];
@@ -27,7 +30,8 @@ export function VirtualList<T>({
   minWidth?: number;
   header?: ReactNode;
   backToTop?: boolean;
-  recent?: { disabled: boolean; onJump: (reveal: (index: number) => void) => void };
+  recent?: ListJump;
+  currentFile?: ListJump;
   empty?: ReactNode;
 }) {
   const host = useRef<HTMLDivElement>(null);
@@ -58,6 +62,9 @@ export function VirtualList<T>({
       setTop(Math.floor(element.scrollTop / rowHeight) * rowHeight);
     }
   }, [activeIndex, activeKey, rowHeight, height]);
+  function revealIndex(index: number) {
+    if (index >= 0) host.current?.scrollTo({ top: Math.max(0, index * rowHeight - height / 2 + rowHeight), behavior: "instant" });
+  }
   function revealFollowing(index: number, count: number) {
     const viewport = host.current;
     if (!viewport || !rows.current || count <= 0) return;
@@ -95,20 +102,17 @@ export function VirtualList<T>({
             role="group"
             aria-label={t("文件列表定位")}
           >
+            {currentFile && (
+              <IconButton label={t("定位当前查看的文件")} disabled={currentFile.disabled}
+                onClick={() => currentFile.onJump(revealIndex)}>
+                <FileAudio2 size={16} />
+              </IconButton>
+            )}
             {recent && (
               <IconButton
                 label={t("跳转到最近标注的文件")}
                 disabled={recent.disabled}
-                onClick={() => recent.onJump(index => {
-                  if (index >= 0)
-                    host.current?.scrollTo({
-                      top: Math.max(
-                        0,
-                        index * rowHeight - height / 2 + rowHeight,
-                      ),
-                      behavior: "instant",
-                    });
-                })}
+                onClick={() => recent.onJump(revealIndex)}
               >
                 <LocateFixed size={16} />
               </IconButton>

@@ -111,6 +111,7 @@ export type AppConfig = {
     markers?: boolean;
     rulerSelection?: boolean;
     showOffscreenAnnotations?: boolean;
+    annotationCountMode?: "offscreen" | "all";
     viewport?: Partial<import("../features/timeline/viewport-navigation").ViewportPreferences>;
     display?: Partial<
       import("../features/timeline/display-model").DisplaySettings

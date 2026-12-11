@@ -24,6 +24,13 @@ describe("floating annotation labels", () => {
     expect(result.visible.map(m => m.index)).toEqual([1, 4, 2, 5]);
     expect(markersInView(rows, [0, 6])).toMatchObject({ before: 0, after: 0 });
   });
+  it("counts all neighbors by time even when some overlap or share boundaries", () => {
+    const rows = [[10, 11], [2, 5], [0, 8], [1, 1.5], [2, 5], [4, 3]]
+      .map(([start, end], i) => marker(i, start, end).row);
+    expect(markersInView(rows, [0, 12], 1)).toMatchObject({ before: 2, after: 2 });
+    expect(markersInView(rows, [3, 4], 4)).toMatchObject({ before: 3, after: 1 });
+    expect(markersInView(rows, [3, 4])).toMatchObject({ before: 1, after: 1 });
+  });
   it("keeps a short interval readable without changing its saved times", () => {
     const source = marker(0, 4.3, 4.39);
     const { labels } = layout([source]);

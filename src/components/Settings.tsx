@@ -474,9 +474,12 @@ export function Settings({
       />
     ),
     showOffscreenAnnotations: (
-      <Switch label={t("标注右边界显示视窗外条数")} checked={editor.showOffscreenAnnotations}
+      <Switch label={t("在标注右边界显示左右条数")} checked={editor.showOffscreenAnnotations}
         onChange={showOffscreenAnnotations => changeEditor({ showOffscreenAnnotations })} />
     ),
+    annotationCountMode: select("条数提示的显示时机", editor.annotationCountMode,
+      [["offscreen", "有标注在视窗外时"], ["all", "文件有多条标注时"]],
+      value => changeEditor({ annotationCountMode: value === "all" ? "all" : "offscreen" })),
     rulerSelection: (
       <Switch
         label={t("时间刻度轴显示选区")}
@@ -797,7 +800,7 @@ export function Settings({
                   >
                     <span>
                       <span>{t(label)}</span>
-                      <small>{t(pageLabels[targetPage])}{settingPrerequisite(id, draft) && ` · ${t(id === "autoSelectOrdinal" ? "先开启自动选中标注" : "先开启对应网格线")}`}</small>
+                      <small>{t(pageLabels[targetPage])}{settingPrerequisite(id, draft) && ` · ${t(id === "annotationCountMode" ? "先开启左右条数提示" : id === "autoSelectOrdinal" ? "先开启自动选中标注" : "先开启对应网格线")}`}</small>
                     </span>
                     <ArrowRight size={16} aria-hidden="true" />
                   </Button>

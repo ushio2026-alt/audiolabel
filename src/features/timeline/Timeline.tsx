@@ -151,6 +151,7 @@ export const Timeline = memo(function Timeline({
   markers,
   rulerSelection = true,
   showOffscreenAnnotations = true,
+  annotationCountMode = "offscreen",
   markerIcon,
   onViewChange,
   onWaveformVisibilityChange,
@@ -186,6 +187,7 @@ export const Timeline = memo(function Timeline({
   markers: boolean;
   rulerSelection?: boolean;
   showOffscreenAnnotations?: boolean;
+  annotationCountMode?: "offscreen" | "all";
   markerIcon?: import("../workbench/FileStatusIcon").CustomIconValue | null;
   onViewChange: (range: Range) => void;
   onWaveformVisibilityChange?: (visible: boolean) => void;
@@ -537,7 +539,9 @@ export const Timeline = memo(function Timeline({
       references: selection && snapReferences ? referenceState.lines : [],
     });
   };
-  const { visible: visibleMarkers, before, after } = useMemo(() => markersInView(rows, view), [rows, view]);
+  const countRelativeTo = markers && showOffscreenAnnotations && annotationCountMode === "all" ? activeAnnotation : null;
+  const { visible: visibleMarkers, before, after } = useMemo(
+    () => markersInView(rows, view, countRelativeTo), [rows, view, countRelativeTo]);
   const startX = Math.max(
       0,
       Math.min(1, fractionAt(currentSelection[0], view)),
@@ -945,7 +949,7 @@ export const Timeline = memo(function Timeline({
             {markers && showOffscreenAnnotations && activeAnnotation !== null && (before > 0 || after > 0) &&
               currentSelection[1] >= view[0] && currentSelection[0] <= view[1] && (
               <div className="annotation-context-anchor" style={{ right: `${(1 - endX) * 100}%` }}>
-                <div className="annotation-context-counts" role="note" aria-label={t("视窗外的标注")}>
+                <div className="annotation-context-counts" role="note" aria-label={t(annotationCountMode === "all" ? "当前标注前后的条数" : "视窗外的标注")}>
                   {before > 0 && <span>{t("← 左侧 {0} 条", [before])}</span>}
                   {after > 0 && <span>{t("右侧 {0} 条 →", [after])}</span>}
                 </div>

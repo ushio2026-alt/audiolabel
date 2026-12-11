@@ -57,6 +57,7 @@
   "editor": {
     "rulerSelection": true,
     "showOffscreenAnnotations": true,
+    "annotationCountMode": "offscreen",
     "viewport": {
       "wheelZoom": "direct",
       "analysisDelayMs": 40,

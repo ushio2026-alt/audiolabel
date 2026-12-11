@@ -520,6 +520,7 @@
           }
         },
         "showOffscreenAnnotations": { "type": "boolean" },
+        "annotationCountMode": { "enum": ["offscreen", "all"] },
         "rulerSelection": {
           "type": "boolean"
         },

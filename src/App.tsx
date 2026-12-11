@@ -177,7 +177,6 @@ export default function App() {
     if (active) listening.update({ mutedChannels: 0, soloChannels: 0 });
   }, [active?.id, listening]);
   const tab = work.tabs.find((t) => t.id === work.activeId);
-  const editorSurface = useRef<HTMLElement>(null);
   const [fileShortcutTarget, setFileShortcutTarget] = useState<{ tabId: string; fileId: string }>();
   const requestedPlayback = useRef(false);
   const [annotationNavigation, setAnnotationNavigation] = useState(0);
@@ -334,7 +333,7 @@ export default function App() {
     if (!fileShortcutTarget || work.busy || state.phase === "loading") return;
     if (requestedPlayback.current && !timelineLocked && !shortcutModal && !work.error &&
         active?.id === fileShortcutTarget.fileId && tab?.id === fileShortcutTarget.tabId &&
-        document.activeElement === editorSurface.current) {
+        document.activeElement === document.body) {
       timeline.current?.play();
     }
     requestedPlayback.current = false;
@@ -552,11 +551,11 @@ export default function App() {
   };
   const navigateFile = (fileId?: string) => {
     if (!tab || !fileId || locked) return;
-    // File navigation hands keyboard focus to the editor before the old row is disabled.
-    editorSurface.current?.focus({ preventScroll: true });
+    // Release the old control so its native key handling cannot steal the next shortcut.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     requestedPlayback.current = false;
     setFileShortcutTarget({ tabId: tab.id, fileId });
-    void workspace.openFile(tab.id, fileId);
+    return workspace.openFile(tab.id, fileId);
   };
   const selectRelative = (delta: -1 | 1) => {
     if (!rows.length) return;
@@ -1328,9 +1327,7 @@ export default function App() {
                               contextRows={boot.config.workspace.fileListContextRows ?? configDefaults.workspace.fileListContextRows}
                               durations={state.durations}
                               disabled={locked}
-                              onOpen={(f) =>
-                                workspace.openFile(tab.id, f.id)
-                              }
+                              onOpen={f => navigateFile(f.id)}
                               listApplications={native ? listFileApplications : undefined}
                               onExternal={native ? (f, choose, application) => invoke<void>("open_file_with", { fileId: f.id, choose, application, locale }) : undefined}
                               onReveal={native ? (file) => {
@@ -1372,7 +1369,7 @@ export default function App() {
                 </CollapsiblePanel>
               {left && <ResizableHandle aria-label={t("调整左侧栏宽度")} />}
               <ResizablePanel id="editor" minSize={300}>
-                <main className="editor-column" tabIndex={-1} ref={editorSurface} aria-busy={!!state.opening}>
+                <main className="editor-column" aria-busy={!!state.opening}>
                   {state.opening?.slow && work.operation !== "source" && (
                     <div className="editor-loading" role="status">
                       <Spinner />
@@ -1576,6 +1573,7 @@ export default function App() {
                             snapReferences={snapReferences}
                             markers={markers}
                             markerIcon={boot.config.markerIcon}
+                            annotationCountMode={boot.config.editor?.annotationCountMode}
                             showOffscreenAnnotations={boot.config.editor?.showOffscreenAnnotations ?? true}
                             rulerSelection={boot.config.editor?.rulerSelection ?? true}
                             initialView={

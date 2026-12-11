@@ -7,8 +7,11 @@ export type PlacedMarker = Marker & {
   anchor: number;
 };
 export const markerLabel = (row: Row) => row.wake_word || "";
-/** Count only intervals completely outside the view, in the same pass as marker culling. */
-export function markersInView(rows: Row[], view: Range) {
+/** Count neighboring or offscreen annotations during the existing visibility scan. */
+export function markersInView(rows: Row[], view: Range, relativeTo: number | null = null) {
+  const selected = relativeTo === null ? undefined : rows[relativeTo];
+  const selectedStart = Number(selected?.start_sec);
+  const selectedEnd = Number(selected?.end_sec);
   const visible: Marker[] = [];
   let before = 0;
   let after = 0;
@@ -16,9 +19,13 @@ export function markersInView(rows: Row[], view: Range) {
     const start = Number(row.start_sec);
     const end = Number(row.end_sec);
     if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) return;
-    if (end < view[0]) before++;
+    if (end >= view[0] && start <= view[1]) visible.push({ row, index });
+    if (selected && relativeTo !== null) {
+      const order = start - selectedStart || end - selectedEnd || index - relativeTo;
+      if (order < 0) before++;
+      if (order > 0) after++;
+    } else if (end < view[0]) before++;
     else if (start > view[1]) after++;
-    else visible.push({ row, index });
   });
   visible.sort((a, b) => Number(a.row.start_sec) - Number(b.row.start_sec) ||
     Number(a.row.end_sec) - Number(b.row.end_sec) || a.index - b.index);

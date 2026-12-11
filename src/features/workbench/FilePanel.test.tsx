@@ -25,6 +25,20 @@ it("updates background summaries without remeasuring unchanged filenames or losi
     counts={counts} durations={durations} disabled={false} onOpen={onOpen} onChange={() => {}} /></TooltipProvider>));
   try {
     render();
+    const scrollTo = vi.fn();
+    Object.defineProperty(host.querySelector('[role="list"]')!, "scrollTo", { value: scrollTo });
+    const locate = host.querySelector<HTMLButtonElement>('[aria-label="定位当前查看的文件"]')!;
+    act(() => locate.click());
+    expect(scrollTo).toHaveBeenCalledOnce();
+    expect(onOpen).not.toHaveBeenCalled();
+    tab = { ...tab, query: "0999" };
+    render();
+    act(() => locate.click());
+    expect(notify).toHaveBeenLastCalledWith("info", expect.stringContaining("当前文件不在筛选结果中"));
+    expect(scrollTo).toHaveBeenCalledOnce();
+    expect(onOpen).not.toHaveBeenCalled();
+    tab = { ...tab, query: "" };
+    render();
     expect(host.querySelector('[data-file-id="0"]')?.textContent).toContain("待读取");
     expect(host.querySelector('.file-summary')?.textContent).toContain("待读取 1000");
     expect(host.querySelector(".annotation-count")).toBeNull();

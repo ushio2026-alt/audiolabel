@@ -73,7 +73,8 @@ export const settingItems = [
   ["pauseOnAnnotationDialog", "audio", "打开新增标注窗口时暂停"],
   ["playheadColor", "audio", "播放头颜色"],
   ["selectionBoundaryColor", "audio", "选区边界颜色"],
-  ["showOffscreenAnnotations", "audio", "标注右边界显示视窗外条数"],
+  ["showOffscreenAnnotations", "audio", "在标注右边界显示左右条数"],
+  ["annotationCountMode", "audio", "条数提示的显示时机"],
   ["rulerSelection", "audio", "时间刻度轴显示选区"],
   ["referenceLineColor", "audio", "分隔线颜色"],
   ["referenceMaxLines", "audio", "分隔线数量上限"],
@@ -123,6 +124,7 @@ export function editorDefaults(config: AppConfig) {
     markers: true,
     rulerSelection: true,
     showOffscreenAnnotations: true,
+    annotationCountMode: "offscreen" as const,
     ...config.editor,
     viewport: { ...defaultViewportPreferences, ...config.editor?.viewport },
     references: { ...defaultReferences, ...config.editor?.references },
@@ -187,6 +189,7 @@ export function settingsGroups(page: SettingsPage) {
 /** Dependent controls remain searchable; navigation targets their enabling setting. */
 export function settingPrerequisite(id: SettingId, config: AppConfig): SettingId | undefined {
   if (id === "autoSelectOrdinal" && !config.annotation?.autoSelectAnnotation) return "autoSelectAnnotation";
+  if (id === "annotationCountMode" && config.editor?.showOffscreenAnnotations === false) return "showOffscreenAnnotations";
   const display = editorDefaults(config).display;
   if (id === "waveGridColor" && !display.waveGrid) return "waveGrid";
   if (id === "spectrumGridColor" && !display.spectrumGrid) return "spectrumGrid";

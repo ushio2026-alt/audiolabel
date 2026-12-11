@@ -36,6 +36,15 @@ it("uses the Audacity display defaults without overwriting explicitly saved pref
   expect(editorDefaults({ ...config, editor: { display: { frequencyScale: "log", palette: "gray" } } } as AppConfig).display).toMatchObject({ frequencyScale: "log", palette: "gray", spectrumGain: 20 });
 });
 
+it("keeps offscreen counts for old configs and hides the display mode when counts are disabled", () => {
+  const legacy = { ...config, editor: undefined } as AppConfig;
+  expect(editorDefaults(legacy).annotationCountMode).toBe("offscreen");
+  const hidden: AppConfig = { ...legacy, editor: { showOffscreenAnnotations: false, annotationCountMode: "all" } };
+  expect(editorDefaults(hidden).annotationCountMode).toBe("all");
+  expect(settingPrerequisite("annotationCountMode", hidden)).toBe("showOffscreenAnnotations");
+  expect(settingPrerequisite("annotationCountMode", legacy)).toBeUndefined();
+});
+
 it("defaults the ruler selection on for legacy settings and respects a saved opt-out", () => {
   expect(editorDefaults({ ...config, editor: undefined } as AppConfig).rulerSelection).toBe(true);
   expect(editorDefaults({ ...config, editor: { rulerSelection: false } } as AppConfig).rulerSelection).toBe(false);

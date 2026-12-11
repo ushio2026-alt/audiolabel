@@ -169,6 +169,21 @@ export const FilePanel = memo(function FilePanel({
     else next.add(id);
     onChange({ collapsedMarkGroups: [...next] });
   }
+  function revealFile(fileId: string, reveal: (index: number) => void) {
+    const index = recentList.current.entries.findIndex(row => "file" in row && row.file.id === fileId);
+    if (tab.groupByMark && index < 0) {
+      const group = tab.markFilter ?? marks.assignments[fileId]?.[0] ?? "unmarked";
+      if (collapsed.has(group)) toggleGroup(group);
+    } else reveal(index);
+  }
+  function jumpToCurrent(reveal: (index: number) => void) {
+    if (!activeId) return;
+    if (!visible.some(file => file.id === activeId)) {
+      notify("info", t("当前文件不在筛选结果中。调整筛选条件后即可定位。"));
+      return;
+    }
+    revealFile(activeId, reveal);
+  }
   async function jumpToRecent(reveal: (index: number) => void) {
     const request = ++recentRequest.current;
     const current = () => request === recentRequest.current;
@@ -214,11 +229,7 @@ export const FilePanel = memo(function FilePanel({
       if (!file) { notify("info", t("当前列表中没有最近标注记录")); return; }
       const fileId = file.id;
       if (!recentList.current.visible.some(item => item.id === fileId)) return;
-      const index = recentList.current.entries.findIndex(row => "file" in row && row.file.id === fileId);
-      if (tab.groupByMark && index < 0) {
-        const group = tab.markFilter ?? marks.assignments[file.id]?.[0] ?? "unmarked";
-        if (collapsed.has(group)) toggleGroup(group);
-      } else reveal(index);
+      revealFile(fileId, reveal);
       const opened = await onOpen(file);
       if (direction && opened !== false) {
         const target = file.ordinal ? `#${file.ordinal}` : file.name;
@@ -278,6 +289,7 @@ export const FilePanel = memo(function FilePanel({
       <VirtualList
         backToTop
         empty={<div className="empty-state">{t("没有匹配的文件")}</div>}
+        currentFile={{ disabled: disabled || !activeId, onJump: jumpToCurrent }}
         recent={{
           disabled: disabled || (!visible.length && !tab.lastAnnotatedId && !tab.deletedRecent),
           onJump: jumpToRecent,
