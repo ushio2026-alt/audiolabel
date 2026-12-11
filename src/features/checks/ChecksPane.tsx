@@ -1,3 +1,4 @@
+import { numberedFileName } from "../../lib/path-display";
 import type { RepairBatch } from "./repair-batch";
 import { ioConcurrency, type IoCapabilities, type IoConcurrency } from "../../lib/io-concurrency";
 import { errorText } from "../../lib/errors";
@@ -89,7 +90,7 @@ export function ChecksPane({ client, repair, repairBatch, files, activeId, templ
     {locateError && <p role="alert" className="checks-error">{locateError}</p>}
     <ol ref={results} className="check-results" start={currentPage * pageSize + 1}>
       {state.issues.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((issue, index) => <li key={`${currentPage}-${index}`} data-severity={issue.severity}>
-        <div className="check-issue-title">{issue.severity === "error" ? <CircleAlert size={15} /> : <AlertTriangle size={15} />}<strong>{issue.fileName}</strong></div>
+        <div className="check-issue-title">{issue.severity === "error" ? <CircleAlert size={15} /> : <AlertTriangle size={15} />}<strong>{numberedFileName(issue.fileName, issue.ordinal)}</strong></div>
         <p>{issue.kind === "template-format" ? t("模板格式不匹配") : issue.row === null ? t("文件读取或格式错误") : t("第 {0} 条标注", [issue.row + 1])} · {t(issue.message)}</p>
         {issue.kind === "template-format" && client && repair && <Button size="small" variant="outline" disabled={running || dirty || stale} onClick={() => setRepairIssue([issue])}>{t("修复为模板格式")}</Button>}
         <Button size="small" variant="ghost" disabled={locating || dirty} onClick={async () => {

@@ -40,6 +40,7 @@ const nativeClient: DesktopClient = {
   recoverTemplateMigration: () => invoke("recover_template_migration"),
   importStatusIcon: bytes => invoke("import_status_icon", bytes),
   readStatusIcon: async asset => new Uint8Array(await invoke<ArrayBuffer>("read_status_icon", { asset })),
+  firstAvailableAudio: fileIds => invoke("first_available_audio", { fileIds }),
   latestAnnotated: fileIds => invoke("latest_annotated", { fileIds }),
   previewAnnotationFormat: (value, format, row) => invoke("preview_annotation_format", { value, format, row }),
   planAnnotationRepair: (fileId, template) => invoke("plan_annotation_repair", { fileId, template }),
@@ -57,10 +58,10 @@ const nativeClient: DesktopClient = {
     try { return await invoke("repair_annotation_batch", { entries, template, activeFileId: activeFileId ?? null, requestId, onProgress }); }
     finally { signal.removeEventListener("abort", cancel); onProgress.onmessage = () => {}; }
   },
-  repairAnnotationFormat: (fileId, template, expectedRevision) => invoke("repair_annotation_format", { fileId, template, expectedRevision }),
+  repairAnnotationFormat: (fileId, template, expectedRevision, ordinal) => invoke("repair_annotation_format", { fileId, template, expectedRevision, ordinal }),
   revealFile: (fileId) => invoke("reveal_file", { fileId }),
   planAnnotationDeletion: fileId => invoke("plan_annotation_deletion", { fileId }),
-  deleteAnnotationFile: (fileId, plan) => invoke("delete_annotation_file", { fileId, expectedPath: plan.path, expectedRevision: plan.revision }),
+  deleteAnnotationFile: (fileId, plan, ordinal) => invoke("delete_annotation_file", { fileId, ordinal, expectedPath: plan.path, expectedRevision: plan.revision }),
   previewLabels: (fileId) => invoke("preview_labels", { fileId }),
   listTemplates: () => invoke("list_templates"),
   deleteTemplate: (reference) => invoke("delete_template", { reference }),
@@ -89,8 +90,8 @@ const nativeClient: DesktopClient = {
   },
   removeLocal: (fileId) => invoke("remove_local", { fileId }),
   openAudio: (fileId) => invoke("open_audio", { fileId }),
-  saveLabels: (fileId, expectedRevision, rows, template, action) =>
-    invoke("save_labels", { fileId, expectedRevision, rows, template, action }),
+  saveLabels: (fileId, expectedRevision, rows, template, action, ordinal) =>
+    invoke("save_labels", { fileId, expectedRevision, rows, template, action, ordinal }),
   play: (fileId, start, end, channels) =>
     invoke("play_audio", { fileId, start, end, channels }),
   stop: () => invoke("stop_audio"),
@@ -167,10 +168,10 @@ let activeTemplateWorkspace: string | undefined;
 const previewTemplates: Template[] = [initialTemplate];
 const templateRevisions = new Map<string, number>();
 const previewBindings = new Map<string, Template>();
-function recordDemoActivity(fileId: string, action: string, rows: number, changes?: import("./contracts").ActivityChanges) {
+function recordDemoActivity(fileId: string, action: string, rows: number, changes?: import("./contracts").ActivityChanges, ordinal?: number) {
   if (documents.has(fileId)) annotationDates.set(fileId, Date.now()); else annotationDates.delete(fileId);
   const file = demoFiles.find(f => f.id === fileId);
-  activity.unshift({ id: previewRevision, fileId, fileName: file?.name ?? fileId, path: file?.path ?? fileId, time: new Date().toISOString(), action, rows, changes });
+  activity.unshift({ id: previewRevision, ordinal, fileId, fileName: file?.name ?? fileId, path: file?.path ?? fileId, time: new Date().toISOString(), action, rows, changes });
   activity.splice(1000);
   return [...activity];
 }
@@ -204,7 +205,7 @@ const demo: DesktopClient = {
     const targetFields = templateHeaders(activeTemplate);
     return { path: fileId + ".txt", format: "txt", revision: doc.revision, rows: doc.rows.length, currentFields: doc.fields, targetFields, removedFields: doc.fields.filter(f => !targetFields.includes(f)), addedFields: targetFields.filter(f => !doc.fields.includes(f)) };
   },
-  repairAnnotationFormat: async (fileId, reference, expected) => {
+  repairAnnotationFormat: async (fileId, reference, expected, ordinal) => {
     if (templateKey(activeTemplate) !== `${reference.id}:${reference.revision}`) throw new Error("模板已切换");
     const current = documents.get(fileId);
     if (!current || current.revision !== expected) throw new Error("文件已变化，请重新检查");
@@ -212,18 +213,18 @@ const demo: DesktopClient = {
     const defaults = new Map(activeTemplate.fields.map(field => [field.key, field.default]));
     const document = { fields, rows: current.rows.map(row => Object.fromEntries(fields.map(f => [f, row[f] || defaults.get(f) || ""]))), revision: `preview-${++previewRevision}` };
     documents.set(fileId, document);
-    return { document, activity: recordDemoActivity(fileId, "修复为模板格式", document.rows.length), warnings: ["演示模式：仅转换本页会话内容，未写入文件"], backup: "演示模式不创建磁盘备份" };
+    return { document, activity: recordDemoActivity(fileId, "修复为模板格式", document.rows.length, undefined, ordinal), warnings: ["演示模式：仅转换本页会话内容，未写入文件"], backup: "演示模式不创建磁盘备份" };
   },
   revealFile: async () => { throw new Error("请在桌面应用中打开文件所在位置"); },
   planAnnotationDeletion: async fileId => {
     const doc = documents.get(fileId), path = fileId + ".txt";
     return { path, name: path, exists: !!doc, bytes: doc ? new TextEncoder().encode(JSON.stringify(doc.rows)).length : 0, revision: doc?.revision ?? "" };
   },
-  deleteAnnotationFile: async (fileId, plan) => {
+  deleteAnnotationFile: async (fileId, plan, ordinal) => {
     const current = documents.get(fileId);
     if (plan.path !== fileId + ".txt" || !current || current.revision !== plan.revision) throw new Error("标注文件已变化或已删除，请重新读取后确认");
     documents.delete(fileId);
-    return { document: { fields: templateHeaders(activeTemplate), rows: [], revision: "preview-0" }, activity: recordDemoActivity(fileId, "删除标注文件", 0), warnings: ["演示模式：仅删除本页会话标注，未删除磁盘文件"] };
+    return { document: { fields: templateHeaders(activeTemplate), rows: [], revision: "preview-0" }, activity: recordDemoActivity(fileId, "删除标注文件", 0, undefined, ordinal), warnings: ["演示模式：仅删除本页会话标注，未删除磁盘文件"] };
   },
   previewLabels: async () => {
     throw new Error("浏览器演示没有磁盘标注文件，请在桌面应用中预览");
@@ -344,7 +345,7 @@ const demo: DesktopClient = {
       documentError: null,
     } satisfies Opened;
   },
-  saveLabels: async (fileId, expectedRevision, rows, reference, action = "保存标注") => {
+  saveLabels: async (fileId, expectedRevision, rows, reference, action = "保存标注", ordinal) => {
     if (
       reference &&
       templateKey(activeTemplate) !==
@@ -360,7 +361,7 @@ const demo: DesktopClient = {
       revision: `preview-${++previewRevision}`,
     };
     documents.set(fileId, document);
-    return { document, activity: recordDemoActivity(fileId, action, rows.length, previewActivity(previous?.rows ?? [], document.rows, activeTemplate)), warnings: ["演示模式：仅保存在本页会话中，未写入文件"] };
+    return { document, activity: recordDemoActivity(fileId, action, rows.length, previewActivity(previous?.rows ?? [], document.rows, activeTemplate), ordinal), warnings: ["演示模式：仅保存在本页会话中，未写入文件"] };
   },
   play: async () => {
     throw new Error(

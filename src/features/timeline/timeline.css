@@ -952,7 +952,7 @@
 
 .annotation-context-anchor {
   position: absolute;
-  top: 40px;
+  top: 34px;
   left: 0;
   min-width: max-content;
   display: flex;
@@ -963,13 +963,14 @@
   flex: none;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 6px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  gap: 5px;
+  padding: 1px 7px;
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border));
+  border-radius: 8px 2px 8px 8px;
   color: var(--text);
-  background: var(--panel);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
   font-size: var(--font-size-caption);
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }

@@ -1,10 +1,11 @@
+import { compareFiles } from "../../lib/file-order";
 import { OpenWithMenu, type FileApplication } from "./OpenWithMenu";
 import { errorText } from "../../lib/errors";
 import { displayPath } from "../../lib/path-display";
 import { notify } from "../notifications/notifications";
 import { workspaceKey } from "../session/workspace-session";
 import { useFileMarks } from "./use-file-marks";
-import { fileNavigation, type FileNeighbor } from "./file-navigation";
+import { adjacentAvailable, fileNavigation, type FileNeighbor } from "./file-navigation";
 import { markRows } from "./file-marks";
 import { FileMarkEditor } from "./FileMarkEditor";
 import { MarkIcon, MarkImages } from "./MarkIconPicker";
@@ -41,6 +42,7 @@ export const FilePanel = memo(function FilePanel({
   onOpen,
   onFileOrder,
   latestAnnotated,
+  firstAvailableAudio = async ids => ids[0] ?? null,
   onChange,
   listApplications,
   onExternal,
@@ -60,8 +62,9 @@ export const FilePanel = memo(function FilePanel({
   contextRows?: number;
   durations: Record<string, number>;
   disabled: boolean;
-  onOpen: (file: FileItem) => void;
+  onOpen: (file: FileItem) => Promise<boolean> | void;
   onFileOrder?: (tabId: string, neighbor: FileNeighbor) => void;
+  firstAvailableAudio?: (ids: string[]) => Promise<string | null>;
   latestAnnotated?: (ids: string[]) => Promise<string | null>;
   listApplications?: (id: string) => Promise<FileApplication[]>;
   onExternal?: (file: FileItem, choose: boolean, application?: string) => Promise<void>;
@@ -158,13 +161,70 @@ export const FilePanel = memo(function FilePanel({
   useLayoutEffect(() => { recentList.current = { visible, entries }; }, [visible, entries]);
   useLayoutEffect(() => () => { recentRequest.current++; }, [
     tab.id, tab.query, tab.filter, tab.annotationDates, tab.markFilter, tab.groupByMark,
-    tab.collapsedMarkGroups, matchedFiles, marks.assignments, tab.lastAnnotatedId, disabled,
+    tab.collapsedMarkGroups, matchedFiles, marks.assignments, tab.lastAnnotatedId, tab.deletedRecent, tab.ascending, disabled,
   ]);
   function toggleGroup(id: string) {
     const next = new Set(collapsed);
     if (next.has(id)) next.delete(id);
     else next.add(id);
     onChange({ collapsedMarkGroups: [...next] });
+  }
+  async function jumpToRecent(reveal: (index: number) => void) {
+    const request = ++recentRequest.current;
+    const current = () => request === recentRequest.current;
+    let deleted = tab.deletedRecent;
+    let file = visible.find(item => item.id === tab.lastAnnotatedId);
+    let direction: -1 | 1 | undefined;
+    try {
+      const remembered = tab.files.find(item => item.id === tab.lastAnnotatedId);
+      if (!deleted && remembered && !(await firstAvailableAudio([remembered.id]))) {
+        deleted = { file: remembered, reason: "missing" };
+      }
+      if (!current()) return;
+      if (!deleted) {
+        if (!file && latestAnnotated && visible.length) {
+          const id = await latestAnnotated(visible.map(item => item.id));
+          if (!current()) return;
+          file = recentList.current.visible.find(item => item.id === id);
+        }
+        if (file && file.id !== remembered?.id && !(await firstAvailableAudio([file.id]))) deleted = { file, reason: "missing" };
+        if (!current()) return;
+      }
+      let reason = "";
+      if (deleted) {
+        const anchor = deleted.file;
+        const source = anchor.ordinal ? `#${anchor.ordinal}` : anchor.name;
+        reason = t(deleted.reason === "annotation" ? "{0} 的标注文件已删除" :
+          deleted.reason === "removed" ? "{0} 已从文件列表移除" : "{0} 文件已移走或删除", [source]);
+        const sequence = recentList.current.visible.filter(item => item.id !== anchor.id);
+        const index = sequence.findIndex(item => compareFiles(item, anchor) * (tab.ascending ? 1 : -1) > 0);
+        sequence.splice(index < 0 ? sequence.length : index, 0, anchor);
+        let candidates = sequence;
+        if (tab.groupByMark) {
+          const grouped = markRows(sequence, marks, true, tab.markFilter).flatMap(row => "file" in row ? [row.file] : []);
+          const unique = Array.from(new Map(grouped.map(item => [item.id, item])).values());
+          if (unique.some(item => item.id === anchor.id)) candidates = unique;
+        }
+        const next = await adjacentAvailable(candidates, anchor, firstAvailableAudio, current);
+        if (!current()) return;
+        if (!next) { notify("info", t("{0}。当前筛选范围内没有其他可定位的文件。", [reason])); return; }
+        file = next.file;
+        direction = next.direction;
+      }
+      if (!file) { notify("info", t("当前列表中没有最近标注记录")); return; }
+      const fileId = file.id;
+      if (!recentList.current.visible.some(item => item.id === fileId)) return;
+      const index = recentList.current.entries.findIndex(row => "file" in row && row.file.id === fileId);
+      if (tab.groupByMark && index < 0) {
+        const group = tab.markFilter ?? marks.assignments[file.id]?.[0] ?? "unmarked";
+        if (collapsed.has(group)) toggleGroup(group);
+      } else reveal(index);
+      const opened = await onOpen(file);
+      if (direction && opened !== false) {
+        const target = file.ordinal ? `#${file.ordinal}` : file.name;
+        notify("info", t(direction === 1 ? "{0}，已定位到下一项 {1}。" : "{0}，已定位到上一项 {1}。", [reason, target]));
+      }
+    } catch (error) { if (current()) report(error); }
   }
   return (
     <MarkImages.Provider value={marks.images}><section
@@ -219,25 +279,8 @@ export const FilePanel = memo(function FilePanel({
         backToTop
         empty={<div className="empty-state">{t("没有匹配的文件")}</div>}
         recent={{
-          disabled: disabled || !visible.length || !tab.lastAnnotatedId,
-          onJump: async reveal => {
-            const request = ++recentRequest.current;
-            let file = visible.find(f => f.id === tab.lastAnnotatedId);
-            if (!file && latestAnnotated) {
-              try {
-                const id = await latestAnnotated(visible.map(f => f.id));
-                if (request !== recentRequest.current) return;
-                file = recentList.current.visible.find(f => f.id === id);
-              } catch (error) { if (request === recentRequest.current) report(error); return; }
-            }
-            if (!file) { notify("info", t("当前列表中没有最近标注记录")); return; }
-            const index = recentList.current.entries.findIndex(row => "file" in row && row.file.id === file.id);
-            if (tab.groupByMark && index < 0) {
-              const group = tab.markFilter ?? marks.assignments[file.id]?.[0] ?? "unmarked";
-              if (collapsed.has(group)) toggleGroup(group);
-            } else reveal(index);
-            onOpen(file);
-          },
+          disabled: disabled || (!visible.length && !tab.lastAnnotatedId && !tab.deletedRecent),
+          onJump: jumpToRecent,
         }}
         items={entries}
         minWidth={contentWidth + extraIconWidth + (marks.definitions.length ? 46 : 0)}

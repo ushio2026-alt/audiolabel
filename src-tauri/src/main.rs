@@ -462,6 +462,7 @@ async fn save_labels(
     rows: Vec<Row>,
     template: audiolabel_core::templates::TemplateRef,
     action: Option<String>,
+    ordinal: Option<u32>,
 ) -> Result<Saved> {
     job(&state, "save_labels", move |r| {
         if audiolabel_core::templates::TemplateRef::from(&r.template) != template {
@@ -497,16 +498,34 @@ async fn save_labels(
             );
         }
         let action = action.filter(|s| !s.trim().is_empty() && s.len() <= 128).unwrap_or_else(|| "保存标注".into());
-        let activity = record_activity(r, &file_id, &document, &action, &changes, &mut warnings);
+        let activity = record_activity(r, &file_id, &document, &action, &changes, ordinal, &mut warnings);
         Ok(Saved { document, document_error: None, warnings, activity })
     })
     .await
 }
-fn record_activity(r: &Runtime, file_id: &str, document: &Document, action: &str, changes: &audiolabel_core::activity::ActivityChanges, warnings: &mut Vec<String>) -> Option<Vec<audiolabel_core::database::AnnotationActivity>> {
-    match r.database.record_annotation_with_changes(file_id, &document.revision, document.rows.len(), action, changes).and_then(|_| r.database.annotation_activity()) {
+fn record_activity(r: &Runtime, file_id: &str, document: &Document, action: &str, changes: &audiolabel_core::activity::ActivityChanges, ordinal: Option<u32>, warnings: &mut Vec<String>) -> Option<Vec<audiolabel_core::database::AnnotationActivity>> {
+    match r.database.record_annotation_with_changes(file_id, &document.revision, document.rows.len(), action, changes, ordinal).and_then(|_| r.database.annotation_activity()) {
         Ok(activity) => Some(activity),
         Err(_) => { warnings.push("文件已保存，但操作历史持久化失败".into()); None }
     }
+}
+/// Only inspect imported file identities. Release the runtime before touching the filesystem.
+#[tauri::command]
+async fn first_available_audio(state: tauri::State<'_, State>, file_ids: Vec<String>) -> Result<Option<String>> {
+    let paths = job(&state, "first_available_audio", move |r| {
+        if file_ids.len() > 128 { return Err(AppError::new("FileLimit", "单次定位最多检查 128 个文件")); }
+        file_ids.into_iter().map(|id| Ok((r.project.path(&id)?, id))).collect::<Result<Vec<_>>>()
+    }).await?;
+    tauri::async_runtime::spawn_blocking(move || {
+        for (path, id) in paths {
+            match std::fs::metadata(path) {
+                Ok(info) if info.is_file() => return Ok(Some(id)),
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+                _ => {}
+            }
+        }
+        Ok(None)
+    }).await.map_err(|e| AppError::new("FileLookup", e.to_string()))?
 }
 #[tauri::command]
 async fn latest_annotated(state: tauri::State<'_, State>, file_ids: Vec<String>) -> Result<Option<String>> {
@@ -542,16 +561,16 @@ async fn plan_annotation_repair(state: tauri::State<'_, State>, file_id: String,
 #[serde(rename_all = "camelCase")]
 struct RepairSaved { document: Document, backup: String, warnings: Vec<String>, activity: Option<Vec<audiolabel_core::database::AnnotationActivity>>, activity_delta: Option<audiolabel_core::database::AnnotationActivity> }
 #[tauri::command]
-async fn repair_annotation_format(state: tauri::State<'_, State>, file_id: String, template: audiolabel_core::templates::TemplateRef, expected_revision: String) -> Result<RepairSaved> {
-    job(&state, "repair_annotation_format", move |r| repair_one(r, &file_id, &template, &expected_revision)).await
+async fn repair_annotation_format(state: tauri::State<'_, State>, file_id: String, template: audiolabel_core::templates::TemplateRef, expected_revision: String, ordinal: Option<u32>) -> Result<RepairSaved> {
+    job(&state, "repair_annotation_format", move |r| repair_one(r, &file_id, &template, &expected_revision, ordinal)).await
 }
-fn repair_one(r: &mut Runtime, file_id: &str, template: &audiolabel_core::templates::TemplateRef, expected_revision: &str) -> Result<RepairSaved> {
+fn repair_one(r: &mut Runtime, file_id: &str, template: &audiolabel_core::templates::TemplateRef, expected_revision: &str, ordinal: Option<u32>) -> Result<RepairSaved> {
     if audiolabel_core::templates::TemplateRef::from(&r.template) != *template { return Err(AppError::new("TemplateConflict", "模板已切换，请重新检查")); }
     let mut result = document::repair_at(&r.project.annotation_files().resolve_fresh(&r.project.path(file_id)?)?, &r.template, expected_revision)?;
     result.document = r.project.annotation_files().read(&r.project.path(file_id)?, &r.template)?;
     let mut warnings = vec![];
     if r.database.index_document(file_id, &result.document.revision, result.document.rows.len()).is_err() { warnings.push("标注已转换，数据库缓存更新失败".into()); }
-    let activity_delta = match r.database.record_annotation_entry(file_id, &result.document.revision, result.document.rows.len(), "修复为模板格式") {
+    let activity_delta = match r.database.record_annotation_entry(file_id, &result.document.revision, result.document.rows.len(), "修复为模板格式", ordinal) {
         Ok(entry) => Some(entry),
         Err(_) => { warnings.push("文件已保存，但操作历史持久化失败".into()); None }
     };
@@ -559,7 +578,7 @@ fn repair_one(r: &mut Runtime, file_id: &str, template: &audiolabel_core::templa
 }
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct RepairInput { file_id: String, expected_revision: String }
+struct RepairInput { file_id: String, expected_revision: String, ordinal: Option<u32> }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RepairItem {
@@ -582,7 +601,7 @@ async fn repair_annotation_batch(state: tauri::State<'_, State>, entries: Vec<Re
         let outcome = run.execute(entries.len(), |index| {
             let _guard = r.write_validator.write_guard(&r.config_dir, r.active_template_workspace.as_deref(), &r.template, &r.config)?;
             let entry = &entries[index];
-            let result = repair_one(r, &entry.file_id, &template, &entry.expected_revision)?;
+            let result = repair_one(r, &entry.file_id, &template, &entry.expected_revision, entry.ordinal)?;
             Ok(RepairItem {
                 file_id: entry.file_id.clone(), rows: result.document.rows.len(),
                 document: if active_file_id.as_deref() == Some(entry.file_id.as_str()) { Some(result.document) } else { None },
@@ -635,7 +654,7 @@ async fn plan_annotation_deletion(state: tauri::State<'_, State>, file_id: Strin
     }).await
 }
 #[tauri::command]
-async fn delete_annotation_file(state: tauri::State<'_, State>, file_id: String, expected_path: String, expected_revision: String) -> Result<Saved> {
+async fn delete_annotation_file(state: tauri::State<'_, State>, file_id: String, expected_path: String, expected_revision: String, ordinal: Option<u32>) -> Result<Saved> {
     job(&state, "delete_annotation_file", move |r| {
         let path = r.project.annotation_files().resolve_fresh(&r.project.path(&file_id)?)?;
         let deleted = document::delete_at(&path, &r.template, &expected_path, &expected_revision)?;
@@ -650,7 +669,7 @@ async fn delete_annotation_file(state: tauri::State<'_, State>, file_id: String,
                 (deleted.clone(), Some(error.message))
             }
         };
-        let activity = match r.database.record_annotation_deletion(&file_id, &deleted.revision).and_then(|_| r.database.index_document(&file_id, &document.revision, document.rows.len())).and_then(|_| r.database.annotation_activity()) {
+        let activity = match r.database.record_annotation_deletion(&file_id, &deleted.revision, ordinal).and_then(|_| r.database.index_document(&file_id, &document.revision, document.rows.len())).and_then(|_| r.database.annotation_activity()) {
             Ok(value) => Some(value),
             Err(_) => { warnings.push("标注文件已删除，数据库缓存或操作历史更新失败".into()); None }
         };
@@ -1296,6 +1315,7 @@ fn main() {
             record_recent_directory,
             clear_recent_sources,
             save_labels,
+            first_available_audio,
             latest_annotated,
             preview_annotation_format,
             plan_annotation_repair,

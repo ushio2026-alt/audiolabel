@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-first-available-audio"
+description = "Enables the first_available_audio command without any pre-configured scope."
+commands.allow = ["first_available_audio"]
+
+[[permission]]
+identifier = "deny-first-available-audio"
+description = "Denies the first_available_audio command without any pre-configured scope."
+commands.deny = ["first_available_audio"]

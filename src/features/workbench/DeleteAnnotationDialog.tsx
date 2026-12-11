@@ -1,3 +1,4 @@
+import { numberedFileName } from "../../lib/path-display";
 import { useEffect, useRef, useState } from "react";
 import { AlertDialog, AlertDialogCancel } from "../../components/ui/alert-dialog";
 import { Button } from "../../components/ui/button";
@@ -45,7 +46,7 @@ export function DeleteAnnotationDialog({ file, read, remove, onClose }: {
       {phase === "error" && <Button variant="outline" onClick={() => setAttempt(value => value + 1)}>{t("重新读取")}</Button>}
       <Button variant="destructive" disabled={phase !== "ready" || !plan?.exists} onClick={() => void confirm()}>{t(phase === "deleting" ? "正在删除…" : "确认删除")}</Button>
     </>}>
-    <p className="operation-path"><b>{t("音频文件")}：</b>{file.name}</p>
+    <p className="operation-path"><b>{t("音频文件")}：</b>{numberedFileName(file.name, file.ordinal)}</p>
     {plan && <>
       <div className="operation-summary"><p className="operation-target">{plan.name}</p><p className="operation-metrics">{t("文件大小")}：<strong>{plan.bytes.toLocaleString()}</strong> B</p></div>
       <p className="operation-path"><b>{t("完整路径")}：</b>{plan.path}</p>

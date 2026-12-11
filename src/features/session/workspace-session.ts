@@ -21,6 +21,7 @@ export type WorkspaceTab = {
   files: FileItem[];
   activeId?: string;
   lastAnnotatedId?: string;
+  deletedRecent?: { file: FileItem; reason: "annotation" | "removed" | "missing" };
   markFilter?: string;
   groupByMark?: boolean;
   collapsedMarkGroups?: string[];
@@ -391,6 +392,15 @@ export class WorkspaceSession {
       async () => {
         this.capture();
         const files = await this.importCatalog(paths, name);
+        const activity = this.annotations.getSnapshot().activity;
+        let deletedRecent: WorkspaceTab["deletedRecent"];
+        if (activity.some(item => item.action === "删除标注文件")) {
+          const catalog = new Map(files.map(file => [file.id, file]));
+          const recent = activity.find(item => catalog.has(item.fileId));
+          if (recent?.action === "删除标注文件") {
+            deletedRecent = { file: catalog.get(recent.fileId)!, reason: "annotation" };
+          }
+        }
         const tab: WorkspaceTab = {
           id: `workspace-${++this.serial}`,
           name,
@@ -398,7 +408,8 @@ export class WorkspaceSession {
           revision: 0,
           files,
           activeId: files[0]?.id,
-          lastAnnotatedId: await this.latestAnnotated(files),
+          deletedRecent,
+          lastAnnotatedId: deletedRecent ? undefined : await this.latestAnnotated(files),
           query: "",
           filter: "all",
           ascending: true,
@@ -448,9 +459,13 @@ export class WorkspaceSession {
           : activeId
             ? [activeId]
             : [];
+        const missing = target.lastAnnotatedId && !available.has(target.lastAnnotatedId)
+          ? target.files.find(file => file.id === target.lastAnnotatedId) : undefined;
+        const deletedRecent = missing ? { file: missing, reason: "missing" as const } : target.deletedRecent;
+        const latest = await this.latestAnnotated(files, target.lastAnnotatedId);
         const next: WorkspaceTab = {
-          ...target,
-          lastAnnotatedId: await this.latestAnnotated(files, target.lastAnnotatedId),
+          ...target, deletedRecent,
+          lastAnnotatedId: deletedRecent ? undefined : latest,
           files,
           activeId,
           visits,
@@ -560,7 +575,9 @@ export class WorkspaceSession {
       const summary = this.annotations.getSnapshot().files.find(file => file.id === fileId)?.summary;
       this.patch({ tabs: this.state.tabs.map(tab => tab.files.some(file => file.id === fileId) ? {
         ...tab, revision: tab.revision + 1,
-        lastAnnotatedId: tab.lastAnnotatedId === fileId ? undefined : tab.lastAnnotatedId,
+        ...(tab.lastAnnotatedId === fileId ? {
+          lastAnnotatedId: undefined, deletedRecent: { file: tab.files.find(file => file.id === fileId)!, reason: "annotation" as const },
+        } : {}),
         files: tab.files.map(file => file.id === fileId ? { ...file, summary: { ...(summary ?? { rows: 0, duration: file.summary?.duration ?? null, error: null }), annotationModifiedMs: null } } : file),
       } : tab) });
     });
@@ -579,7 +596,7 @@ export class WorkspaceSession {
     if (!ids.has(fileId)) return;
     this.patch({
       tabs: this.state.tabs.map((item) =>
-        item.id === tab.id ? { ...item, lastAnnotatedId: fileId } : item,
+        item.id === tab.id ? { ...item, lastAnnotatedId: fileId, deletedRecent: undefined } : item,
       ),
     });
     void this.refreshAnnotationDate(tab, fileId);
@@ -667,7 +684,9 @@ export class WorkspaceSession {
       const next: WorkspaceTab = {
         ...tab, files, activeId, visits, cursor,
         revision: tab.revision + 1,
-        lastAnnotatedId: tab.lastAnnotatedId === fileId ? undefined : tab.lastAnnotatedId,
+        ...(tab.lastAnnotatedId === fileId ? {
+          lastAnnotatedId: undefined, deletedRecent: { file: tab.files.find(file => file.id === fileId)!, reason: "removed" as const },
+        } : {}),
         channelScope: removingActive ? undefined : tab.channelScope,
         selection: removingActive ? [0, 0] : tab.selection,
         view: removingActive ? undefined : tab.view,

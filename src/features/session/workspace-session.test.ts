@@ -565,6 +565,7 @@ it("removes the active row using its visible neighbor, prunes history and clears
   expect(await f.workspace.removeFile(id, "b", "a")).toBe(true);
   expect(f.session.getSnapshot().active?.id).toBe("a");
   expect(f.workspace.getSnapshot().tabs[0].visits).not.toContain("b");
+  expect(f.workspace.getSnapshot().tabs[0].deletedRecent).toMatchObject({ reason: "removed", file: { id: "b", ordinal: 2 } });
   expect(f.workspace.getSnapshot().tabs[0].lastAnnotatedId).toBeUndefined();
   await f.workspace.removeFile(id, "a");
   expect(f.session.getSnapshot().active?.id).toBe("c");
@@ -723,7 +724,8 @@ it.each(["a", "b"])("deletes %s annotations without removing audio and updates s
   const version = f.session.getSnapshot().documentVersion;
   f.adapter.deleteAnnotationFile = vi.fn(async () => ({ document: { fields: ["start_sec"], rows: [], revision: "empty" }, warnings: [] }));
   await f.workspace.deleteAnnotationFile(active, fileId, deletionPlan);
-  expect(f.adapter.deleteAnnotationFile).toHaveBeenCalledExactlyOnceWith(fileId, deletionPlan);
+  expect(f.adapter.deleteAnnotationFile).toHaveBeenCalledExactlyOnceWith(fileId, deletionPlan, fileId === "a" ? 1 : 2);
+  expect(f.workspace.getSnapshot().tabs.find(t => t.id === active)?.deletedRecent).toMatchObject({ reason: "annotation", file: { id: fileId } });
   expect(f.session.getSnapshot().counts[fileId]).toBe(0);
   expect(f.session.getSnapshot().documentVersion).toBe(version + 1);
   expect(f.session.getSnapshot().active?.id).toBe("a");

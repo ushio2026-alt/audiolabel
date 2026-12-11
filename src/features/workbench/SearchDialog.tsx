@@ -1,3 +1,4 @@
+import { numberedFileName } from "../../lib/path-display";
 import { t } from "../../lib/i18n";
 import { useMemo, useRef, useState } from "react";
 import { FileAudio2, Terminal } from "lucide-react";
@@ -39,7 +40,7 @@ export function SearchDialog({
       for (const file of tab.files)
         if (
           !needle ||
-          `${file.name} ${file.path} ${tab.name}`
+          `${numberedFileName(file.name, file.ordinal)} ${file.path} ${tab.name}`
             .toLocaleLowerCase()
             .includes(needle)
         ) {
@@ -94,7 +95,7 @@ export function SearchDialog({
                 >
                   <FileAudio2 size={16} />
                   <span className="search-result-name">
-                    {file.name}
+                    {numberedFileName(file.name, file.ordinal)}
                     <small>{file.path}</small>
                   </span>
                   <span className="search-result-origin">{tab.name}</span>

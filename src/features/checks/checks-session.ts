@@ -8,7 +8,7 @@ export const maxCheckIssues = 50000;
 export const defaultCheckOptions: CheckOptions = { overlaps: true, singleRecord: true, minDuration: 0.1, maxDuration: 10, maxIssues: defaults.annotationChecks.maxIssues };
 export type CheckIssue = { kind?: string | null; row: number | null; severity: "error" | "warning"; message: string };
 export type CheckReport = { revision: string; rows: number; issues: CheckIssue[]; issueCount: number; errors: number; warnings: number };
-export type CheckResult = CheckIssue & { fileId: string; fileName: string; revision: string };
+export type CheckResult = CheckIssue & { fileId: string; fileName: string; ordinal?: number; revision: string };
 export type CheckFile = (fileId: string, template: TemplateRef, options: CheckOptions) => Promise<CheckReport>;
 type Snapshot = {
   phase: "idle" | "running" | "ready" | "cancelled" | "error";
@@ -55,8 +55,8 @@ export class ChecksSession {
       if (version !== this.version) return;
       // The native checker puts the file-level format issue first, even with a one-item budget.
       const formatIssue = report.issues.find(issue => issue.kind === "template-format");
-      if (settings.templateFormat && formatIssue) repairs.set(file.id, { ...formatIssue, fileId: file.id, fileName: file.name, revision: report.revision });
-      retained.push(...report.issues.slice(0, settings.maxIssues - retained.length).map(issue => ({ ...issue, fileId: file.id, fileName: file.name, revision: report.revision })));
+      if (settings.templateFormat && formatIssue) repairs.set(file.id, { ...formatIssue, fileId: file.id, fileName: file.name, ordinal: file.ordinal, revision: report.revision });
+      retained.push(...report.issues.slice(0, settings.maxIssues - retained.length).map(issue => ({ ...issue, fileId: file.id, fileName: file.name, ordinal: file.ordinal, revision: report.revision })));
       next = {
         ...next, scanned: next.scanned + 1, rows: next.rows + report.rows,
         emptyFiles: next.emptyFiles + (report.rows === 0 && report.errors === 0 ? 1 : 0),

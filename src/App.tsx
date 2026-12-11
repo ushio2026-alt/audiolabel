@@ -1,4 +1,4 @@
-import { displayPath } from "./lib/path-display";
+import { displayPath, numberedFileName } from "./lib/path-display";
 import { AnnotationTimingBar } from "./features/workbench/AnnotationTimingBar";
 import { WorkspaceImportProgress } from "./features/workbench/WorkspaceImportProgress";
 import { AnnotationHistory } from "./features/workbench/AnnotationHistory";
@@ -338,11 +338,17 @@ export default function App() {
     },
     [workspace],
   );
-  const select = useCallback((i: number) => session.select(i), [session]);
+  const selectAndReveal = useCallback((index: number, toggle = false) => {
+    session.select(index, toggle);
+    const result = session.getSnapshot();
+    if (result.selected !== index) return;
+    timeline.current?.revealAnnotation(result.selection);
+    setAnnotationNavigation(version => version + 1);
+  }, [session]);
   const deselectOnRepeatClick = boot?.config.annotation?.deselectOnRepeatClick ?? false;
   const selectClickedAnnotation = useCallback(
-    (i: number) => session.select(i, deselectOnRepeatClick),
-    [session, deselectOnRepeatClick],
+    (i: number) => selectAndReveal(i, deselectOnRepeatClick),
+    [selectAndReveal, deselectOnRepeatClick],
   );
   const edit = useCallback((i: number) => { session.select(i); session.beginEdit(i); }, [session]);
   const editTiming = useCallback((index: number, range: Range) => session.editTiming(index, range), [session]);
@@ -541,13 +547,7 @@ export default function App() {
     if (current < 0) next = delta === 1 ? 0 : last;
     else if (next < 0) next = last;
     else if (next > last) next = 0;
-    const index = ordered[next].index;
-    select(index);
-    const currentState = session.getSnapshot();
-    if (currentState.selected === index) {
-      timeline.current?.revealAnnotation(currentState.selection);
-      setAnnotationNavigation(version => version + 1);
-    }
+    selectAndReveal(ordered[next].index);
   };
   const exportWorkspace = async (scope: "saved" | "all" | "marked") => {
     if (!tab || locked || exportingAnnotations) return;
@@ -1290,6 +1290,7 @@ export default function App() {
                           >
                             <FilePanel key={tab.id}
                               onFileOrder={receiveFileOrder}
+                              firstAvailableAudio={client.firstAvailableAudio}
                               latestAnnotated={client.latestAnnotated}
                               tab={tab}
                               matchedFiles={matchedFiles}
@@ -1303,7 +1304,7 @@ export default function App() {
                               durations={state.durations}
                               disabled={locked}
                               onOpen={(f) =>
-                                void workspace.openFile(tab.id, f.id)
+                                workspace.openFile(tab.id, f.id)
                               }
                               listApplications={native ? listFileApplications : undefined}
                               onExternal={native ? (f, choose, application) => invoke<void>("open_file_with", { fileId: f.id, choose, application, locale }) : undefined}
@@ -1332,7 +1333,7 @@ export default function App() {
                       </Tabs>
                     </div>
                     {section === "history" && (
-                      <AnnotationHistory currentFile={active} activity={state.activity} undo={state.history} locked={locked || !!draft} onNavigate={item => workspace.openRecentFile(item.path, item.fileName)} />
+                      <AnnotationHistory files={tab?.files} currentFile={active} activity={state.activity} undo={state.history} locked={locked || !!draft} onNavigate={item => workspace.openRecentFile(item.path, item.fileName)} />
                     )}
                     {section === "remote" && (
                       <Panel title={t("远端任务")}>
@@ -1360,7 +1361,7 @@ export default function App() {
                         <HoverCard
                           content={
                             <>
-                              <strong>{active.name}</strong>
+                              <strong>{numberedFileName(active.name, active.ordinal)}</strong>
                               <dl>
                                 <dt>{t("格式")}</dt>
                                 <dd>
@@ -1393,7 +1394,7 @@ export default function App() {
                             </>
                           }
                         >
-                          <h1 tabIndex={0}>{active.name}</h1>
+                          <h1 tabIndex={0}>{numberedFileName(active.name, active.ordinal)}</h1>
                         </HoverCard>
                         {opened.audio.channels > 1 && <div className="channel-controls-host" ref={setChannelControlsHost} />}
                         <IconButton
@@ -1564,7 +1565,7 @@ export default function App() {
                             onSelect={selectClickedAnnotation}
                             onEdit={edit}
                             onDelete={(i) => {
-                              select(i);
+                              session.select(i);
                               setDeleteConfirm(true);
                             }}
                             disabled={

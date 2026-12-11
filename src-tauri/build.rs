@@ -51,6 +51,7 @@ fn main() {
             "record_recent_directory",
             "clear_recent_sources",
             "save_labels",
+            "first_available_audio",
             "latest_annotated",
             "preview_annotation_format",
             "plan_annotation_repair",

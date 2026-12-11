@@ -1,3 +1,4 @@
+import { displayPath, fileStem, numberedFileName } from "../../lib/path-display";
 import "./annotation-history.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Copy, History, LocateFixed, Search, X } from "lucide-react";
@@ -6,7 +7,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../../compo
 import { InteractiveHoverCard } from "../../components/ui/interactive-hover-card";
 import { errorText } from "../../lib/errors";
 import { Button } from "../../components/ui/button";
-import type { ActivityChanges, AnnotationActivity } from "../../lib/contracts";
+import type { ActivityChanges, AnnotationActivity, FileItem } from "../../lib/contracts";
 import { t, useLocale } from "../../lib/i18n";
 
 function ChangeRows({ title, changes }: { title: string; changes: ActivityChanges["added"] }) {
@@ -20,8 +21,8 @@ function ChangeRows({ title, changes }: { title: string; changes: ActivityChange
     {changes.count > changes.rows.length && <p>{t("另有 {0} 条未展开", [changes.count - changes.rows.length])}</p>}
   </section>;
 }
-function HistoryRecord({ item, locked, onNavigate, time }: {
-  item: AnnotationActivity; locked: boolean; onNavigate: (item: AnnotationActivity) => Promise<boolean>; time: Intl.DateTimeFormat;
+function HistoryRecord({ item, ordinal, locked, onNavigate, time }: {
+  item: AnnotationActivity; ordinal?: number; locked: boolean; onNavigate: (item: AnnotationActivity) => Promise<boolean>; time: Intl.DateTimeFormat;
 }) {
   const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
   const [tone, setTone] = useState<"success" | "error">("success");
@@ -35,26 +36,27 @@ function HistoryRecord({ item, locked, onNavigate, time }: {
     } catch (error) { setTone("error"); setNotice(errorText(error)); }
     finally { inFlight.current = false; setBusy(false); }
   }
+  const name = numberedFileName(item.fileName, ordinal);
   const feedback = notice && <p role={tone === "error" ? "alert" : "status"} className="feedback-text" data-tone={tone}>{notice}</p>;
   const stamp = new Date(item.time), validTime = Number.isFinite(stamp.getTime());
   return <article className="history-record">
     <div className="history-record-heading">
       <InteractiveHoverCard open={open} onOpenChange={setOpen} content={<div className="history-file-card">
-        <strong>{item.fileName}</strong><p>{item.path}</p>
+        <strong>{name}</strong><p>{displayPath(item.path)}</p>
         <p>{t(item.action)} · {validTime ? stamp.toLocaleString(time.resolvedOptions().locale) : t("时间未知")}</p>
         {!item.changes && <p>{t("此记录未保存变更详情")}</p>}
         <div className="history-card-actions">
           <Button size="small" variant="outline" onClick={async () => {
             setNotice("");
-            try { await navigator.clipboard.writeText(item.fileName); setTone("success"); setNotice(t("文件名已复制")); }
+            try { await navigator.clipboard.writeText(fileStem(item.fileName)); setTone("success"); setNotice(t("文件名已复制")); }
             catch { setTone("error"); setNotice(t("复制失败，请选择完整文件名手动复制。")); }
           }}><Copy size={14} />{t("复制文件名")}</Button>
           <Button size="small" variant="outline" disabled={busy || locked} onClick={() => void navigate()}><LocateFixed size={14} />{t("跳转到文件")}</Button>
         </div>{feedback}
-      </div>}><button type="button" className="history-file-name">{item.fileName}</button></InteractiveHoverCard>
-      <IconButton label={t("跳转到文件：{0}", [item.fileName])} disabled={locked || busy} onClick={() => void navigate()}><LocateFixed size={14} /></IconButton>
+      </div>}><button type="button" className="history-file-name">{name}</button></InteractiveHoverCard>
+      <IconButton label={t("跳转到文件：{0}", [name])} disabled={locked || busy} onClick={() => void navigate()}><LocateFixed size={14} /></IconButton>
     </div>
-    <p className="history-record-meta"><span className="history-action">{t(item.action)}</span> · {item.changes ? t("标注总数 {0} → {1}", [item.changes.before, item.changes.after]) : t("操作后共 {0} 条标注", [item.rows])} · <time dateTime={validTime ? item.time : undefined}>{validTime ? time.format(stamp) : t("时间未知")}</time></p>
+    <p className="history-record-meta"><span className="history-action">{t(item.action)}</span><span>{item.changes ? t("标注总数 {0} → {1}", [item.changes.before, item.changes.after]) : t("操作后共 {0} 条标注", [item.rows])}</span><time dateTime={validTime ? item.time : undefined}>{validTime ? time.format(stamp) : t("时间未知")}</time></p>
     {item.changes ? <Collapsible className="history-changes">
       <CollapsibleTrigger asChild><Button size="small" variant="ghost"><ChevronDown size={12} />{t("查看变更")}</Button></CollapsibleTrigger>
       <CollapsibleContent>
@@ -68,20 +70,21 @@ function HistoryRecord({ item, locked, onNavigate, time }: {
     {!open && feedback}
   </article>;
 }
-export function AnnotationHistory({ activity, undo, locked, onNavigate, currentFile }: {
+export function AnnotationHistory({ activity, files, undo, locked, onNavigate, currentFile }: {
   activity: AnnotationActivity[]; locked: boolean; onNavigate: (item: AnnotationActivity) => Promise<boolean>;
-  currentFile?: { path: string; name: string }; undo: { label: string; applied: boolean }[];
+  files?: FileItem[]; currentFile?: { path: string; name: string; ordinal?: number }; undo: { label: string; applied: boolean }[];
 }) {
   const locale = useLocale();
   const [page, setPage] = useState(0), [query, setQuery] = useState(""), [onlyCurrent, setOnlyCurrent] = useState(false);
   const list = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null);
   const date = useMemo(() => new Intl.DateTimeFormat(locale, { year: "numeric", month: "2-digit", day: "2-digit" }), [locale]);
   const time = useMemo(() => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }), [locale]);
+  const ordinals = useMemo(() => new Map(files?.map(file => [file.id, file.ordinal])), [files]);
   const filtered = useMemo(() => {
     const terms = query.trim().toLocaleLowerCase(locale).split(/\s+/).filter(Boolean);
     return activity.filter(item => (!onlyCurrent || item.path === currentFile?.path) && terms.every(term =>
-      `${item.fileName} ${item.path} ${item.action} ${t(item.action)}`.toLocaleLowerCase(locale).includes(term)));
-  }, [activity, onlyCurrent, currentFile?.path, query, locale]);
+      `${numberedFileName(item.fileName, item.ordinal ?? ordinals.get(item.fileId))} ${item.path} ${item.action} ${t(item.action)}`.toLocaleLowerCase(locale).includes(term)));
+  }, [activity, onlyCurrent, currentFile?.path, query, locale, ordinals]);
   const pages = Math.max(1, Math.ceil(filtered.length / 50)), current = Math.min(page, pages - 1);
   const scopePath = onlyCurrent ? currentFile?.path : undefined;
   useEffect(() => { setPage(0); }, [query, onlyCurrent, scopePath]);
@@ -104,10 +107,10 @@ export function AnnotationHistory({ activity, undo, locked, onNavigate, currentF
     <div className="history-list" ref={list}>
       {undo.length > 0 && <Collapsible className="history-undo" key={currentFile?.path}>
         <CollapsibleTrigger asChild><Button variant="ghost" className="history-undo-trigger"><ChevronDown size={14} />{t("当前文件撤销／重做")} · {undo.length}</Button></CollapsibleTrigger>
-        <CollapsibleContent><p className="history-undo-file">{currentFile?.name}</p>{undo.map((item, i) => <div key={i} className="history-item"><span>{t(item.label)}</span><small>{t(item.applied ? "可撤销" : "可重做")}</small></div>)}</CollapsibleContent>
+        <CollapsibleContent><p className="history-undo-file">{currentFile && numberedFileName(currentFile.name, currentFile.ordinal)}</p>{undo.map((item, i) => <div key={i} className="history-item"><span>{t(item.label)}</span><small>{t(item.applied ? "可撤销" : "可重做")}</small></div>)}</CollapsibleContent>
       </Collapsible>}
       {groups.length ? groups.map((group, index) => <section className="history-day" key={`${group.day}/${index}`} aria-label={group.day}>
-        <h3>{group.day}</h3>{group.items.map(item => <HistoryRecord key={item.id} item={item} locked={locked} onNavigate={onNavigate} time={time} />)}
+        <h3>{group.day}</h3>{group.items.map(item => <HistoryRecord key={item.id} item={item} ordinal={item.ordinal ?? ordinals.get(item.fileId)} locked={locked} onNavigate={onNavigate} time={time} />)}
       </section>) : <div className="empty-state"><History size={28} /><p>{t(activity.length ? "没有匹配的操作记录" : "暂无标注操作")}</p>
         {query || onlyCurrent ? <Button size="small" variant="outline" onClick={clear}>{t("清除历史筛选")}</Button> : <small>{t("成功保存后显示在这里")}</small>}
       </div>}

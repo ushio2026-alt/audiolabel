@@ -3,6 +3,8 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../components/ui/controls";
+import { notify } from "../notifications/notifications";
+vi.mock("../notifications/notifications", () => ({ notify: vi.fn() }));
 import { FilePanel } from "./FilePanel";
 import type { WorkspaceTab } from "../session/workspace-session";
 
@@ -56,7 +58,7 @@ it("preserves import numbers and jumps to the most recent file within the filter
   const scroll = vi.fn();
   const root = createRoot(host), onOpen = vi.fn(), onChange = vi.fn();
   const latest = vi.fn(async (_ids: string[]) => "b");
-  const files = ["a", "b", "c"].map(id => ({ id, name: `${id}.wav`, path: `/${id}.wav`, sourceId: "local" }));
+  const files = ["a", "b", "c"].map((id, i) => ({ ordinal: i + 1, id, name: `${id}.wav`, path: `/${id}.wav`, sourceId: "local" }));
   const tab: WorkspaceTab = { id: "w", name: "w", sourcePaths: [], revision: 0, query: "b", filter: "all", ascending: true,
     selection: [0, 0], visits: [], cursor: -1, files, lastAnnotatedId: "c" };
   try {
@@ -68,5 +70,16 @@ it("preserves import numbers and jumps to the most recent file within the filter
     expect(onChange).not.toHaveBeenCalled();
     expect(scroll).toHaveBeenCalledOnce();
     expect(onOpen).toHaveBeenCalledWith(files[1]);
+    // After deleting A, the same filter still contains only B. A deleted audio, a removed
+    // list entry and a deleted sidecar all use that slot even when another saved file exists.
+    for (const reason of ["missing", "removed", "annotation"] as const) {
+      latest.mockClear(); onOpen.mockClear();
+      const deleted = { ...tab, lastAnnotatedId: undefined, deletedRecent: { file: files[0], reason } };
+      act(() => root.render(<TooltipProvider><FilePanel tab={deleted} latestAnnotated={latest} counts={{}} statuses={{ a: "pending", b: "pending", c: "pending" }} durations={{}} disabled={false} onOpen={onOpen} onChange={onChange} /></TooltipProvider>));
+      await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="跳转到最近标注的文件"]')!.click());
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(files[1]);
+      expect(latest).not.toHaveBeenCalled();
+      expect(notify).toHaveBeenLastCalledWith("info", expect.stringMatching(/#1.*下一项 #2/));
+    }
   } finally { act(() => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); }
 });

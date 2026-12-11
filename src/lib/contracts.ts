@@ -139,7 +139,7 @@ export type AppConfig = {
 export type AnnotationFormat = "txt" | "tsv" | "csv" | "json";
 export type ActivityRowPreview = { start: string; end: string; fields: { key: string; label: string; value: string }[]; truncated: boolean };
 export type ActivityChanges = { before: number; after: number; removed: { count: number; rows: ActivityRowPreview[] }; added: { count: number; rows: ActivityRowPreview[] } };
-export type AnnotationActivity = { id: number; fileId: string; fileName: string; path: string; action: string; time: string; rows: number; changes?: ActivityChanges | null };
+export type AnnotationActivity = { ordinal?: number | null; id: number; fileId: string; fileName: string; path: string; action: string; time: string; rows: number; changes?: ActivityChanges | null };
 export type AnnotationDeletePlan = { path: string; name: string; exists: boolean; bytes: number; revision: string };
 export type RepairPlan = { path: string; format: AnnotationFormat; revision: string; rows: number; currentFields: string[]; targetFields: string[]; removedFields: string[]; addedFields: string[] };
 export type RepairBatchItem = { fileId: string; rows: number; document?: LabelDocument | null; backup: string; warnings: string[]; activityDelta?: AnnotationActivity | null };
@@ -260,14 +260,15 @@ export interface DesktopClient {
   recoverTemplateMigration?(): Promise<TemplateMigrationApplied>;
   importStatusIcon?(bytes: Uint8Array): Promise<string>;
   readStatusIcon?(asset: string): Promise<Uint8Array>;
+  firstAvailableAudio?(fileIds: string[]): Promise<string | null>;
   latestAnnotated?(fileIds: string[]): Promise<string | null>;
   previewAnnotationFormat?(value: Template, format: AnnotationFormat, row: Row): Promise<string>;
   planAnnotationRepair?(fileId: string, template: TemplateRef): Promise<RepairPlan>;
-  repairAnnotationBatch?(entries: readonly { fileId: string; expectedRevision: string }[], template: TemplateRef, activeFileId: string | undefined, progress: (items: RepairBatchItem[]) => void, signal: AbortSignal): Promise<RepairBatchReply>;
-  repairAnnotationFormat?(fileId: string, template: TemplateRef, expectedRevision: string): Promise<SavedLabels & { backup: string; activityDelta?: AnnotationActivity | null }>;
+  repairAnnotationBatch?(entries: readonly { fileId: string; expectedRevision: string; ordinal?: number }[], template: TemplateRef, activeFileId: string | undefined, progress: (items: RepairBatchItem[]) => void, signal: AbortSignal): Promise<RepairBatchReply>;
+  repairAnnotationFormat?(fileId: string, template: TemplateRef, expectedRevision: string, ordinal?: number): Promise<SavedLabels & { backup: string; activityDelta?: AnnotationActivity | null }>;
   revealFile(fileId: string): Promise<void>;
   planAnnotationDeletion?(fileId: string): Promise<AnnotationDeletePlan>;
-  deleteAnnotationFile?(fileId: string, plan: AnnotationDeletePlan): Promise<SavedLabels>;
+  deleteAnnotationFile?(fileId: string, plan: AnnotationDeletePlan, ordinal?: number): Promise<SavedLabels>;
   previewLabels(fileId: string): Promise<LabelFilePreview>;
   listTemplates?(): Promise<Template[]>;
   deleteTemplate?(reference: TemplateRef): Promise<Template[]>;
@@ -291,6 +292,7 @@ export interface DesktopClient {
     rows: Row[],
     template?: TemplateRef,
     action?: string,
+    ordinal?: number,
   ): Promise<SavedLabels>;
   play(
     fileId: string,

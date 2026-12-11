@@ -35,6 +35,7 @@
     "allow-record-recent-directory",
     "allow-clear-recent-sources",
     "allow-save-labels",
+    "allow-first-available-audio",
     "allow-latest-annotated",
     "allow-preview-annotation-format",
     "allow-plan-annotation-repair",

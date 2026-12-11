@@ -23,3 +23,23 @@ export function fileNavigation(ordered: FileItem[], displayed: FileItem[]) {
   };
 }
 export type FileNeighbor = ReturnType<typeof fileNavigation>;
+
+/** Prefer the next surviving file in display order, then walk back from the removed row. */
+export async function adjacentAvailable(sequence: FileItem[], anchor: FileItem,
+  available: (ids: string[]) => Promise<string | null>, current: () => boolean) {
+  const pivot = sequence.findIndex(file => file.id === anchor.id);
+  if (pivot < 0) return;
+  for (const direction of [1, -1] as const) {
+    for (let i = pivot + direction; i >= 0 && i < sequence.length && current();) {
+      const batch: FileItem[] = [];
+      while (i >= 0 && i < sequence.length && batch.length < 128) {
+        batch.push(sequence[i]);
+        i += direction;
+      }
+      const id = await available(batch.map(file => file.id));
+      if (!current()) return;
+      const file = batch.find(file => file.id === id);
+      if (file) return { file, direction };
+    }
+  }
+}

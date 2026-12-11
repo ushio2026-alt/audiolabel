@@ -621,6 +621,12 @@ export const english: Record<string, string> = {
 
   重置画布布局: "Reset canvas layout",
   文件列表定位: "File navigation",
+  "{0} 的标注文件已删除": "The annotation file for {0} was deleted",
+  "{0} 已从文件列表移除": "{0} was removed from the file list",
+  "{0} 文件已移走或删除": "{0} was moved or deleted",
+  "{0}，已定位到下一项 {1}。": "{0}. Moved to the next file, {1}.",
+  "{0}，已定位到上一项 {1}。": "{0}. Moved to the previous file, {1}.",
+  "{0}。当前筛选范围内没有其他可定位的文件。": "{0}. No other available file matches the current filters.",
   当前列表中没有最近标注记录: "No recent annotation in the current list",
   跳转到最近标注的文件: "Go to last annotated file",
   删除分组并保留字段: "Remove group and keep fields",

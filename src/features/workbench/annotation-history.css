@@ -36,3 +36,7 @@
 .history-item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .history-item small { color: var(--muted); flex: none; }
 .history-pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px; padding: 5px 8px; border-top: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+
+.history-record-meta { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; }
+.history-record-meta > span, .history-record-meta time { white-space: nowrap; }
+.history-file-card strong, .history-file-card p { user-select: text; }

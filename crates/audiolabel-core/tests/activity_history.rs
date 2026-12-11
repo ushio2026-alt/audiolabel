@@ -34,12 +34,16 @@ fn details_survive_reopen_old_writers_and_pruning_without_changing_v4_tables() {
     let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("index.db"); let t = template();
     let db = Database::open(&path).unwrap(); let id = db.register(Path::new("/fixture/a.wav"), "a.wav").unwrap();
     let changes = ActivityChanges::between(&[], &[row(&t, "word")], &t);
-    db.record_annotation_with_changes(&id, "one", 1, "save", &changes).unwrap(); drop(db);
+    db.record_annotation_with_changes(&id, "one", 1, "save", &changes, Some(17)).unwrap(); drop(db);
     let db = Database::open(&path).unwrap(); assert_eq!(db.annotation_activity().unwrap()[0].changes, Some(changes));
+    assert_eq!(db.annotation_activity().unwrap()[0].ordinal, Some(17));
+    db.record_annotation_deletion(&id, "deleted", Some(17)).unwrap();
+    assert_eq!(db.annotation_activity().unwrap()[0].ordinal, Some(17));
     let legacy = rusqlite::Connection::open(&path).unwrap();
     assert_eq!(legacy.query_row("PRAGMA user_version", [], |r| r.get::<_,u32>(0)).unwrap(), 4);
     legacy.execute("INSERT INTO annotation_activity(asset_id,action,revision,row_count) VALUES(?1,'legacy','two',2)", [&id]).unwrap();
     assert!(db.annotation_activity().unwrap()[0].changes.is_none());
+    assert!(db.annotation_activity().unwrap()[0].ordinal.is_none());
     for i in 0..1000 { db.record_annotation(&id, &i.to_string(), 1, "save").unwrap(); }
     assert_eq!(db.annotation_activity().unwrap().len(), 1000);
     assert_eq!(legacy.query_row("SELECT count(*) FROM annotation_activity_details", [], |r| r.get::<_,usize>(0)).unwrap(), 0);
@@ -54,7 +58,7 @@ fn previews_are_bounded_and_oversized_metadata_cannot_partially_commit() {
     assert!(serde_json::to_vec(&changes).unwrap().len() <= 32768);
     let id = db.register(Path::new("/fixture/a.wav"), "a.wav").unwrap();
     changes.added.rows[0].fields[0].value = "x".repeat(32769);
-    assert!(db.record_annotation_with_changes(&id, "bad", 10, "save", &changes).is_err());
+    assert!(db.record_annotation_with_changes(&id, "bad", 10, "save", &changes, Some(17)).is_err());
     assert!(db.annotation_activity().unwrap().is_empty());
     assert!(db.latest_annotated(&[id]).unwrap().is_none());
 }

@@ -411,7 +411,7 @@ it("template apply protects drafts, reports failures and uses the saved revision
   expect(f.session.getSnapshot().boot!.template).toEqual(original);
   expect((await f.session.useTemplate("work",["a"],{id:changed.id,revision:2})).ok).toBe(true);
   f.session.beginEdit();await f.session.submit();
-  expect(f.adapter.saveLabels).toHaveBeenLastCalledWith("a","0",expect.any(Array),{id:"different",revision:2},"新增标注");
+  expect(f.adapter.saveLabels).toHaveBeenLastCalledWith("a","0",expect.any(Array),{id:"different",revision:2},"新增标注", undefined);
 });
 
 it("removing another list row preserves the saved document and usable undo history", async () => {

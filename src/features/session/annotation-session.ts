@@ -125,9 +125,9 @@ export class AnnotationSession {
       this.listeners.delete(listener);
     };
   };
-  private catalogIds = new Set<string>();
+  private catalogOrdinals = new Map<string, number | undefined>();
   private patch(patch: Partial<SessionSnapshot>) {
-    if (patch.files) this.catalogIds = new Set(patch.files.map(file => file.id));
+    if (patch.files) this.catalogOrdinals = new Map(patch.files.map(file => [file.id, file.ordinal]));
     this.state = { ...this.state, ...patch };
     this.listeners.forEach((fn) => fn());
   }
@@ -754,6 +754,7 @@ export class AnnotationSession {
         rows,
         this.state.boot ? templateRef(this.state.boot.template) : undefined,
         label,
+        active.ordinal,
       );
       // Emit only after durable label success; undo/redo never count as newly created work.
       const after = result.document.rows;
@@ -827,11 +828,12 @@ export class AnnotationSession {
   }
   async deleteAnnotationFile(fileId: string, plan: AnnotationDeletePlan): Promise<void> {
     if (!this.available()) throw new Error(this.state.error?.message ?? "请先完成当前操作");
-    if (!this.state.files.some(file => file.id === fileId)) throw new Error("文件已离开当前工作区");
+    const file = this.state.files.find(file => file.id === fileId);
+    if (!file) throw new Error("文件已离开当前工作区");
     if (!this.client.deleteAnnotationFile || !plan.exists) throw new Error("没有可删除的标注文件");
     this.patch({ phase: "saving", error: undefined });
     try {
-      const result = await this.client.deleteAnnotationFile(fileId, plan);
+      const result = await this.client.deleteAnnotationFile(fileId, plan, file.ordinal);
       const active = this.state.active?.id === fileId;
       if (active) { this.edits = []; this.cursor = 0; }
       this.patch({
@@ -856,7 +858,7 @@ export class AnnotationSession {
   async repairFormats(entries: readonly RepairEntry[], reference: TemplateRef, control: RepairBatchControl): Promise<void> {
     if (!this.available()) throw new Error(this.state.error?.message ?? "请先完成当前操作");
     const { boot } = this.state;
-    if (!boot || entries.some(entry => !this.catalogIds.has(entry.fileId)) ||
+    if (!boot || entries.some(entry => !this.catalogOrdinals.has(entry.fileId)) ||
       (boot.template.id !== reference.id || (boot.template.revision ?? 1) !== reference.revision)) throw new Error("工作区或模板已切换，请重新检查");
     if (!entries.length || entries.length > 50000 || new Set(entries.map(entry => entry.fileId)).size !== entries.length) throw new Error("转换范围须为 1–50000 个不同文件");
     if (!this.client.repairAnnotationFormat) throw new Error("当前环境不支持格式转换");
@@ -919,7 +921,7 @@ export class AnnotationSession {
           const timer = setInterval(() => { if (control.stopped()) controller.abort(); }, 50);
           control.started(offset);
           try {
-            const result = await this.client.repairAnnotationBatch(chunk.map(({ fileId, plan }) => ({ fileId, expectedRevision: plan.revision })), reference, this.state.active?.id, receive, controller.signal);
+            const result = await this.client.repairAnnotationBatch(chunk.map(({ fileId, plan }) => ({ fileId, expectedRevision: plan.revision, ordinal: this.catalogOrdinals.get(fileId) })), reference, this.state.active?.id, receive, controller.signal);
             receive(result.results);
             if (result.error) throw new RepairBatchError(result.failedFileId ?? chunk[0].fileId, result.error.code, result.error.message);
             if (result.stopped) break;
@@ -930,7 +932,7 @@ export class AnnotationSession {
         for (const [index, { fileId, plan }] of entries.entries()) {
           if (control.stopped()) break;
           control.started(index);
-          const result = await this.client.repairAnnotationFormat(fileId, reference, plan.revision);
+          const result = await this.client.repairAnnotationFormat(fileId, reference, plan.revision, this.catalogOrdinals.get(fileId));
           accept(index, { ...result, fileId, rows: result.document.rows.length });
         }
       }
