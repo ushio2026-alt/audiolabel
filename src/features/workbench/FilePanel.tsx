@@ -31,6 +31,7 @@ export const FilePanel = memo(function FilePanel({
   onClearMatch,
   activeId,
   statuses,
+  counts,
   statusIcons,
   iconSize,
   contextRows,
@@ -50,6 +51,7 @@ export const FilePanel = memo(function FilePanel({
   onClearMatch?: () => void;
   activeId?: string;
   statuses: Record<string, FileStatus>;
+  counts: Record<string, number>;
   statusIcons?: FileStatusIcons;
   iconSize?: number;
   contextRows?: number;
@@ -89,14 +91,25 @@ export const FilePanel = memo(function FilePanel({
   const pixels = statusIconSize(iconSize);
   const indexDigits = Math.max(3, String(tab.files.length).length);
   const interfaceFont = useInterfaceFont(".file-row");
+  const { totals, countDigits } = useMemo(() => {
+    const totals: Record<string, number> = {};
+    let largestCount = 0;
+    for (const file of tab.files) {
+      const status = statuses[file.id];
+      totals[status] = (totals[status] ?? 0) + 1;
+      if (status === "annotated") largestCount = Math.max(largestCount, counts[file.id]);
+    }
+    return { totals, countDigits: largestCount > 0 ? String(largestCount).length : 0 };
+  }, [tab.files, statuses, counts]);
   const statusColumnWidth = useMemo(() => {
     const ctx = document.createElement("canvas").getContext("2d");
     if (ctx) ctx.font = interfaceFont;
-    // Four fixed labels only, recomputed when language, font or icon size changes.
-    const textWidth = Math.max(...Object.values(statusLabels).map(label =>
-      ctx?.measureText(t(label)).width ?? t(label).length * 12));
+    const measure = (text: string) => ctx?.measureText(text).width ?? text.length * 12;
+    const countWidth = countDigits ? 6 + measure("0".repeat(countDigits)) : 0;
+    const textWidth = Math.max(...Object.entries(statusLabels).map(([status, label]) =>
+      measure(t(label)) + (status === "annotated" ? countWidth : 0)));
     return Math.max(104, Math.ceil(textWidth + pixels + 6 + 16));
-  }, [interfaceFont, pixels, locale]);
+  }, [interfaceFont, pixels, locale, countDigits]);
   const extraIconWidth = statusColumnWidth - 104;
   const layoutCache = useMemo(() => new FileListLayout(), []);
   const layout = useMemo(() => {
@@ -140,12 +153,6 @@ export const FilePanel = memo(function FilePanel({
     else next.add(id);
     onChange({ collapsedMarkGroups: [...next] });
   }
-  const totals = useMemo(() => {
-    const result: Record<string, number> = {};
-    for (const f of tab.files)
-      result[statuses[f.id]] = (result[statuses[f.id]] ?? 0) + 1;
-    return result;
-  }, [tab.files, statuses]);
   return (
     <MarkImages.Provider value={marks.images}><section
       className="files-panel"
@@ -275,7 +282,8 @@ export const FilePanel = memo(function FilePanel({
             </span>
             <span className={`file-count status-${statuses[f.id]}`}>
               <FileStatusIcon status={statuses[f.id]} icons={statusIcons} size={pixels} />
-              {t(statusLabels[statuses[f.id]])}
+              <span>{t(statusLabels[statuses[f.id]])}</span>
+              {statuses[f.id] === "annotated" && <span className="annotation-count">{counts[f.id]}</span>}
             </span>
           </Button>
           </ContextMenuTrigger>

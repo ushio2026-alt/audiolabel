@@ -202,6 +202,7 @@ pre,
 .statusbar,
 .data-table,
 .file-duration,
+.file-count .annotation-count,
 .statistics-status,
 .statistics-pagination {
   font-variant-numeric: tabular-nums lining-nums;

@@ -1289,6 +1289,7 @@ export default function App() {
                               onClearMatch={clearStatisticsMatch}
                               activeId={active?.id}
                               statuses={statuses}
+                              counts={state.counts}
                               statusIcons={boot.config.fileStatusIcons}
                               iconSize={boot.config.fileStatusIconSize}
                               contextRows={boot.config.workspace.fileListContextRows ?? configDefaults.workspace.fileListContextRows}
