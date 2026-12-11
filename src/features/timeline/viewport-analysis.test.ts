@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { ViewportAnalysis } from "./viewport-analysis";
+import { OpeningSpectrum, ViewportAnalysis } from "./viewport-analysis";
 import type { AudioSnapshot, Analysis } from "../../lib/contracts";
 const audio: AudioSnapshot = {
   duration: 8,
@@ -216,4 +216,89 @@ it("previews a loaded overview during refinement and keeps it across narrow view
   expect(module.preview({ ...request, zeroPadding: 2 })).toBeUndefined();
   expect(module.preview({ ...request, view: [0, 9] })).toBeUndefined();
   module.dispose(); expect(module.preview(request)).toBeUndefined();
+});
+
+it.each([true, false])("reuses the opening spectrum across timeline replacement (already resolved=%s)", async resolved => {
+  vi.useFakeTimers();
+  let finish!: (value: Analysis) => void;
+  const result: Analysis = { start: 0, end: 8, peaks: [], spectrum: null };
+  const analyze = vi.fn(() => new Promise<Analysis>(resolve => { finish = resolve; }));
+  const opening = new OpeningSpectrum({ analyze });
+  const old = opening.forFile("a", audio);
+  const layout = { pixels: 700, fftSize: 1024, zeroPadding: 2 };
+  const detach = opening.attach(old, layout);
+  const nextAudio = { ...audio };
+  opening.prepare("b", nextAudio);
+  expect(analyze).toHaveBeenCalledWith("b", 0, 8, 768, true, 1024, 2);
+  old.dispose();
+  detach();
+  if (resolved) { finish(result); await vi.advanceTimersByTimeAsync(0); }
+
+  const next = opening.forFile("b", nextAudio);
+  opening.attach(next, layout);
+  const receive = vi.fn();
+  next.request({ ...layout, pixels: 735, spectral: true, view: [0, 8] }, receive);
+  if (!resolved) { finish(result); await vi.advanceTimersByTimeAsync(0); }
+  expect(receive).toHaveBeenCalledExactlyOnceWith(result);
+  expect(analyze).toHaveBeenCalledTimes(1);
+  next.dispose();
+  opening.dispose();
+});
+
+it("uses the newly measured density if the opening layout changes and skips waveform-only openings", async () => {
+  vi.useFakeTimers();
+  const done: ((value: Analysis) => void)[] = [];
+  const analyze = vi.fn(() => new Promise<Analysis>(resolve => done.push(resolve)));
+  const opening = new OpeningSpectrum({ analyze });
+  const old = opening.forFile("a", audio);
+  opening.attach(old);
+  opening.prepare("b", audio);
+  expect(analyze).not.toHaveBeenCalled();
+  opening.attach(old, { pixels: 512, fftSize: 1024 });
+  opening.prepare("b", audio);
+  const next = opening.forFile("b", audio);
+  expect(opening.forFile("b", { ...audio })).not.toBe(next);
+  expect(opening.forFile("a", audio)).not.toBe(next);
+  const receive = vi.fn();
+  const result: Analysis = { start: 1, end: 2, peaks: [], spectrum: null };
+  next.request({ view: [1, 2], spectral: true, fftSize: 2048, pixels: 1024, debounceMs: 1000 }, receive);
+  done[0]({ ...result, start: 0, end: 8 });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(analyze).toHaveBeenCalledTimes(2);
+  expect(analyze).toHaveBeenLastCalledWith("b", 1, 2, 1024, true, 2048, 1);
+  expect(receive).not.toHaveBeenCalled();
+  done[1](result);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(receive).toHaveBeenCalledExactlyOnceWith(result);
+  old.dispose();
+  opening.dispose();
+});
+
+it("discards an unmounted opening when the user switches again", async () => {
+  vi.useFakeTimers();
+  const done: ((value: Analysis) => void)[] = [];
+  const analyze = vi.fn(() => new Promise<Analysis>(resolve => done.push(resolve)));
+  const cancelAnalysis = vi.fn(async () => {});
+  const opening = new OpeningSpectrum({ analyze, cancelAnalysis });
+  const old = opening.forFile("a", audio);
+  const layout = { pixels: 512, fftSize: 1024 };
+  opening.attach(old, layout);
+  opening.prepare("b", audio);
+  opening.prepare("c", audio);
+  const latest = opening.forFile("c", audio);
+  opening.attach(latest, layout);
+  const receive = vi.fn();
+  latest.request({ ...layout, spectral: true, view: [0, 8] }, receive);
+  old.dispose();
+  expect(cancelAnalysis).toHaveBeenCalledTimes(1);
+  const result: Analysis = { start: 0, end: 8, peaks: [], spectrum: null };
+  done[0](result);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(receive).not.toHaveBeenCalled();
+  expect(analyze).toHaveBeenLastCalledWith("c", 0, 8, 512, true, 1024, 1);
+  done[1](result);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(receive).toHaveBeenCalledExactlyOnceWith(result);
+  latest.dispose();
+  opening.dispose();
 });

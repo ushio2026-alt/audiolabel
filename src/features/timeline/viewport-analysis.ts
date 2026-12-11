@@ -8,6 +8,7 @@ type Request = { view: Range; spectral: boolean; fftSize: number; zeroPadding?: 
 type Work = () => Promise<Analysis>;
 // One running analysis across file remounts; pending work is replaced, never accumulated.
 const queue = new LatestRequest<Work, Analysis>((run) => run());
+let queueOwner: ViewportAnalysis | undefined;
 let cancellation: Promise<unknown> | undefined;
 export function overviewAnalysis(audio: AudioSnapshot): Analysis {
   return {
@@ -25,6 +26,7 @@ export function overviewAnalysis(audio: AudioSnapshot): Analysis {
 }
 /** Owns debounce, covering-range reuse, stale replies and a bounded numeric-payload cache. */
 export class ViewportAnalysis {
+  private pending?: { key: string; receive: (value: Analysis | Error) => void };
   private running = false;
   private epoch = 0;
   private requested = false;
@@ -60,15 +62,20 @@ export class ViewportAnalysis {
     })[0];
   }
   request(request: Request, receive: (value: Analysis | Error) => void) {
-    this.cancel();
-    const epoch = this.epoch;
     const { view, spectral, fftSize, zeroPadding = 1 } = request;
     const pixels = spectral ? Math.max(128, Math.min(4096, Math.ceil((request.pixels ?? 1024) / 128) * 128)) : 1024;
+    const key = `${view[0]}/${view[1]}/${spectral}/${fftSize}/${zeroPadding}/${pixels}`;
+    if (this.pending?.key === key) {
+      this.pending.receive = receive;
+      this.requested = true;
+      return;
+    }
+    this.cancel();
+    const epoch = this.epoch;
     if (!spectral && view[0] === 0 && view[1] === this.audio.duration) {
       receive(overviewAnalysis(this.audio));
       return;
     }
-    const key = `${view[0]}/${view[1]}/${spectral}/${fftSize}/${zeroPadding}/${pixels}`;
     const hit = this.cache.has(key) ? [key, this.cache.get(key)!] as const : this.covering(request, true);
     if (hit) {
       const [cachedKey, cached] = hit;
@@ -77,33 +84,40 @@ export class ViewportAnalysis {
       receive(cached.value);
       return;
     }
-    const run = () => queue.request(
-          async () => {
-            // A delayed cancel IPC must never cancel the replacement analysis, even across files.
-            if (cancellation) await cancellation;
-            if (epoch !== this.epoch) throw new Error("Obsolete viewport");
-            this.running = true;
-            return this.client.analyze(this.fileId, ...view, pixels, spectral, fftSize, zeroPadding)
-              .finally(() => { this.running = false; });
-          },
-          (value) => {
-            if (!(value instanceof Error)) {
-              this.cache.set(key, { request, value });
-              const bytes = () =>
-                [...this.cache.values()].reduce(
-                  (n, v) => n + analysisBytes(v.value),
-                  0,
-                );
-              while (this.cache.size > 4 || bytes() > 64 * 1024 * 1024) {
-                // Keep a loaded full-file spectrum as a navigation fallback while the budget permits.
-                const victim = [...this.cache].find(([candidate, entry]) => candidate !== key &&
-                  !(entry.request.spectral && entry.value.start === 0 && entry.value.end >= this.audio.duration));
-                this.cache.delete(victim?.[0] ?? this.cache.keys().next().value!);
-              }
+    const pending = { key, receive };
+    this.pending = pending;
+    const run = () => {
+      queueOwner = this;
+      queue.request(
+        async () => {
+          // A delayed cancel IPC must never cancel the replacement analysis, even across files.
+          if (cancellation) await cancellation;
+          if (epoch !== this.epoch) throw new Error("Obsolete viewport");
+          this.running = true;
+          return this.client.analyze(this.fileId, ...view, pixels, spectral, fftSize, zeroPadding)
+            .finally(() => { this.running = false; });
+        },
+        (value) => {
+          if (!(value instanceof Error)) {
+            this.cache.set(key, { request, value });
+            const bytes = () =>
+              [...this.cache.values()].reduce(
+                (n, v) => n + analysisBytes(v.value),
+                0,
+              );
+            while (this.cache.size > 4 || bytes() > 64 * 1024 * 1024) {
+              // Keep a loaded full-file spectrum as a navigation fallback while the budget permits.
+              const victim = [...this.cache].find(([candidate, entry]) => candidate !== key &&
+                !(entry.request.spectral && entry.value.start === 0 && entry.value.end >= this.audio.duration));
+              this.cache.delete(victim?.[0] ?? this.cache.keys().next().value!);
             }
-            receive(value);
-          },
-        );
+          }
+          this.pending = undefined;
+          if (queueOwner === this) queueOwner = undefined;
+          pending.receive(value);
+        },
+      );
+    };
     // Opening a file has no gesture to coalesce. Only later viewport movement waits.
     if (!this.requested) {
       this.requested = true;
@@ -112,10 +126,19 @@ export class ViewportAnalysis {
       this.timer = setTimeout(run, Math.max(0, Math.min(1000, request.debounceMs ?? 40)));
     }
   }
+  prepare(request: Request) {
+    this.request(request, () => {});
+    // If the mounted plot measures a different width, start its real request immediately.
+    this.requested = false;
+  }
   cancel() {
     this.epoch++;
     clearTimeout(this.timer);
-    queue.cancel();
+    this.pending = undefined;
+    if (queueOwner === this) {
+      queue.cancel();
+      queueOwner = undefined;
+    }
     if (this.running) {
       this.running = false;
       const pending = this.client.cancelAnalysis?.().catch(() => {});
@@ -129,6 +152,47 @@ export class ViewportAnalysis {
   dispose() {
     this.cancel();
     this.cache.clear();
+  }
+}
+
+type AnalysisClient = Pick<DesktopClient, "analyze" | "cancelAnalysis">;
+type SpectrumLayout = Pick<Request, "pixels" | "fftSize" | "zeroPadding">;
+
+/** Hands one opening analysis from the visible plot to its replacement in this window. */
+export class OpeningSpectrum {
+  private layout?: { session: ViewportAnalysis; settings: SpectrumLayout };
+  private next?: { fileId: string; audio: AudioSnapshot; session: ViewportAnalysis };
+
+  constructor(private client: AnalysisClient) {}
+
+  attach(session: ViewportAnalysis, settings?: SpectrumLayout) {
+    if (session === this.next?.session) this.next = undefined;
+    this.layout = settings ? { session, settings } : undefined;
+    return () => {
+      if (this.layout?.session === session) this.layout = undefined;
+    };
+  }
+
+  prepare = (fileId: string, audio: AudioSnapshot) => {
+    this.next?.session.dispose();
+    this.next = undefined;
+    if (!this.layout || audio.duration <= 0) return;
+    this.layout.session.cancel();
+    const session = new ViewportAnalysis(this.client, fileId, audio);
+    this.next = { fileId, audio, session };
+    session.prepare({ ...this.layout.settings, spectral: true, view: [0, audio.duration] });
+  };
+
+  forFile(fileId: string, audio: AudioSnapshot) {
+    const staged = this.next;
+    return staged?.audio === audio && staged.fileId === fileId
+      ? staged.session : new ViewportAnalysis(this.client, fileId, audio);
+  }
+
+  dispose() {
+    this.next?.session.dispose();
+    this.next = undefined;
+    this.layout = undefined;
   }
 }
 

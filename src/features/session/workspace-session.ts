@@ -5,7 +5,7 @@ import { t } from "../../lib/i18n";
 import { readWindow } from "../../lib/read-window";
 import { errorText } from "../../lib/errors";
 import type { RecentSource } from "./recent-sources";
-import type { AnnotationDeletePlan, AppConfig, ImportProgress, DesktopClient, FileItem, TemplateRef, TemplateMigrationRequest, TemplateMigrationPlan, TemplateMigrationApplied } from "../../lib/contracts";
+import type { AudioSnapshot, AnnotationDeletePlan, AppConfig, ImportProgress, DesktopClient, FileItem, TemplateRef, TemplateMigrationRequest, TemplateMigrationPlan, TemplateMigrationApplied } from "../../lib/contracts";
 import { AnnotationSession } from "./annotation-session";
 import type { Range } from "../timeline/model";
 import {
@@ -68,6 +68,7 @@ export class WorkspaceSession {
   constructor(
     private client: DesktopClient,
     readonly annotations: AnnotationSession,
+    private prepareFullView?: (fileId: string, audio: AudioSnapshot) => void,
   ) {}
   getSnapshot = () => this.state;
   subscribe = (fn: () => void) => {
@@ -217,7 +218,7 @@ export class WorkspaceSession {
     }
     const existingFile = sameCatalog
       ? tab.files.find(file => file.id === tab.activeId) : undefined;
-    const result = existingFile ? await this.annotations.open(existingFile)
+    const result = existingFile ? await this.annotations.open(existingFile, tab.view ? undefined : this.prepareFullView)
       : await this.annotations.activateFiles(tab.files, tab.activeId);
     if (!result.ok) {
       if (previous && !sameCatalog)
@@ -238,7 +239,7 @@ export class WorkspaceSession {
     }
     if (tab.view) this.views.set(tab.id, tab.view);
     else this.views.delete(tab.id);
-    this.patch({ activeId: tab.id });
+    if (this.state.activeId !== tab.id) this.patch({ activeId: tab.id });
   }
   private capture() {
     const s = this.annotations.getSnapshot();

@@ -936,3 +936,26 @@ it("keeps the latest saved annotation date across overlapping workspaces and ign
   await Promise.resolve();
   expect(f.workspace.getSnapshot().tabs[0].files[0].summary?.annotationModifiedMs).toBe(2000);
 });
+
+it("prepares only a decoded same-catalog switch before publishing it and reuses unchanged catalog facts", async () => {
+  const { adapter, session, fail } = await fixture();
+  const prepare = vi.fn(() => session.getSnapshot().active?.id);
+  const workspace = new WorkspaceSession(adapter, session, prepare);
+  await workspace.openSource(["a", "b", "c"], "dir");
+  const tab = workspace.getSnapshot().activeId!;
+  expect(prepare).not.toHaveBeenCalled();
+  await workspace.openFile(tab, "b");
+  expect(prepare).toHaveBeenCalledWith("b", session.getSnapshot().opened!.audio);
+  expect(prepare).toHaveLastReturnedWith("a");
+  const before = session.getSnapshot();
+  await workspace.openFile(tab, "a");
+  const after = session.getSnapshot();
+  expect(after.counts).toBe(before.counts);
+  expect(after.durations).toBe(before.durations);
+  expect(after.fileErrors).toBe(before.fileErrors);
+  fail("c");
+  expect(await workspace.openFile(tab, "c")).toBe(false);
+  expect(prepare).toHaveBeenCalledTimes(2);
+  expect(session.getSnapshot().active?.id).toBe("a");
+  workspace.dispose();
+});

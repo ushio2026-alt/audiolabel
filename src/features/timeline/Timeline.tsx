@@ -16,7 +16,7 @@ import type { Template } from "../../lib/contracts";
 import { markersInView } from "./marker-layout";
 import { MarkerOverlay } from "./MarkerOverlay";
 import { ListeningSession } from "./listening-session";
-import { ViewportAnalysis, overviewAnalysis } from "./viewport-analysis";
+import { type OpeningSpectrum, ViewportAnalysis, overviewAnalysis } from "./viewport-analysis";
 import { defaultPlaybackPreferences, type PlaybackPreferences } from "./playback-preferences";
 import { timeTickSteps } from "./display-model";
 import { SelectionGesture } from "./selection-gesture";
@@ -115,6 +115,7 @@ export type TimelineHandle = {
   zoomAmplitude: (factor: number) => void;
 };
 export const Timeline = memo(function Timeline({
+  openingSpectrum,
   fileId,
   channelControlsHost,
   onChannelsChange,
@@ -159,6 +160,7 @@ export const Timeline = memo(function Timeline({
   onDelete,
   ref,
 }: {
+  openingSpectrum?: OpeningSpectrum;
   channelControlsHost?: HTMLElement | null;
   committedChannels: number[];
   wholeTracks: boolean;
@@ -397,8 +399,8 @@ export const Timeline = memo(function Timeline({
     [],
   );
   const analysisSession = useMemo(
-    () => new ViewportAnalysis(client, fileId, audio),
-    [fileId, audio],
+    () => openingSpectrum?.forFile(fileId, audio) ?? new ViewportAnalysis(client, fileId, audio),
+    [openingSpectrum, fileId, audio],
   );
   useEffect(() => () => analysisSession.dispose(), [analysisSession]);
   useLayoutEffect(() => {
@@ -418,6 +420,10 @@ export const Timeline = memo(function Timeline({
     return observeSettledSize([element, surface, ...(element.parentElement ? [element.parentElement] : [])], measure);
   }, []);
   const analysisPixels = size.width <= 0 ? 0 : !needsSpectrum ? 1024 : Math.max(128, Math.min(4096, Math.ceil(size.width * Math.min(window.devicePixelRatio || 1, 2) / 128) * 128));
+  useLayoutEffect(() => openingSpectrum?.attach(analysisSession,
+    mode !== "waveform" && needsSpectrum && analysisPixels > 0
+      ? { pixels: analysisPixels, fftSize: display.fftSize, zeroPadding: display.zeroPadding }
+      : undefined), [openingSpectrum, analysisSession, mode, needsSpectrum, analysisPixels, display.fftSize, display.zeroPadding]);
   const presentedAnalysis = analysisSession.preview({ view, spectral: needsSpectrum, fftSize: display.fftSize,
     zeroPadding: display.zeroPadding, pixels: analysisPixels }) ?? analysis;
   useEffect(() => {

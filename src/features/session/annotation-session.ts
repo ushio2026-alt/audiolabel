@@ -413,7 +413,7 @@ export class AnnotationSession {
       return this.fail(e);
     }
   }
-  async open(file: FileItem): Promise<Outcome> {
+  async open(file: FileItem, prepareView?: (fileId: string, audio: Opened["audio"]) => void): Promise<Outcome> {
     if (!this.available()) return { ok: false, error: this.state.error! };
     // Keep the previous document visible; only announce slow single-file opens.
     this.patch({
@@ -426,6 +426,7 @@ export class AnnotationSession {
     }, 200);
     try {
       const opened = await this.client.openAudio(file.id);
+      prepareView?.(file.id, opened.audio);
       const settings = this.state.boot?.config.annotation;
       const rows = opened.document?.rows;
       const preferred = (settings?.autoSelectOrdinal ?? 1) - 1;
@@ -445,20 +446,12 @@ export class AnnotationSession {
         selected,
         selection: row ? [Number(row.start_sec), Number(row.end_sec)] : [0, 0],
         ...this.historyState(),
-        counts: {
-          ...this.state.counts,
-          ...(opened.document
-            ? { [file.id]: opened.document.rows.length }
-            : {}),
-        },
-        durations: {
-          ...this.state.durations,
-          [file.id]: opened.audio.duration,
-        },
-        fileErrors: {
-          ...this.state.fileErrors,
-          [file.id]: opened.documentError ?? undefined,
-        },
+        counts: opened.document && opened.document.rows.length !== this.state.counts[file.id]
+          ? { ...this.state.counts, [file.id]: opened.document.rows.length } : this.state.counts,
+        durations: opened.audio.duration !== this.state.durations[file.id]
+          ? { ...this.state.durations, [file.id]: opened.audio.duration } : this.state.durations,
+        fileErrors: (opened.documentError ?? undefined) !== this.state.fileErrors[file.id]
+          ? { ...this.state.fileErrors, [file.id]: opened.documentError ?? undefined } : this.state.fileErrors,
         notice: "打开",
         lastAction: "打开",
         error: opened.documentError

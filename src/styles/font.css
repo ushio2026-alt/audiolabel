@@ -75,6 +75,7 @@ th {
 /* Dense data: stable file/table/status density, independent of control roles. */
 .data-table,
 .marker-chip .marker-label,
+.annotation-context-counts,
 .marker-overflow-item.button,
 .file-row,
 .file-duration,
@@ -285,3 +286,5 @@ pre,
 .history-record-meta, .history-filter-summary, .history-change-row, .history-change-side h4, .history-undo-file { font-size: var(--font-size-dense); line-height: var(--line-dense); }
 .history-day > h3, .history-change-side h4 { font-weight: var(--font-weight-medium); }
 .history-day > h3, .history-preview-note, .history-total { font-size: var(--font-size-caption); line-height: var(--line-caption); }
+
+.annotation-context-counts { font-variant-numeric: tabular-nums; }

@@ -350,16 +350,18 @@
   stroke: var(--marker);
   opacity: 0.65;
 }
-.marker-chip {
-  position: absolute;
-  top: 6px;
+.marker-chip,
+.annotation-context-counts > span {
   height: 28px;
   display: flex;
   align-items: center;
-  background: var(--marker-background);
-  color: var(--marker);
-  border: 0;
   border-radius: 5px;
+  background: var(--marker-background, var(--raised));
+}
+.marker-chip {
+  position: absolute;
+  top: 6px;
+  color: var(--marker);
   pointer-events: auto;
   z-index: 6;
 }
@@ -962,19 +964,11 @@
 .annotation-context-counts {
   flex: none;
   display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 1px 7px;
-  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border));
-  border-radius: 3px;
+  gap: 4px;
   color: var(--text);
-  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
-  font-size: var(--font-size-caption);
-  line-height: 16px;
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.annotation-context-counts span + span { padding-inline-start: 6px; border-inline-start: 1px solid var(--border); }
+.annotation-context-counts > span { padding-inline: 8px; }
 /* Both grips cover the playback cursors; later floating actions remain above them. */
 .annotation-bounds { position: absolute; inset: 0; pointer-events: none; z-index: 6; }
 .annotation-boundary-handle { position: absolute; top: 44px; bottom: 0; width: 16px; transform: translateX(-50%); cursor: ew-resize; touch-action: none; pointer-events: auto; }

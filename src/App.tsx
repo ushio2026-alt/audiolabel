@@ -113,6 +113,7 @@ const SearchDialog = lazy(() =>
   })),
 );
 import { fileStatuses } from "./features/workbench/file-status";
+import { OpeningSpectrum } from "./features/timeline/viewport-analysis";
 import { Timeline, type TimelineHandle } from "./features/timeline/Timeline";
 import {
   MonitoringControls,
@@ -142,9 +143,11 @@ export default function App() {
     setNavigation({tabId, neighbor});
   }, []);
   const session = useMemo(() => new AnnotationSession(client, id => neighborRef.current?.(id, 1)), []);
+  const openingSpectrum = useMemo(() => new OpeningSpectrum(client), []);
+  useEffect(() => () => openingSpectrum.dispose(), [openingSpectrum]);
   const workspace = useMemo(
-    () => new WorkspaceSession(client, session),
-    [session],
+    () => new WorkspaceSession(client, session, openingSpectrum.prepare),
+    [session, openingSpectrum],
   );
   const annotationExport = useMemo(() => new AnnotationExportSession(client, async () => {
     const directory = await open({ directory: true, multiple: false, title: t("标注导出目录") });
@@ -328,6 +331,27 @@ export default function App() {
     ready = !!opened?.document && !locked,
     canAnnotate = ready && boot?.templateBound !== false,
     canAddAnnotation = canAnnotate && selection[1] > selection[0];
+  const tabId = tab?.id;
+  const navigateFile = useCallback((fileId?: string) => {
+    if (!tabId || !fileId || locked) return;
+    // Release the old control so its native key handling cannot steal the next shortcut.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    requestedPlayback.current = false;
+    setFileShortcutTarget({ tabId, fileId });
+    return workspace.openFile(tabId, fileId);
+  }, [locked, tabId, workspace]);
+  const filePanelActions = useMemo<Pick<React.ComponentProps<typeof FilePanel>,
+    "onOpen" | "onExternal" | "onReveal" | "onDeleteAnnotation" | "onRemove" | "onChange"> | undefined>(() => tabId ? ({
+    onOpen: file => navigateFile(file.id),
+    onExternal: native ? (file, choose, application) => invoke<void>("open_file_with", { fileId: file.id, choose, application, locale }) : undefined,
+    onReveal: native ? file => {
+      setPickerError("");
+      void client.revealFile(file.id).catch(error => setPickerError(errorText(error)));
+    } : undefined,
+    onDeleteAnnotation: (fileId, plan) => workspace.deleteAnnotationFile(tabId, fileId, plan),
+    onRemove: (file, neighborId) => workspace.removeFile(tabId, file.id, neighborId),
+    onChange: value => workspace.updateTab(value),
+  }) : undefined, [locale, navigateFile, tabId, workspace]);
   const shortcutModal = search || settings || templatesOpen || previewOpen || deleteConfirm || closePomodoroIds.length > 0 || closingRightPages;
   useEffect(() => {
     if (!fileShortcutTarget || work.busy || state.phase === "loading") return;
@@ -548,14 +572,6 @@ export default function App() {
       setSection(value);
       setLeft(true);
     }
-  };
-  const navigateFile = (fileId?: string) => {
-    if (!tab || !fileId || locked) return;
-    // Release the old control so its native key handling cannot steal the next shortcut.
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-    requestedPlayback.current = false;
-    setFileShortcutTarget({ tabId: tab.id, fileId });
-    return workspace.openFile(tab.id, fileId);
   };
   const selectRelative = (delta: -1 | 1) => {
     if (!rows.length) return;
@@ -1307,7 +1323,7 @@ export default function App() {
                             />
                           ))}
                         </SidebarTabStrip>
-                        {tab ? (
+                        {tab && filePanelActions ? (
                           <TabsContent
                             className="workspace-tab-content"
                             value={tab.id}
@@ -1327,17 +1343,9 @@ export default function App() {
                               contextRows={boot.config.workspace.fileListContextRows ?? configDefaults.workspace.fileListContextRows}
                               durations={state.durations}
                               disabled={locked}
-                              onOpen={f => navigateFile(f.id)}
+                              {...filePanelActions}
                               listApplications={native ? listFileApplications : undefined}
-                              onExternal={native ? (f, choose, application) => invoke<void>("open_file_with", { fileId: f.id, choose, application, locale }) : undefined}
-                              onReveal={native ? (file) => {
-                                setPickerError("");
-                                void client.revealFile(file.id).catch((error) => setPickerError(errorText(error)));
-                              } : undefined}
                               readAnnotationDeletion={client.planAnnotationDeletion}
-                              onDeleteAnnotation={(fileId, plan) => workspace.deleteAnnotationFile(tab.id, fileId, plan)}
-                              onRemove={(file, neighborId) => workspace.removeFile(tab.id, file.id, neighborId)}
-                              onChange={(v) => workspace.updateTab(v)}
                             />
                           </TabsContent>
                         ) : (
@@ -1539,6 +1547,7 @@ export default function App() {
                       >
                         <ResizablePanel id="audio" minSize={160}>
                           <Timeline
+                            openingSpectrum={openingSpectrum}
                             key={`${tab?.id}/${active.id}/${state.audioVersion}`}
                             ref={timeline}
                             onWaveformVisibilityChange={setHasWaveform}
