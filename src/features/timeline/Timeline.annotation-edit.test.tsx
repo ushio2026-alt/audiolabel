@@ -6,7 +6,7 @@ import App from "../../App";
 import { client } from "../../lib/desktop";
 import { defaults, makeRow } from "../../lib/annotation";
 
-it.each(["edit", "multichannel-edit", "channel-toggle", "repeat-click-enabled", "mono-toggle", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
+it.each(["annotation-cycle", "edit", "multichannel-edit", "channel-toggle", "repeat-click-enabled", "mono-toggle", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 300));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -48,6 +48,7 @@ it.each(["edit", "multichannel-edit", "channel-toggle", "repeat-click-enabled", 
   client.activateTemplate = vi.fn(async () => ({ template: boot.template, bound: true }));
   const baseOpen = client.openAudio;
   let savedRows = [makeRow(boot.template, defaults(boot.template), 1, 2, 8, 16000)];
+  if (mode === "annotation-cycle") savedRows = [4, 1, 1].map(start => makeRow(boot.template, defaults(boot.template), start, start + 1, 8, 16000));
   vi.spyOn(client, "openAudio").mockImplementation(async id => {
     const opened = await baseOpen(id);
     return {...opened, audio: {...opened.audio, ...(["multichannel-edit", "channel-toggle"].includes(mode) ? {channels: 4, channelPeaks: Array.from({length: 4}, () => opened.audio.peaks)} : {})}, document:{...opened.document!,rows:structuredClone(savedRows)}};
@@ -59,6 +60,21 @@ it.each(["edit", "multichannel-edit", "channel-toggle", "repeat-click-enabled", 
   try {
     await act(async () => root.render(<App />)); await settle();
     await act(async () => Array.from(host.querySelectorAll("button")).find(b => b.textContent === "加载演示工作区")!.click()); await settle();
+    if (mode === "annotation-cycle") {
+      const selectedRow = () => [...host.querySelectorAll(".annotation-dock tbody tr")].findIndex(row => row.getAttribute("data-selected") === "true");
+      const step = async (code: "ArrowUp" | "ArrowDown", expected: number) => {
+        await act(async () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: code, code, altKey: true, bubbles: true })));
+        expect(selectedRow()).toBe(expected);
+      };
+      expect(selectedRow()).toBe(-1);
+      await step("ArrowUp", 0);
+      await step("ArrowDown", 1);
+      await step("ArrowDown", 2);
+      await step("ArrowDown", 0);
+      await step("ArrowDown", 1);
+      await step("ArrowUp", 0);
+      return;
+    }
     if (mode === "mono-toggle") {
       const full = host.querySelector<HTMLButtonElement>(".channel-select-all")!;
       expect(full.getAttribute("aria-pressed")).toBe("false");

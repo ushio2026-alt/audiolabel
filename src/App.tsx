@@ -529,20 +529,18 @@ export default function App() {
       setLeft(true);
     }
   };
-  const selectRelative = (delta: number) => {
+  const selectRelative = (delta: -1 | 1) => {
+    if (!rows.length) return;
     const ordered = rows
       .map((row, index) => ({ row, index }))
       .sort((a, b) => Number(a.row.start_sec) - Number(b.row.start_sec));
-    const i = ordered.findIndex((r) => r.index === selected);
-    const next =
-      ordered[
-        i < 0
-          ? delta > 0
-            ? 0
-            : ordered.length - 1
-          : Math.max(0, Math.min(ordered.length - 1, i + delta))
-      ];
-    if (next) select(next.index);
+    const current = ordered.findIndex(entry => entry.index === selected);
+    const last = ordered.length - 1;
+    let next = current + delta;
+    if (current < 0) next = delta === 1 ? 0 : last;
+    else if (next < 0) next = last;
+    else if (next > last) next = 0;
+    select(ordered[next].index);
   };
   const exportWorkspace = async (scope: "saved" | "all" | "marked") => {
     if (!tab || locked || exportingAnnotations) return;

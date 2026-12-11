@@ -27,8 +27,8 @@ export const actions = [
 
   { id: "previous", label: "上一个文件", category: "导航", description: "按文件列表的显示顺序打开上一项。" },
   { id: "next", label: "下一个文件", category: "导航", description: "按文件列表的显示顺序打开下一项。" },
-  { id: "previousAnnotation", label: "上一个标注", category: "导航", description: "按起始时间向前选择；未选中时从最后一条开始。" },
-  { id: "nextAnnotation", label: "下一个标注", category: "导航", description: "按起始时间向后选择；未选中时从第一条开始。" },
+  { id: "previousAnnotation", label: "上一个标注", category: "导航", description: "按起始时间向前选择。在第一条或未选中时跳到最后一条。" },
+  { id: "nextAnnotation", label: "下一个标注", category: "导航", description: "按起始时间向后选择。在最后一条或未选中时跳到第一条。" },
   { id: "back", label: "后退", category: "导航", description: "返回访问历史中的上一个文件。" },
   { id: "forwardVisit", label: "前进", category: "导航", description: "重新打开访问历史中的下一项。" },
   { id: "start", label: "回到文件起点", category: "导航", description: "将播放位置移到音频开头。" },
