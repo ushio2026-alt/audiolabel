@@ -177,6 +177,9 @@ export default function App() {
     if (active) listening.update({ mutedChannels: 0, soloChannels: 0 });
   }, [active?.id, listening]);
   const tab = work.tabs.find((t) => t.id === work.activeId);
+  const editorSurface = useRef<HTMLElement>(null);
+  const [fileShortcutTarget, setFileShortcutTarget] = useState<{ tabId: string; fileId: string }>();
+  const requestedPlayback = useRef(false);
   const [annotationNavigation, setAnnotationNavigation] = useState(0);
   const timeline = useRef<TimelineHandle>(null),
     monitoring = useRef<MonitoringHandle>(null);
@@ -326,6 +329,17 @@ export default function App() {
     ready = !!opened?.document && !locked,
     canAnnotate = ready && boot?.templateBound !== false,
     canAddAnnotation = canAnnotate && selection[1] > selection[0];
+  const shortcutModal = search || settings || templatesOpen || previewOpen || deleteConfirm || closePomodoroIds.length > 0 || closingRightPages;
+  useEffect(() => {
+    if (!fileShortcutTarget || work.busy || state.phase === "loading") return;
+    if (requestedPlayback.current && !timelineLocked && !shortcutModal && !work.error &&
+        active?.id === fileShortcutTarget.fileId && tab?.id === fileShortcutTarget.tabId &&
+        document.activeElement === editorSurface.current) {
+      timeline.current?.play();
+    }
+    requestedPlayback.current = false;
+    setFileShortcutTarget(undefined);
+  }, [fileShortcutTarget, work.busy, work.error, state.phase, timelineLocked, shortcutModal, active?.id, tab?.id]);
   const rows = opened?.document?.rows ?? emptyRows;
   const statuses = useMemo(
     () => fileStatuses(tab?.files ?? [], state.counts, state.fileErrors),
@@ -535,6 +549,14 @@ export default function App() {
       setSection(value);
       setLeft(true);
     }
+  };
+  const navigateFile = (fileId?: string) => {
+    if (!tab || !fileId || locked) return;
+    // File navigation hands keyboard focus to the editor before the old row is disabled.
+    editorSurface.current?.focus({ preventScroll: true });
+    requestedPlayback.current = false;
+    setFileShortcutTarget({ tabId: tab.id, fileId });
+    void workspace.openFile(tab.id, fileId);
   };
   const selectRelative = (delta: -1 | 1) => {
     if (!rows.length) return;
@@ -820,8 +842,11 @@ export default function App() {
         {
           id: "play",
           label: t("播放 / 停止"),
-          action: () => timeline.current?.play(),
-          disabled: !opened || timelineLocked,
+          action: () => {
+            if (fileShortcutTarget && timelineLocked) requestedPlayback.current = true;
+            else timeline.current?.play();
+          },
+          disabled: (!opened || timelineLocked) && !fileShortcutTarget,
         },
         {
           id: "stop",
@@ -865,13 +890,13 @@ export default function App() {
           separatorBefore: true,
           id: "previous",
           label: t("上一个文件"),
-          action: () => { if (tab && previousFile) void workspace.openFile(tab.id, previousFile.id); },
+          action: () => navigateFile(previousFile?.id),
           disabled: locked || !previousFile,
         },
         {
           id: "next",
           label: t("下一个文件"),
-          action: () => { if (tab && nextFile) void workspace.openFile(tab.id, nextFile.id); },
+          action: () => navigateFile(nextFile?.id),
           disabled: locked || !nextFile,
         },
       ],
@@ -1099,7 +1124,7 @@ export default function App() {
   const bindings = resolveBindings(boot.config.shortcuts);
   for (const preset of boot.config.quickAnnotations ?? []) bindings[`quick:${preset.id}`] = preset.binding;
   for (const menu of menus) bindMenuShortcuts(menu.items, bindings);
-  const modalMenus = blockMenus(menus, !!boot.migrationRecovery || settings || templatesOpen || previewOpen || search || deleteConfirm || closePomodoroIds.length > 0 || closingRightPages);
+  const modalMenus = blockMenus(menus, !!boot.migrationRecovery || shortcutModal);
   const newItems = [
     {
       id: "openDirectory" as const,
@@ -1117,8 +1142,8 @@ export default function App() {
   return (
     <ShortcutProvider bindings={bindings}>
       <KeyboardActions
-        items={menus.flatMap((m) => menuLeaves(m.items))}
-        blocked={timelineLocked || search || settings || templatesOpen || previewOpen || deleteConfirm || closePomodoroIds.length > 0 || closingRightPages}
+        items={menus.flatMap((m) => menuLeaves(m.items)).filter(item => !timelineLocked || item.id === "play")}
+        blocked={(timelineLocked && !fileShortcutTarget) || shortcutModal}
       />
       <TooltipProvider delayDuration={300}>
         <div className="app-shell">
@@ -1347,7 +1372,7 @@ export default function App() {
                 </CollapsiblePanel>
               {left && <ResizableHandle aria-label={t("调整左侧栏宽度")} />}
               <ResizablePanel id="editor" minSize={300}>
-                <main className="editor-column" aria-busy={!!state.opening}>
+                <main className="editor-column" tabIndex={-1} ref={editorSurface} aria-busy={!!state.opening}>
                   {state.opening?.slow && work.operation !== "source" && (
                     <div className="editor-loading" role="status">
                       <Spinner />
