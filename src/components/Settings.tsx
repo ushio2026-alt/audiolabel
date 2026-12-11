@@ -473,6 +473,10 @@ export function Settings({
         onChange={(v) => changeEditor({ markers: v })}
       />
     ),
+    showOffscreenAnnotations: (
+      <Switch label={t("标注右边界显示视窗外条数")} checked={editor.showOffscreenAnnotations}
+        onChange={showOffscreenAnnotations => changeEditor({ showOffscreenAnnotations })} />
+    ),
     rulerSelection: (
       <Switch
         label={t("时间刻度轴显示选区")}

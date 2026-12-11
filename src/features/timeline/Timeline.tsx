@@ -1,4 +1,4 @@
-import { bindViewportGestures, defaultViewportPreferences, followPlayheadView, focusView, type ViewportPreferences } from "./viewport-navigation";
+import { bindViewportGestures, defaultViewportPreferences, followPlayheadView, focusView, revealAnnotationView, type ViewportPreferences } from "./viewport-navigation";
 import { SelectionActions } from "./SelectionActions";
 import { AnnotationBounds } from "./AnnotationBounds";
 import { ChannelLayout } from "./channel-layout";
@@ -13,6 +13,7 @@ import { RotateCcw } from "lucide-react";
 import { OutputMeters } from "./OutputMeters";
 import { labelFor } from "../templates/template-model";
 import type { Template } from "../../lib/contracts";
+import { markersInView } from "./marker-layout";
 import { MarkerOverlay } from "./MarkerOverlay";
 import { ListeningSession } from "./listening-session";
 import { ViewportAnalysis, overviewAnalysis } from "./viewport-analysis";
@@ -106,6 +107,7 @@ export type TimelineHandle = {
   stop: () => void;
   fit: () => void;
   zoomSelection: () => void;
+  revealAnnotation: (range: Range) => void;
   focusView: () => void;
   seek: (position: number) => void;
   seekRelative: (direction: number) => void;
@@ -148,6 +150,7 @@ export const Timeline = memo(function Timeline({
   snapReferences = true,
   markers,
   rulerSelection = true,
+  showOffscreenAnnotations = true,
   markerIcon,
   onViewChange,
   onWaveformVisibilityChange,
@@ -182,6 +185,7 @@ export const Timeline = memo(function Timeline({
   snapReferences?: boolean;
   markers: boolean;
   rulerSelection?: boolean;
+  showOffscreenAnnotations?: boolean;
   markerIcon?: import("../workbench/FileStatusIcon").CustomIconValue | null;
   onViewChange: (range: Range) => void;
   onWaveformVisibilityChange?: (visible: boolean) => void;
@@ -511,6 +515,7 @@ export const Timeline = memo(function Timeline({
         void transport.stop();
       },
       fit: () => setView([0, audio.duration]),
+      revealAnnotation: range => setView(current => revealAnnotationView(current, range, audio.duration)),
       zoomSelection: () => setView(constrainView(...selection, audio.duration)),
       focusView: focusCurrentView,
       seek,
@@ -532,22 +537,7 @@ export const Timeline = memo(function Timeline({
       references: selection && snapReferences ? referenceState.lines : [],
     });
   };
-  const visibleMarkers = useMemo(
-    () =>
-      rows
-        .map((row, index) => ({ row, index }))
-        .filter(
-          ({ row }) =>
-            Number(row.end_sec) >= view[0] && Number(row.start_sec) <= view[1],
-        )
-        .sort(
-          (a, b) =>
-            Number(a.row.start_sec) - Number(b.row.start_sec) ||
-            Number(a.row.end_sec) - Number(b.row.end_sec) ||
-            a.index - b.index,
-        ),
-    [rows, view],
-  );
+  const { visible: visibleMarkers, before, after } = useMemo(() => markersInView(rows, view), [rows, view]);
   const startX = Math.max(
       0,
       Math.min(1, fractionAt(currentSelection[0], view)),
@@ -951,6 +941,15 @@ export const Timeline = memo(function Timeline({
                 onEdit={onEdit}
                 onDelete={onDelete}
               />
+            )}
+            {markers && showOffscreenAnnotations && activeAnnotation !== null && (before > 0 || after > 0) &&
+              currentSelection[1] >= view[0] && currentSelection[0] <= view[1] && (
+              <div className="annotation-context-anchor" style={{ right: `${(1 - endX) * 100}%` }}>
+                <div className="annotation-context-counts" role="note" aria-label={t("视窗外的标注")}>
+                  {before > 0 && <span>{t("← 左侧 {0} 条", [before])}</span>}
+                  {after > 0 && <span>{t("右侧 {0} 条 →", [after])}</span>}
+                </div>
+              </div>
             )}
             {activeAnnotation !== null && onTimingChange && !referenceState.armed && (
               <AnnotationBounds key={activeAnnotation} range={currentSelection} view={view} duration={audio.duration}

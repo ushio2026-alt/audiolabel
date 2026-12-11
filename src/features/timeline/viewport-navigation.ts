@@ -30,6 +30,17 @@ export function followPlayheadView(view: Range, previous: number | null, positio
   return [left, left + width];
 }
 
+/** Keep a navigated annotation visible without zooming in on short selections. */
+export function revealAnnotationView(view: Range, selection: Range, duration: number): Range {
+  if (!selection.every(Number.isFinite) || selection[1] < selection[0]) return view;
+  const start = Math.max(0, Math.min(duration, selection[0]));
+  const end = Math.max(0, Math.min(duration, selection[1]));
+  if (start >= view[0] && end <= view[1]) return view;
+  const width = Math.max(view[1] - view[0], end - start);
+  const left = start - (width - (end - start)) / 2;
+  return constrainView(left, left + width, duration);
+}
+
 /** Focus changes only the viewport; selection and playback remain untouched. */
 export function focusView(view: Range, selection: Range, position: number, duration: number, preferences: ViewportPreferences): Range {
   if (selection.every(Number.isFinite) && selection[1] > selection[0]) {

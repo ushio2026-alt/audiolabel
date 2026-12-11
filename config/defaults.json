@@ -56,6 +56,7 @@
   "quickAnnotations": [],
   "editor": {
     "rulerSelection": true,
+    "showOffscreenAnnotations": true,
     "viewport": {
       "wheelZoom": "direct",
       "analysisDelayMs": 40,

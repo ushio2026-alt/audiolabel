@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { bindViewportGestures, defaultViewportPreferences, followPlayheadView, focusView, zoomAt } from "./viewport-navigation";
+import { bindViewportGestures, defaultViewportPreferences, followPlayheadView, focusView, revealAnnotationView, zoomAt } from "./viewport-navigation";
 import type { Range } from "./model";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -18,6 +18,14 @@ it("pages a zoomed viewport on playback crossings and loop restarts, respecting 
   expect(followPlayheadView([5, 7], 6.9, 7.3, 8)).toEqual([6, 8]);
   expect(followPlayheadView([6, 8], 7.9, 1, 8)).toEqual([1, 3]);
   expect(followPlayheadView([0, 2], 5.1, 5.2, 8)).toEqual([0, 2]);
+});
+it("reveals annotations across zoomed viewport edges and retains a fully visible range", () => {
+  const view: Range = [10, 20];
+  expect(revealAnnotationView(view, [10, 20], 60)).toBe(view);
+  expect(revealAnnotationView(view, [18, 22], 60)).toEqual([15, 25]);
+  expect(revealAnnotationView(view, [0, 1], 60)).toEqual([0, 10]);
+  expect(revealAnnotationView(view, [58, 60], 60)).toEqual([50, 60]);
+  expect(revealAnnotationView(view, [12, 48], 60)).toEqual([12, 48]);
 });
 it("prioritizes selections, clips padding independently and handles all cursor modes and endpoints", () => {
   const focus = (selection: Range, position: number, patch = {}) => focusView([10, 30], selection, position, 100, { ...defaultViewportPreferences, ...patch });

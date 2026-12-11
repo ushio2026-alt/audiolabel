@@ -7,6 +7,23 @@ export type PlacedMarker = Marker & {
   anchor: number;
 };
 export const markerLabel = (row: Row) => row.wake_word || "";
+/** Count only intervals completely outside the view, in the same pass as marker culling. */
+export function markersInView(rows: Row[], view: Range) {
+  const visible: Marker[] = [];
+  let before = 0;
+  let after = 0;
+  rows.forEach((row, index) => {
+    const start = Number(row.start_sec);
+    const end = Number(row.end_sec);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start > end) return;
+    if (end < view[0]) before++;
+    else if (start > view[1]) after++;
+    else visible.push({ row, index });
+  });
+  visible.sort((a, b) => Number(a.row.start_sec) - Number(b.row.start_sec) ||
+    Number(a.row.end_sec) - Number(b.row.end_sec) || a.index - b.index);
+  return { visible, before, after };
+}
 /** Stable identity cue for a label, independent of row order and file. */
 export function markerTone(row: Row, label = markerLabel(row)) {
   let hash = 7;

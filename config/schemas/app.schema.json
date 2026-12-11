@@ -519,6 +519,7 @@
             "playheadFocus": { "enum": ["start", "center", "end"] }
           }
         },
+        "showOffscreenAnnotations": { "type": "boolean" },
         "rulerSelection": {
           "type": "boolean"
         },

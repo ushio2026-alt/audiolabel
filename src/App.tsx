@@ -177,6 +177,7 @@ export default function App() {
     if (active) listening.update({ mutedChannels: 0, soloChannels: 0 });
   }, [active?.id, listening]);
   const tab = work.tabs.find((t) => t.id === work.activeId);
+  const [annotationNavigation, setAnnotationNavigation] = useState(0);
   const timeline = useRef<TimelineHandle>(null),
     monitoring = useRef<MonitoringHandle>(null);
   const [templatesOpen,setTemplatesOpen]=useState(false);
@@ -540,7 +541,13 @@ export default function App() {
     if (current < 0) next = delta === 1 ? 0 : last;
     else if (next < 0) next = last;
     else if (next > last) next = 0;
-    select(ordered[next].index);
+    const index = ordered[next].index;
+    select(index);
+    const currentState = session.getSnapshot();
+    if (currentState.selected === index) {
+      timeline.current?.revealAnnotation(currentState.selection);
+      setAnnotationNavigation(version => version + 1);
+    }
   };
   const exportWorkspace = async (scope: "saved" | "all" | "marked") => {
     if (!tab || locked || exportingAnnotations) return;
@@ -1543,6 +1550,7 @@ export default function App() {
                             snapReferences={snapReferences}
                             markers={markers}
                             markerIcon={boot.config.markerIcon}
+                            showOffscreenAnnotations={boot.config.editor?.showOffscreenAnnotations ?? true}
                             rulerSelection={boot.config.editor?.rulerSelection ?? true}
                             initialView={
                               tab?.activeId === active.id ? tab.view : undefined
@@ -1572,12 +1580,13 @@ export default function App() {
                             id="annotations"
                             panelRef={bottomPanel}
                             defaultSize={sizes.current.table}
-                            minSize={100}
+                            minSize={rows.length > 100 ? 144 : 100}
                             maxSize="45%"
                             onResize={(size) => { if (size.inPixels > 0) sizes.current.table = size.inPixels; }}
                           >
                             <div className="annotation-dock">
                               <AnnotationTable
+                                navigationVersion={annotationNavigation}
                                 onChooseTemplate={boot.templateBound === false ? () => setTemplatesOpen(true) : undefined}
                                 fileId={active?.id}
                                 onPreview={() => setPreviewOpen(true)}

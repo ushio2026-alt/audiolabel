@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layoutMarkers, markerTone, type Marker } from "./marker-layout";
+import { layoutMarkers, markersInView, markerTone, type Marker } from "./marker-layout";
 const marker = (
   index: number,
   start: number,
@@ -16,6 +16,14 @@ const layout = (
   selected: number | null = null,
 ) => layoutMarkers(markers, [0, 8], width, selected, measure, "标注");
 describe("floating annotation labels", () => {
+  it("counts only fully offscreen intervals and preserves the displayed markers' order", () => {
+    const rows = [[5, 6], [1, 2], [3, 3.5], [0, 1], [2, 3], [4, 5], [4.1, 5]]
+      .map(([start, end], i) => marker(i, start, end).row);
+    const result = markersInView(rows, [2, 4]);
+    expect([result.before, result.after]).toEqual([1, 2]);
+    expect(result.visible.map(m => m.index)).toEqual([1, 4, 2, 5]);
+    expect(markersInView(rows, [0, 6])).toMatchObject({ before: 0, after: 0 });
+  });
   it("keeps a short interval readable without changing its saved times", () => {
     const source = marker(0, 4.3, 4.39);
     const { labels } = layout([source]);

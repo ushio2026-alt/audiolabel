@@ -4,7 +4,7 @@ import {
   type Condition,
 } from "../statistics/statistics-session";
 import { t, useLocale } from "../../lib/i18n";
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Eye, Pencil, Plus, Trash2, X } from "lucide-react";
 import { AnnotationFilePreview } from "./AnnotationFilePreview";
 import { Button } from "../../components/ui/button";
@@ -33,6 +33,7 @@ export const AnnotationTable = memo(function AnnotationTable({
   timeDisplay = defaultTimeDisplay,
   template,
   selected,
+  navigationVersion = 0,
   disabled,
   canAdd,
   onSelect,
@@ -49,6 +50,7 @@ export const AnnotationTable = memo(function AnnotationTable({
   timeDisplay?: TimeDisplay;
   template: Template;
   selected: number | null;
+  navigationVersion?: number;
   disabled: boolean;
   canAdd: boolean;
   onSelect: (i: number) => void;
@@ -82,9 +84,26 @@ export const AnnotationTable = memo(function AnnotationTable({
   const [page, setPage] = useState(0);
   const [previewOpen, setPreviewOpen] = useState(false);
   const pages = Math.max(1, Math.ceil(rows.length / 100));
-  useEffect(() => {
+  const viewport = useRef<HTMLDivElement>(null);
+  const selectedRow = useRef<HTMLTableRowElement>(null);
+  useLayoutEffect(() => {
     if (selected !== null) setPage(Math.floor(selected / 100));
-  }, [fileId, selected]);
+  }, [fileId, selected, navigationVersion]);
+  useLayoutEffect(() => {
+    const scroller = viewport.current;
+    const row = selectedRow.current;
+    if (!scroller || !row || !scroller.clientHeight) return;
+    const top = scroller.getBoundingClientRect().top + scroller.clientTop;
+    const headerHeight = row.closest("table")?.tHead?.getBoundingClientRect().height ?? 0;
+    const bounds = row.getBoundingClientRect();
+    const visibleTop = top + headerHeight;
+    const visibleBottom = top + scroller.clientHeight;
+    if (bounds.top < visibleTop || bounds.height > visibleBottom - visibleTop) {
+      scroller.scrollTop += bounds.top - visibleTop;
+    } else if (bounds.bottom > visibleBottom) {
+      scroller.scrollTop += bounds.bottom - visibleBottom;
+    }
+  }, [fileId, page, selected, navigationVersion]);
   useEffect(() => {
     setPage((p) => Math.min(p, pages - 1));
   }, [pages]);
@@ -141,7 +160,7 @@ export const AnnotationTable = memo(function AnnotationTable({
           </>
         }
       >
-        <div className="table-scroll">
+        <div className="table-scroll" ref={viewport}>
           <Table>
             <TableHeader>
               <TableRow>
@@ -171,6 +190,7 @@ export const AnnotationTable = memo(function AnnotationTable({
                 return (
                   <TableRow
                     key={index}
+                    ref={selected === index ? selectedRow : undefined}
                     data-selected={selected === index}
                     onClick={e => { if (!disabled && e.detail < 2) onSelect(index); }}
                     onDoubleClick={() => { if (!disabled) onEdit(index); }}
