@@ -330,7 +330,11 @@ export default function App() {
     [workspace],
   );
   const select = useCallback((i: number) => session.select(i), [session]);
-  const toggleAnnotation = useCallback((i: number) => session.select(i, true), [session]);
+  const deselectOnRepeatClick = boot?.config.annotation?.deselectOnRepeatClick ?? false;
+  const selectClickedAnnotation = useCallback(
+    (i: number) => session.select(i, deselectOnRepeatClick),
+    [session, deselectOnRepeatClick],
+  );
   const edit = useCallback((i: number) => { session.select(i); session.beginEdit(i); }, [session]);
   const editTiming = useCallback((index: number, range: Range) => session.editTiming(index, range), [session]);
   const add = useCallback(() => session.beginEdit(), [session]);
@@ -1541,7 +1545,7 @@ export default function App() {
                             onTimingChange={editTiming}
                             onCancelTiming={() => session.cancelDraft()}
                             onSelection={selectTime}
-                            onSelect={toggleAnnotation}
+                            onSelect={selectClickedAnnotation}
                             onEdit={edit}
                             onDelete={(i) => {
                               select(i);
@@ -1581,7 +1585,7 @@ export default function App() {
                                 selected={selected}
                                 disabled={!canAnnotate}
                                 canAdd={canAddAnnotation}
-                                onSelect={toggleAnnotation}
+                                onSelect={selectClickedAnnotation}
                                 onEdit={edit}
                                 onAdd={add}
                                 onDelete={() => setDeleteConfirm(true)}

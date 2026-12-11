@@ -6,7 +6,7 @@ import App from "../../App";
 import { client } from "../../lib/desktop";
 import { defaults, makeRow } from "../../lib/annotation";
 
-it.each(["edit", "multichannel-edit", "channel-toggle", "mono-toggle", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
+it.each(["edit", "multichannel-edit", "channel-toggle", "repeat-click-enabled", "mono-toggle", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 300));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -39,6 +39,11 @@ it.each(["edit", "multichannel-edit", "channel-toggle", "mono-toggle", "reselect
     Object.defineProperty(e, "pointerId", { value:1 }); target.dispatchEvent(e);
   };
   const boot = await client.bootstrap();
+  if (mode === "repeat-click-enabled") {
+    vi.spyOn(client, "bootstrap").mockResolvedValue({
+      ...boot, config: { ...boot.config, annotation: { timePrecision: "milliseconds", ...boot.config.annotation, deselectOnRepeatClick: true } },
+    });
+  }
   const baseActivate = client.activateTemplate;
   client.activateTemplate = vi.fn(async () => ({ template: boot.template, bound: true }));
   const baseOpen = client.openAudio;
@@ -113,8 +118,17 @@ it.each(["edit", "multichannel-edit", "channel-toggle", "mono-toggle", "reselect
       await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="定位标注 1"]')!.click());
       expect(selected()).toEqual([true, true, true, true]);
       expect(host.querySelector<HTMLInputElement>('[aria-label="选区起点"]')!.value).toBe("1.000");
+      await act(async () => host.querySelector<HTMLButtonElement>(".marker-label")!.click());
+      await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="定位标注 1"]')!.click());
+      expect(host.querySelector(".marker-label")!.getAttribute("aria-pressed")).toBe("true");
+      expect(host.querySelector<HTMLInputElement>('[aria-label="选区终点"]')!.value).toBe("2.000");
+      expect(save).not.toHaveBeenCalled();
+      return;
+    }
+    if (mode === "repeat-click-enabled") {
       const rowButton = host.querySelector<HTMLButtonElement>('[aria-label="定位标注 1"]')!;
       const label = host.querySelector<HTMLButtonElement>(".marker-label")!;
+      await act(async () => rowButton.click());
       await act(async () => label.click());
       expect(rowButton.getAttribute("aria-pressed")).toBe("false");
       expect(host.querySelector(".ruler-selection")).toBeNull();

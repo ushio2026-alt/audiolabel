@@ -806,6 +806,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "deselectOnRepeatClick": { "type": "boolean", "default": false },
         "selectionChannel": {
           "type": "integer",
           "minimum": 1,

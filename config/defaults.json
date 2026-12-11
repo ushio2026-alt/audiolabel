@@ -42,6 +42,7 @@
   },
   "annotation": {
     "selectionChannel": 1,
+    "deselectOnRepeatClick": false,
     "quickSaveMode": "direct",
     "timePrecision": "milliseconds",
     "format": "txt",

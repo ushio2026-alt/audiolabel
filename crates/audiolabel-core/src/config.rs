@@ -884,6 +884,22 @@ mod tests {
     }
 
     #[test]
+    fn repeat_click_deselection_is_optional_and_persists() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.json");
+        let mut config = load_config(&path).unwrap();
+        assert_eq!(config["annotation"]["deselectOnRepeatClick"], false);
+        config["annotation"].as_object_mut().unwrap().remove("deselectOnRepeatClick");
+        validate_config(&config).unwrap();
+        for enabled in [true, false] {
+            config["annotation"]["deselectOnRepeatClick"] = enabled.into();
+            validate_config(&config).unwrap();
+            atomic_json(&path, &config).unwrap();
+            assert_eq!(load_config(&path).unwrap()["annotation"]["deselectOnRepeatClick"], enabled);
+        }
+    }
+
+    #[test]
     fn multichannel_annotation_and_dividers_round_trip() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("app.json");
