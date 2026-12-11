@@ -77,3 +77,13 @@ describe("floating annotation labels", () => {
     );
   });
 });
+
+it("reserves space for counts only on the selection and honors its width limit during collision detection", () => {
+  const markers = [marker(0, 1, 2), marker(1, 2.7, 3), marker(2, 7, 8)];
+  const plain = layout(markers, 600, 0);
+  const withCounts = layoutMarkers(markers, [0, 8], 600, 0, measure, "标注", 80, 160);
+  expect(plain.labels.map(m => m.index)).toEqual([0, 1, 2]);
+  expect(withCounts.labels.map(m => m.index)).toEqual([0, 2]);
+  expect(withCounts.labels[0].width).toBe(160);
+  expect(withCounts.labels[1].width).toBe(plain.labels[2].width);
+});

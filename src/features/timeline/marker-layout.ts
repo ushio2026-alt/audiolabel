@@ -1,5 +1,7 @@
 import type { Row } from "../../lib/contracts";
 import type { Range } from "./model";
+export type MarkerStyle = { opacity: number; radius: number; maxWidth: number };
+export const defaultMarkerStyle: MarkerStyle = { opacity: 100, radius: 5, maxWidth: 220 };
 export type Marker = { row: Row; index: number; label?: string };
 export type PlacedMarker = Marker & {
   left: number;
@@ -46,6 +48,8 @@ export function layoutMarkers(
   selected: number | null,
   measure: (text: string) => number,
   fallback: string,
+  selectedExtraWidth = 0,
+  maxWidth = defaultMarkerStyle.maxWidth,
 ) {
   const active = markers.find((m) => m.index === selected);
   const candidates = (
@@ -61,8 +65,8 @@ export function layoutMarkers(
       ),
     ),
     width: Math.min(
-      220,
-      Math.max(88, Math.ceil(measure(m.label ?? (markerLabel(m.row) || fallback))) + 62),
+      maxWidth,
+      Math.max(88, Math.ceil(measure(m.label ?? (markerLabel(m.row) || fallback))) + 62 + (m === active ? selectedExtraWidth : 0)),
     ),
   }));
   function place(reserve: number) {

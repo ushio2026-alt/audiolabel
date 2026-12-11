@@ -1,4 +1,5 @@
 import { defaultViewportPreferences } from "../timeline/viewport-navigation";
+import { defaultMarkerStyle } from "../timeline/marker-layout";
 import { defaultReferences } from "../timeline/reference-lines";
 import type { AppConfig } from "../../lib/contracts";
 import { defaultDisplay, defaultTimeDisplay } from "../timeline/display-model";
@@ -16,6 +17,9 @@ export const settingItems = [
   ["fileStatusIconSize", "appearance", "文件状态图标大小"],
   ["fileListContextRows", "appearance", "文件列表底部预留行数"],
   ["markerIcon", "appearance", "标注标签图标"],
+  ["markerOpacity", "appearance", "标签背景不透明度 / %"],
+  ["markerRadius", "appearance", "标签圆角 / px"],
+  ["markerMaxWidth", "appearance", "标签最大宽度 / px"],
   ["reducedMotion", "appearance", "减少动态效果"],
   ["leftWidth", "appearance", "左侧栏宽度 / px"],
   ["rightWidth", "appearance", "右侧栏宽度 / px"],
@@ -73,7 +77,8 @@ export const settingItems = [
   ["pauseOnAnnotationDialog", "audio", "打开新增标注窗口时暂停"],
   ["playheadColor", "audio", "播放头颜色"],
   ["selectionBoundaryColor", "audio", "选区边界颜色"],
-  ["showOffscreenAnnotations", "audio", "在标注右边界显示左右条数"],
+  ["showOffscreenAnnotations", "audio", "在标注标签内显示左右条数"],
+  ["annotationCountFormat", "audio", "条数提示格式"],
   ["annotationCountMode", "audio", "条数提示的显示时机"],
   ["rulerSelection", "audio", "时间刻度轴显示选区"],
   ["referenceLineColor", "audio", "分隔线颜色"],
@@ -124,8 +129,10 @@ export function editorDefaults(config: AppConfig) {
     markers: true,
     rulerSelection: true,
     showOffscreenAnnotations: true,
+    annotationCountFormat: "compact" as const,
     annotationCountMode: "offscreen" as const,
     ...config.editor,
+    markerStyle: { ...defaultMarkerStyle, ...config.editor?.markerStyle },
     viewport: { ...defaultViewportPreferences, ...config.editor?.viewport },
     references: { ...defaultReferences, ...config.editor?.references },
     display: { ...defaultDisplay, ...config.editor?.display },
@@ -189,7 +196,7 @@ export function settingsGroups(page: SettingsPage) {
 /** Dependent controls remain searchable; navigation targets their enabling setting. */
 export function settingPrerequisite(id: SettingId, config: AppConfig): SettingId | undefined {
   if (id === "autoSelectOrdinal" && !config.annotation?.autoSelectAnnotation) return "autoSelectAnnotation";
-  if (id === "annotationCountMode" && config.editor?.showOffscreenAnnotations === false) return "showOffscreenAnnotations";
+  if ((id === "annotationCountMode" || id === "annotationCountFormat") && config.editor?.showOffscreenAnnotations === false) return "showOffscreenAnnotations";
   const display = editorDefaults(config).display;
   if (id === "waveGridColor" && !display.waveGrid) return "waveGrid";
   if (id === "spectrumGridColor" && !display.spectrumGrid) return "spectrumGrid";

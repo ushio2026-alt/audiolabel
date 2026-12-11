@@ -57,6 +57,8 @@
   "editor": {
     "rulerSelection": true,
     "showOffscreenAnnotations": true,
+    "markerStyle": { "opacity": 100, "radius": 5, "maxWidth": 220 },
+    "annotationCountFormat": "compact",
     "annotationCountMode": "offscreen",
     "viewport": {
       "wheelZoom": "direct",

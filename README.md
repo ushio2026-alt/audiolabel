@@ -67,7 +67,7 @@ npm run package:windows
 
 - [产品结构与操作](docs/product/workspace.md) · [视觉规范](STYLE.md)
 - [模板契约](docs/design/configurable-annotation-templates.md) · [标注统计](docs/design/annotation-statistics.md) · [存储位置](docs/design/storage.md)
-- [功能范围](docs/design/feature-parity.md) · [实现与验证记录](docs/design/implementation.md) · [v0.0.11 发行说明](docs/releases/v0.0.11.md)
+- [功能范围](docs/design/feature-parity.md) · [实现与验证记录](docs/design/implementation.md) · [v0.0.12 发行说明](docs/releases/v0.0.12.md)
 
 ## Star History
 

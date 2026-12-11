@@ -59,7 +59,7 @@ Run packaging on the target platform. `npm run dev` is an in-memory browser demo
 - [Product layout](docs/product/workspace.md) · [Style](STYLE.md) · [Contributing](CONTRIBUTING.md)
 - [Templates](docs/design/configurable-annotation-templates.md) · [Statistics](docs/design/annotation-statistics.md) · [Storage](docs/design/storage.md)
 - [Feature scope](docs/design/feature-parity.md) · [Implementation and validation](docs/design/implementation.md)
-- [Build/release rules](packaging/README.md) · [v0.0.11 notes](docs/releases/v0.0.11.md)
+- [Build/release rules](packaging/README.md) · [v0.0.12 notes](docs/releases/v0.0.12.md)
 
 ## Star History
 

@@ -8,6 +8,8 @@ import { t, useLocale } from "../../lib/i18n";
 import { formatTime, type TimeDisplay } from "./display-model";
 import { fractionAt, type Range } from "./model";
 import {
+  defaultMarkerStyle,
+  type MarkerStyle,
   layoutMarkers,
   markerLabel,
   markerTone,
@@ -44,6 +46,11 @@ function MarkerIcon({
 export const MarkerOverlay = memo(function MarkerOverlay({
   markers,
   markerIcon,
+  markerStyle,
+  before = 0,
+  after = 0,
+  countFormat = "compact",
+  countScope = "offscreen",
   view,
   width,
   selected,
@@ -55,6 +62,11 @@ export const MarkerOverlay = memo(function MarkerOverlay({
   onDelete,
 }: {
   markers: Marker[];
+  markerStyle?: Partial<MarkerStyle>;
+  before?: number;
+  after?: number;
+  countFormat?: "compact" | "detailed";
+  countScope?: "offscreen" | "all";
   markerIcon?: CustomIconValue | null;
   view: Range;
   width: number;
@@ -71,18 +83,36 @@ export const MarkerOverlay = memo(function MarkerOverlay({
   const [open, setOpen] = useState(false),
     [page, setPage] = useState(0);
   const fallback = t("标注");
+  const countText = (n: number) => n > 99 ? "99+" : String(n);
+  const compact = [before && `←${countText(before)}`, after && `${countText(after)}→`].filter(Boolean).join(" ");
+  const detailed = (left: string, right: string) =>
+    [before && t("左侧{0}条", [left]), after && t("右侧{0}条", [right])].filter(Boolean).join(" · ");
+  const summary = countFormat === "compact" ? compact : detailed(countText(before), countText(after));
+  const description = summary && `${t(countScope === "all" ? "当前标注前后的条数" : "视窗外的标注")} · ${detailed(String(before), String(after))}`;
+  const { opacity, radius, maxWidth } = { ...defaultMarkerStyle, ...markerStyle };
   const layout = useMemo(() => {
     const context = document.createElement("canvas").getContext("2d");
     if (context) context.font = font;
-    return layoutMarkers(
+    const measure = (text: string) => context?.measureText(text).width ?? text.length * 13;
+    const extra = summary ? Math.ceil(measure(summary)) + 10 : 0;
+    const placed = layoutMarkers(
       markers,
       view,
       width,
       selected,
-      (text) => context?.measureText(text).width ?? text.length * 13,
+      measure,
       fallback,
+      extra,
+      maxWidth,
     );
-  }, [markers, view, width, selected, font, fallback]);
+    const active = placed.labels.find(m => m.index === selected);
+    // Reserve space for the icon, close button and the first few letters of the name.
+    const space = active ? active.width - 62 : 0;
+    const nameWidth = active ? measure(active.label || fallback) : 0;
+    const visibleCount = space >= extra + Math.min(42, nameWidth) ? summary
+      : space >= measure(compact) + 10 + Math.min(20, nameWidth) ? compact : "";
+    return { ...placed, visibleCount };
+  }, [markers, view, width, selected, font, fallback, maxWidth, summary, compact]);
   const pages = Math.max(1, Math.ceil(layout.hidden.length / 50));
   useEffect(() => {
     setPage(0);
@@ -97,6 +127,7 @@ export const MarkerOverlay = memo(function MarkerOverlay({
   return (
     <div
       className="marker-overlay"
+      style={{ "--marker-opacity": `${opacity}%`, "--marker-radius": `${radius}px` } as CSSProperties}
       onPointerDown={(e) => e.stopPropagation()}
       onPointerUp={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
@@ -142,6 +173,7 @@ export const MarkerOverlay = memo(function MarkerOverlay({
                 {label(m)}
                 <br />
                 {times(m)}
+                {m.index === selected && description && <><br />{description}</>}
               </>
             }
           >
@@ -149,6 +181,7 @@ export const MarkerOverlay = memo(function MarkerOverlay({
               variant="ghost"
               size="small"
               className="marker-label"
+              aria-description={m.index === selected && description || undefined}
               disabled={disabled}
               aria-pressed={selected === m.index}
               aria-label={`${t("选择标注 {0}", [m.index + 1])}：${label(m)}`}
@@ -157,6 +190,7 @@ export const MarkerOverlay = memo(function MarkerOverlay({
             >
               <MarkerIcon custom={markerIcon} marker={m} selected={selected === m.index} />
               <span>{label(m)}</span>
+              {m.index === selected && layout.visibleCount && <small className="marker-count">{layout.visibleCount}</small>}
             </Button>
           </Tooltip>
           <IconButton
@@ -204,7 +238,7 @@ export const MarkerOverlay = memo(function MarkerOverlay({
                   >
                     <MarkerIcon custom={markerIcon} marker={m} selected={selected === m.index} />
                     <span>{label(m)}</span>
-                    <small>{times(m)}</small>
+                    <small>{times(m)}{m.index === selected && description && ` · ${description}`}</small>
                   </Button>
                   <IconButton
                     className="marker-overflow-remove"

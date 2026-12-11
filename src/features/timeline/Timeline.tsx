@@ -13,7 +13,7 @@ import { RotateCcw } from "lucide-react";
 import { OutputMeters } from "./OutputMeters";
 import { labelFor } from "../templates/template-model";
 import type { Template } from "../../lib/contracts";
-import { markersInView } from "./marker-layout";
+import { markersInView, type MarkerStyle } from "./marker-layout";
 import { MarkerOverlay } from "./MarkerOverlay";
 import { ListeningSession } from "./listening-session";
 import { type OpeningSpectrum, ViewportAnalysis, overviewAnalysis } from "./viewport-analysis";
@@ -152,6 +152,8 @@ export const Timeline = memo(function Timeline({
   markers,
   rulerSelection = true,
   showOffscreenAnnotations = true,
+  markerStyle,
+  annotationCountFormat = "compact",
   annotationCountMode = "offscreen",
   markerIcon,
   onViewChange,
@@ -189,6 +191,8 @@ export const Timeline = memo(function Timeline({
   markers: boolean;
   rulerSelection?: boolean;
   showOffscreenAnnotations?: boolean;
+  markerStyle?: Partial<MarkerStyle>;
+  annotationCountFormat?: "compact" | "detailed";
   annotationCountMode?: "offscreen" | "all";
   markerIcon?: import("../workbench/FileStatusIcon").CustomIconValue | null;
   onViewChange: (range: Range) => void;
@@ -936,6 +940,11 @@ export const Timeline = memo(function Timeline({
             {markers && (
               <MarkerOverlay
                 markerIcon={markerIcon}
+                markerStyle={markerStyle}
+                before={showOffscreenAnnotations ? before : 0}
+                after={showOffscreenAnnotations ? after : 0}
+                countFormat={annotationCountFormat}
+                countScope={annotationCountMode}
                 markers={visibleMarkers.map((m) => ({
                   ...m,
                   ...(m.index === selected && (timingEditing || boundaryPreview) ? { row: { ...m.row, start_sec: String(currentSelection[0]), end_sec: String(currentSelection[1]) } } : {}),
@@ -951,15 +960,6 @@ export const Timeline = memo(function Timeline({
                 onEdit={onEdit}
                 onDelete={onDelete}
               />
-            )}
-            {markers && showOffscreenAnnotations && activeAnnotation !== null && (before > 0 || after > 0) &&
-              currentSelection[1] >= view[0] && currentSelection[0] <= view[1] && (
-              <div className="annotation-context-anchor" style={{ right: `${(1 - endX) * 100}%` }}>
-                <div className="annotation-context-counts" role="note" aria-label={t(annotationCountMode === "all" ? "当前标注前后的条数" : "视窗外的标注")}>
-                  {before > 0 && <span>{t("← 左侧 {0} 条", [before])}</span>}
-                  {after > 0 && <span>{t("右侧 {0} 条 →", [after])}</span>}
-                </div>
-              </div>
             )}
             {activeAnnotation !== null && onTimingChange && !referenceState.armed && (
               <AnnotationBounds key={activeAnnotation} range={currentSelection} view={view} duration={audio.duration}

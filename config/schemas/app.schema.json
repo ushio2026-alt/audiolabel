@@ -520,6 +520,16 @@
           }
         },
         "showOffscreenAnnotations": { "type": "boolean" },
+        "markerStyle": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "opacity": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "radius": { "type": "integer", "minimum": 0, "maximum": 14 },
+            "maxWidth": { "type": "integer", "minimum": 160, "maximum": 280 }
+          }
+        },
+        "annotationCountFormat": { "enum": ["compact", "detailed"] },
         "annotationCountMode": { "enum": ["offscreen", "all"] },
         "rulerSelection": {
           "type": "boolean"

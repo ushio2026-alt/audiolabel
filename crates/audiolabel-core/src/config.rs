@@ -968,6 +968,25 @@ mod tests {
     }
 
     #[test]
+    fn marker_preferences_accept_legacy_settings_and_persist_custom_styles() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("settings.json");
+        let mut value: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+        value["editor"] = serde_json::json!({"showOffscreenAnnotations": true});
+        validate_config(&value).unwrap();
+        value["editor"]["annotationCountFormat"] = "detailed".into();
+        value["editor"]["markerStyle"] = serde_json::json!({"opacity": 0, "radius": 14, "maxWidth": 160});
+        validate_config(&value).unwrap();
+        atomic_json(&path, &value).unwrap();
+        assert_eq!(load_or_create(&path, DEFAULT_CONFIG).unwrap(), value);
+        for (field, invalid) in [("opacity", 101), ("radius", -1), ("maxWidth", 281)] {
+            let mut invalid_config = value.clone();
+            invalid_config["editor"]["markerStyle"][field] = invalid.into();
+            assert!(validate_config(&invalid_config).is_err());
+        }
+    }
+
+    #[test]
     fn playback_and_time_preferences_round_trip_and_validate() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("settings.json");

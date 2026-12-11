@@ -1582,6 +1582,8 @@ export default function App() {
                             snapReferences={snapReferences}
                             markers={markers}
                             markerIcon={boot.config.markerIcon}
+                            markerStyle={boot.config.editor?.markerStyle}
+                            annotationCountFormat={boot.config.editor?.annotationCountFormat}
                             annotationCountMode={boot.config.editor?.annotationCountMode}
                             showOffscreenAnnotations={boot.config.editor?.showOffscreenAnnotations ?? true}
                             rulerSelection={boot.config.editor?.rulerSelection ?? true}
