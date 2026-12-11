@@ -82,6 +82,10 @@
     "auditionStart": "BracketLeft",
     "auditionEnd": "BracketRight",
     "analysisTools": "Shift+KeyR",
+    "auditionSettings": "Shift+KeyB",
+    "centerPlayhead": "Shift+KeyP",
+    "snapReferences": "Alt+Shift+KeyS",
+    "toggleAllChannels": "Shift+KeyA",
     "gainSettings": "Shift+KeyG",
     "focusView": "KeyV"
   },

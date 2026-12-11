@@ -32,7 +32,11 @@ export function Textarea({
   const input = useTextScroll(ref);
   return <textarea ref={input} className={`input textarea ${className}`} {...props} />;
 }
+function ActionKeys({ id }: { id: ActionId }) {
+  return <ShortcutKeys binding={useShortcut(id)} />;
+}
 export function Select({
+  shortcutId,
   label,
   descriptionId,
   required,
@@ -43,6 +47,7 @@ export function Select({
   disabled,
   trigger,
 }: {
+  shortcutId?: ActionId;
   trigger?: ReactNode;
   label: string;
   descriptionId?: string;
@@ -54,6 +59,7 @@ export function Select({
     value: string;
     label: string;
     icon?: ReactNode;
+    shortcutId?: ActionId;
   }[];
   disabled?: boolean;
 }) {
@@ -88,7 +94,7 @@ export function Select({
         {trigger && (
           <TooltipPrimitive.Portal>
             <TooltipPrimitive.Content className="tooltip" sideOffset={6}>
-              {label}
+              {label}{shortcutId && <ActionKeys id={shortcutId} />}
             </TooltipPrimitive.Content>
           </TooltipPrimitive.Portal>
         )}
@@ -110,6 +116,7 @@ export function Select({
                 <SelectPrimitive.ItemText>
                   {option.label}
                 </SelectPrimitive.ItemText>
+                {option.shortcutId && <ActionKeys id={option.shortcutId} />}
                 <SelectPrimitive.ItemIndicator className="menu-check">
                   <Check size={14} />
                 </SelectPrimitive.ItemIndicator>
@@ -504,6 +511,7 @@ export function PropertyGroup({
   );
 }
 export function Popover({
+  shortcutId,
   label,
   trigger,
   children,
@@ -512,6 +520,7 @@ export function Popover({
   onOpenChange,
 }: {
   label: string;
+  shortcutId?: ActionId;
   trigger: ReactNode;
   children: ReactNode;
   className?: string;
@@ -521,7 +530,7 @@ export function Popover({
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <PopoverPrimitive.Trigger asChild>
-        <IconButton size="small" label={label}>
+        <IconButton size="small" shortcutId={shortcutId} label={label}>
           {trigger}
         </IconButton>
       </PopoverPrimitive.Trigger>

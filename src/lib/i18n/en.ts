@@ -1,4 +1,10 @@
 export const english: Record<string, string> = {
+  "切换全部通道选择": "Toggle selection of all channels",
+  "调整选区起点和终点的试听时长。": "Set the audition duration around selection boundaries.",
+  "将当前播放头移到绘图视窗中央。": "Center the visible time range on the playhead.",
+  "切换拖选时对分隔线的吸附。": "Toggle snapping the selection to reference lines.",
+  "选中或取消选中当前文件的全部通道。": "Select or deselect every channel in the current file.",
+  "无法读取系统字体，可输入字体名称。": "Could not load installed fonts. You can type a family name.",
   "清除标记": "Clear marks",
   "自定义图片": "Custom images",
   "上传图片": "Upload image",

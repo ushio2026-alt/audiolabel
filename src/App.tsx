@@ -1012,6 +1012,9 @@ export default function App() {
         action: () => { timeline.current?.cancelDivider(); setTool("pan"); },
         disabled: !opened || timelineLocked,
       },
+      { id: "centerPlayhead", label: t("居中播放头"), action: () => timeline.current?.centerPlayhead(), disabled: !opened || timelineLocked },
+      { id: "snapReferences", label: t("选区吸附到分隔线"), checked: snapReferences, action: () => setSnapReferences(v => !v), disabled: !opened || timelineLocked },
+      { id: "toggleAllChannels", label: t("切换全部通道选择"), action: () => timeline.current?.toggleAllChannels(), disabled: !opened || opened.audio.channels < 2 || timelineLocked },
       { id: "resetCanvas", label: t("重置画布布局"), action: () => timeline.current?.resetCanvas(), disabled: !opened || timelineLocked },
       { id: "analysisTools", label: t("分析工具"), action: () => setAnalysisVersion(state.audioVersion), disabled: !opened || timelineLocked },
       {
@@ -1042,6 +1045,7 @@ export default function App() {
         action: () => monitoring.current?.rescanDevices(),
         disabled: !ready || !native,
       },
+      { id: "auditionSettings", label: t("边界精听设置"), action: () => timeline.current?.openAuditionSettings(), disabled: !opened || timelineLocked },
       { id: "gainSettings", label: t("输出增益设置"), action: () => monitoring.current?.openGain(), disabled: !opened || timelineLocked },
       {
         id: "gainUp",
@@ -1388,6 +1392,7 @@ export default function App() {
                         </HoverCard>
                         {opened.audio.channels > 1 && <div className="channel-controls-host" ref={setChannelControlsHost} />}
                         <IconButton
+                          shortcutId="bottom"
                           label={
                             bottom
                               ? t("收起标注信息表格")
@@ -1420,24 +1425,28 @@ export default function App() {
                           <span className="toolbar-separator" />
                           {[
                             {
+                              id: "selectTool" as const,
                               name: t("选择工具"),
                               icon: MousePointer2,
                               pressed: tool === "select",
                               action: () => { timeline.current?.cancelDivider(); setTool("select"); },
                             },
                             {
+                              id: "panTool" as const,
                               name: t("平移工具"),
                               icon: Hand,
                               pressed: tool === "pan",
                               action: () => { timeline.current?.cancelDivider(); setTool("pan"); },
                             },
                             {
+                              id: "snap" as const,
                               name: t("吸附工具"),
                               icon: Magnet,
                               pressed: snap,
                               action: () => preferences.change({ snap: !snap }),
                             },
                             {
+                              id: "markers" as const,
                               name: t("显示标注"),
                               icon: Tag,
                               pressed: markers,
@@ -1446,6 +1455,7 @@ export default function App() {
                           ].map((i) => (
                             <IconButton
                               key={i.name}
+                              shortcutId={i.id}
                               label={i.name}
                               aria-pressed={i.pressed}
                               onClick={i.action}
@@ -1457,7 +1467,7 @@ export default function App() {
                             items={[
                               { id: "addDivider", label: t("新增分隔线"), action: () => timeline.current?.addDivider() },
                               { id: "clearDividers", label: t("删除所有分隔线"), action: () => timeline.current?.clearDividers() },
-                              { label: t("选区吸附到分隔线"), separatorBefore: true, checked: snapReferences, action: () => setSnapReferences(value => !value) },
+                              { id: "snapReferences", label: t("选区吸附到分隔线"), separatorBefore: true, checked: snapReferences, action: () => setSnapReferences(value => !value) },
                             ]} />
                           <RmsControl key={state.audioVersion} open={analysisVersion === state.audioVersion}
                             onOpenChange={open => setAnalysisVersion(open ? state.audioVersion : undefined)} generation={timelineLocked ? undefined : opened.fileLevel?.generation}

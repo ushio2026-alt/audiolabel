@@ -97,7 +97,8 @@
   width: 100%;
 }
 .input:focus,
-.select-trigger:focus {
+:root[data-focus-origin="keyboard"] .select-trigger:focus,
+.select-trigger[aria-expanded="true"] {
   border-color: var(--accent);
 }
 .input:disabled {

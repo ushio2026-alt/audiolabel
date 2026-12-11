@@ -177,6 +177,10 @@
           "maxLength": 256
         },
         "analysisTools": { "type": "string", "maxLength": 256 },
+        "auditionSettings": { "type": "string", "maxLength": 256 },
+        "centerPlayhead": { "type": "string", "maxLength": 256 },
+        "snapReferences": { "type": "string", "maxLength": 256 },
+        "toggleAllChannels": { "type": "string", "maxLength": 256 },
         "gainSettings": { "type": "string", "maxLength": 256 },
         "focusView": {
           "type": "string",

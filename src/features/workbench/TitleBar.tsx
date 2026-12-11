@@ -53,7 +53,7 @@ export function TitleBar({
 }) {
   const mac = platform === "macos";
   const action = (
-    name: "minimize" | "toggleMaximize" | "close" | "startDragging",
+    name: "minimize" | "toggleMaximize" | "close",
   ) => {
     if (native)
       void getCurrentWindow()
@@ -95,13 +95,7 @@ export function TitleBar({
           <Menubar menus={menus} />
         </>
       )}
-      <div
-        className="titlebar-drag"
-        onPointerDown={(e) => {
-          if (e.button === 0 && e.detail !== 2) action("startDragging");
-        }}
-        onDoubleClick={() => action("toggleMaximize")}
-      />
+      <div className="titlebar-drag" data-tauri-drag-region />
       <IconButton
         shortcutId="search"
         label={t("搜索文件与命令…")}
@@ -155,7 +149,7 @@ export function TitleBar({
           >
             <Square />
           </IconButton>
-          <IconButton label={t("关闭窗口")} onClick={() => action("close")}>
+          <IconButton shortcutId="closeWindow" label={t("关闭窗口")} onClick={() => action("close")}>
             <X />
           </IconButton>
         </div>

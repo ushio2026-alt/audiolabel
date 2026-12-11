@@ -718,7 +718,7 @@ pub(crate) fn normalize_loaded_config(mut value: Value) -> Result<Value> {
     // Preserve explicit user bindings and quick-annotation sequences when adding defaults.
     // Only implicit defaults are disabled; intentional conflicts still fail validation.
     let platform: Value = serde_json::from_str(SHORTCUT_DEFAULTS)?;
-    for action in ["focusView", "selectTool", "analysisTools", "gainSettings"] {
+    for action in ["focusView", "selectTool", "analysisTools", "gainSettings", "auditionSettings", "centerPlayhead", "snapReferences", "toggleAllChannels"] {
         if value["shortcuts"].get(action).is_some() { continue; }
         let binding = normalize_shortcut(platform["bindings"][action].as_str().unwrap()).unwrap();
         let conflict = value["shortcuts"].as_object().into_iter().flat_map(|map| map.values())

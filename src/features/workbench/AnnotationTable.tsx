@@ -187,6 +187,7 @@ export const AnnotationTable = memo(function AnnotationTable({
                         {index + 1}
                       </Button>
                       <IconButton
+                        shortcutId={selected === index ? "edit" : undefined}
                         label={t("编辑标注 {0}", [index + 1])}
                         disabled={disabled}
                         onClick={(e) => {

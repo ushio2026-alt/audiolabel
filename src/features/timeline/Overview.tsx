@@ -11,13 +11,13 @@ export function Overview({
   view,
   onChange,
   selection,
-  position,
+  onCenterPlayhead,
 }: {
   audio: AudioSnapshot;
   view: Range;
   onChange: (view: Range) => void;
   selection: Range;
-  position: number;
+  onCenterPlayhead: () => void;
 }) {
   const host = useRef<HTMLDivElement>(null),
     anchor = useRef<{
@@ -97,9 +97,9 @@ export function Overview({
       </div>
       <div className="overview-actions">
         <Dropdown label={t("导航视图菜单")} icon={<Menu size={13} />} items={[
-          { label: t("显示完整音频"), action: () => onChange([0, audio.duration]) },
-          { label: t("缩放到选区"), disabled: selection[1] <= selection[0], action: () => onChange(constrainView(...selection, audio.duration)) },
-          { label: t("居中播放头"), action: () => shift(position - (view[0] + view[1]) / 2) },
+          { id: "fit", label: t("显示完整音频"), action: () => onChange([0, audio.duration]) },
+          { id: "zoomSelection", label: t("缩放到选区"), disabled: selection[1] <= selection[0], action: () => onChange(constrainView(...selection, audio.duration)) },
+          { id: "centerPlayhead", label: t("居中播放头"), action: onCenterPlayhead },
         ]} />
       </div>
     </div>

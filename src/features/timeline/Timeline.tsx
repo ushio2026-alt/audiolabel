@@ -95,6 +95,9 @@ export type TimelineHandle = {
   clearDividers: () => void;
   cancelDivider: () => boolean;
   resetCanvas: () => void;
+  centerPlayhead: () => void;
+  toggleAllChannels: () => void;
+  openAuditionSettings: () => void;
   openTimeSettings: () => void;
   getPosition: () => number;
   toggleLoop: () => void;
@@ -252,6 +255,7 @@ export const Timeline = memo(function Timeline({
     error: playError,
   } = useSyncExternalStore(transport.subscribe, transport.getSnapshot);
   const [loop, setLoop] = useState(false);
+  const [auditionSettingsOpen, setAuditionSettingsOpen] = useState(false);
   const [boundaryPadding, setBoundaryPadding] = useState("0.25");
   transport.loop = loop;
   transport.pauseOnSelectionChange = playbackPreferences.pauseOnSelectionChange;
@@ -283,10 +287,10 @@ export const Timeline = memo(function Timeline({
     channelSelectionRef.current = channels;
     setPreviewChannels(channels);
   };
-  const toggleAllChannels = () => {
+  const toggleAllChannels = useCallback(() => {
     void transport.stop(false);
     onChannelsChange(committedChannels.length === audio.channels ? [] : Array.from({ length: audio.channels }, (_, i) => i), fileId);
-  };
+  }, [transport, onChannelsChange, committedChannels, audio.channels, fileId]);
   const toggleWholeTrack = (index: number) => {
     void transport.stop(false);
     const previous = wholeTracks ? committedChannels : [];
@@ -467,6 +471,12 @@ export const Timeline = memo(function Timeline({
     navigation.current = binding;
     return () => { binding.dispose(); navigation.current = null; };
   }, [audio.duration, disabled, applyView, viewportPreferences.wheelZoom]);
+  const centerPlayhead = useCallback(() => {
+    setView(current => {
+      const halfWidth = (current[1] - current[0]) / 2;
+      return constrainView(position - halfWidth, position + halfWidth, audio.duration);
+    });
+  }, [setView, position, audio.duration]);
   const resetCanvas = useCallback(() => {
     cancelInteraction();
     setView([...openingView.current]);
@@ -487,6 +497,9 @@ export const Timeline = memo(function Timeline({
       clearDividers: references.clear,
       cancelDivider: references.cancel,
       resetCanvas,
+      centerPlayhead,
+      toggleAllChannels,
+      openAuditionSettings: () => setAuditionSettingsOpen(true),
       openTimeSettings: () => setTimeSettingsOpen(true),
       getPosition: () => position,
       toggleLoop: () => setLoop((v) => !v),
@@ -509,7 +522,7 @@ export const Timeline = memo(function Timeline({
           setAmplitudeZoom((v) => Math.max(0.25, Math.min(8, v * factor)));
       },
     }),
-    [play, transport, selection, audio.duration, seek, position, view, hasWaveform, resetCanvas, references, disabled, boundaryPadding, focusCurrentView, setView],
+    [play, transport, selection, audio.duration, seek, position, view, hasWaveform, resetCanvas, references, disabled, boundaryPadding, focusCurrentView, centerPlayhead, toggleAllChannels, setView],
   );
   const pointerTime = (x: number, selection = false) => {
     const bounds = plot.current!.getBoundingClientRect();
@@ -568,11 +581,12 @@ export const Timeline = memo(function Timeline({
         view={view}
         onChange={setView}
         selection={selection}
-        position={position}
+        onCenterPlayhead={centerPlayhead}
       />
       <div className="ruler-row">
         <div className="ruler-settings">
           <Popover
+            shortcutId="timeSettings"
             label={t("时间格式与刻度设置")}
             open={timeSettingsOpen}
             onOpenChange={setTimeSettingsOpen}
@@ -1029,7 +1043,7 @@ export const Timeline = memo(function Timeline({
         <div className="transport-group" role="group" aria-label={t("边界精听")}>
           <IconButton label={t("试听选区起点")} shortcutId="auditionStart" disabled={disabled || selection[1] <= selection[0]} onClick={() => void transport.audition(selection, "start", Number(boundaryPadding), channelSelectionRef.current)}><ArrowLeftFromLine size={15} /></IconButton>
           <IconButton label={t("试听选区终点")} shortcutId="auditionEnd" disabled={disabled || selection[1] <= selection[0]} onClick={() => void transport.audition(selection, "end", Number(boundaryPadding), channelSelectionRef.current)}><ArrowRightFromLine size={15} /></IconButton>
-          <Popover label={t("边界精听设置")} trigger={<Headphones size={15} />} className="boundary-audition">
+          <Popover shortcutId="auditionSettings" open={auditionSettingsOpen} onOpenChange={setAuditionSettingsOpen} label={t("边界精听设置")} trigger={<Headphones size={15} />} className="boundary-audition">
             <p>{t("试听选区边界前后，不改变选区。循环使用工具栏的循环开关。")}</p>
             <label>{t("边界前后各")}<Select label={t("精听范围")} value={boundaryPadding} onChange={setBoundaryPadding} options={[
               { value: "0.1", label: "100 ms" }, { value: "0.25", label: "250 ms" },
