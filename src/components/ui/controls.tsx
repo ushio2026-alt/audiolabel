@@ -638,11 +638,13 @@ export function TabStrip({
 export function Tooltip({
   content,
   children,
+  side,
   open,
   onOpenChange,
 }: {
   content: ReactNode;
   children: ReactNode;
+  side?: ComponentProps<typeof TooltipPrimitive.Content>["side"];
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
@@ -650,7 +652,7 @@ export function Tooltip({
     <TooltipPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
-        <TooltipPrimitive.Content className="tooltip" sideOffset={6}>
+        <TooltipPrimitive.Content className="tooltip" side={side} sideOffset={6}>
           {content}
           <TooltipPrimitive.Arrow />
         </TooltipPrimitive.Content>

@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Tooltip } from "../../components/ui/controls";
 import { t } from "../../lib/i18n";
 import { fractionAt, type Range } from "./model";
 import { moveAnnotationBoundary } from "./annotation-boundary";
@@ -10,6 +11,7 @@ export function AnnotationBounds({ range, view, duration, sampleRate, minimumMs,
   onPreview: (range: Range | null) => void; onChange: (range: Range) => void; onStart: () => void; onCancel: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null), drag = useRef<Drag | null>(null), frame = useRef<number | undefined>(undefined);
+  const [tipEdge, setTipEdge] = useState<0 | 1 | null>(null);
   const callbacks = useRef({ onPreview, onChange, onStart }); callbacks.current = { onPreview, onChange, onStart };
   const clear = () => {
     const previous = drag.current; drag.current = null;
@@ -33,14 +35,20 @@ export function AnnotationBounds({ range, view, duration, sampleRate, minimumMs,
       const fraction = fractionAt(range[edge], view);
       if (fraction < 0 || fraction > 1) return null;
       const label = t(edge === 0 ? "拖动标注起点" : "拖动标注终点");
-      return <div key={edge} role="slider" data-annotation-boundary="true" tabIndex={disabled ? -1 : 0} aria-disabled={disabled} aria-label={label}
+      return <Tooltip key={edge} side={edge === 0 ? "left" : "right"} content={t("拖动调整时间；方向键微调，Shift 加速。松开后可试听，再保存或取消。")}
+        open={!disabled && tipEdge === edge}
+        onOpenChange={open => {
+          if (open && !drag.current) setTipEdge(edge);
+          if (!open) setTipEdge(current => current === edge ? null : current);
+        }}>
+        <div role="slider" data-annotation-boundary="true" tabIndex={disabled ? -1 : 0} aria-disabled={disabled} aria-label={label}
         aria-valuenow={range[edge]} aria-valuemin={edge === 0 ? 0 : range[0] + minimumMs / 1000}
         aria-valuemax={edge === 0 ? range[1] - minimumMs / 1000 : duration} aria-valuetext={`${range[edge].toFixed(3)} s`}
         className="annotation-boundary-handle" data-edge={edge} style={{ left: `${fraction * 100}%` }}
-        title={t("拖动调整时间；方向键微调，Shift 加速。松开后可试听，再保存或取消。")}
         onPointerDown={e => {
           e.stopPropagation(); if (disabled || e.button !== 0) return; e.preventDefault(); clear();
           e.currentTarget.focus({ preventScroll: true });
+          setTipEdge(null);
           const bounds = root.current!.getBoundingClientRect(); if (!bounds.width) return;
           drag.current = { pointer: e.pointerId, edge, x: e.clientX, left: bounds.left, width: bounds.width, range, view, moved: false, latest: range, target: e.currentTarget };
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -53,13 +61,15 @@ export function AnnotationBounds({ range, view, duration, sampleRate, minimumMs,
         }}
         onPointerCancel={clear} onLostPointerCapture={() => { if (drag.current) clear(); }}
         onKeyDown={e => {
+          if (e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
           if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); if (drag.current) clear(); else onCancel(); return; }
           if (disabled || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
           e.stopPropagation(); e.preventDefault();
           const time = e.key === "Home" ? 0 : e.key === "End" ? duration : range[edge] + (e.key === "ArrowLeft" ? -1 : 1) * Math.max(1 / sampleRate, e.shiftKey ? .01 : .001);
           const next = moveAnnotationBoundary(range, edge, time, duration, sampleRate, minimumMs);
           if (next[0] !== range[0] || next[1] !== range[1]) { callbacks.current.onStart(); callbacks.current.onChange(next); }
-        }}><span aria-hidden="true" /></div>;
+        }}><span aria-hidden="true" /></div>
+      </Tooltip>;
     })}
   </div>;
 }
