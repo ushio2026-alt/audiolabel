@@ -115,6 +115,7 @@ it.each(["edit", "multichannel-edit", "channel-toggle", "repeat-click-enabled", 
       expect(host.querySelector(".playhead")).toBeTruthy();
       await act(async () => channel(2).click());
       expect(host.querySelector(".ruler-selection")).toBeNull();
+      expect(host.querySelector(".track-selection-layer")).toBeNull();
       await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="定位标注 1"]')!.click());
       expect(selected()).toEqual([true, true, true, true]);
       expect(host.querySelector<HTMLInputElement>('[aria-label="选区起点"]')!.value).toBe("1.000");
@@ -122,6 +123,19 @@ it.each(["edit", "multichannel-edit", "channel-toggle", "repeat-click-enabled", 
       await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="定位标注 1"]')!.click());
       expect(host.querySelector(".marker-label")!.getAttribute("aria-pressed")).toBe("true");
       expect(host.querySelector<HTMLInputElement>('[aria-label="选区终点"]')!.value).toBe("2.000");
+      await act(async () => all().click());
+      expect(selected()).toEqual([false, false, false, false]);
+      expect(host.querySelector(".marker-label")!.getAttribute("aria-pressed")).toBe("true");
+      expect(host.querySelector('[aria-label="拖动标注起点"]')).toBeTruthy();
+      expect(host.querySelector(".ruler-selection")).toBeNull();
+      for (const lane of lanes) {
+        const placeholder = lane.querySelector<HTMLElement>(".inactive-selection");
+        expect(placeholder?.style.left).toBe("12.5%");
+        expect(placeholder?.style.width).toBe("12.5%");
+      }
+      await act(async () => channel(2).click());
+      expect(host.querySelectorAll(".inactive-selection")).toHaveLength(3);
+      expect(host.querySelector(".ruler-selection")).toBeTruthy();
       expect(save).not.toHaveBeenCalled();
       return;
     }

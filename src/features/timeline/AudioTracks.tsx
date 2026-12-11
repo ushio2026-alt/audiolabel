@@ -148,7 +148,7 @@ export const AudioTracks = memo(function AudioTracks({
   channelOrder,
   channelModes,
   selectedChannels,
-  indicateInactive = true,
+  indicateInactive = selectedChannels.length > 0,
   selection,
   controls,
   viewportHeight,
@@ -271,7 +271,7 @@ export const AudioTracks = memo(function AudioTracks({
               )}
             </div>
             {selection[1] > selection[0] &&
-              selectedChannels.length > 0 && (indicateInactive || selectedChannels.includes(index)) && (
+              (indicateInactive || selectedChannels.includes(index)) && (
                 <div className="track-selection-layer">
                   <div
                     className={selectedChannels.includes(index) ? "time-selection" : "time-selection inactive-selection"}
