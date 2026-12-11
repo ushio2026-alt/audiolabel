@@ -1,5 +1,4 @@
 import { ShortcutSequence } from "./sequence";
-import { handledNatively } from "./native-accelerators";
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { actions, type ActionId } from "./actions";
 import {
@@ -102,10 +101,9 @@ export function KeyboardActions({
       );
       if (result.handled) {
         e.preventDefault();
-        if (!handledNatively(binding)) {
-          if (result.action)
-            items.find((i) => i.id === result.action)?.action();
-        }
+        // AppKit may pass a registered menu chord through to WKWebView. Once
+        // delivered here, cancel its default action and run the web command.
+        if (result.action) items.find(i => i.id === result.action)?.action();
       }
     };
     window.addEventListener("keydown", key);

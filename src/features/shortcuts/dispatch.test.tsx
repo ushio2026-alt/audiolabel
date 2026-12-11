@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { KeyboardActions, ShortcutProvider } from "./ShortcutContext";
 import { actions } from "./actions";
 import { normalizeBinding, type Bindings } from "./shortcuts";
-import { replaceNativeAccelerators, nativeAccelerator, sequenceChords } from "./native-accelerators";
+import { nativeAccelerator, sequenceChords } from "./native-accelerators";
 import { ReferenceLines } from "../timeline/reference-lines";
 import macos from "../../../config/shortcuts/macos.json";
 import windows from "../../../config/shortcuts/windows.json";
@@ -15,9 +15,8 @@ let root: Root, host: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
-  replaceNativeAccelerators([]);
 });
-afterEach(() => { act(() => root.unmount()); host.remove(); replaceNativeAccelerators([]); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { act(() => root.unmount()); host.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 function key(binding: string, target: EventTarget = document.body, extra: KeyboardEventInit = {}) {
   const parts = binding.split("+");
   const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, code: parts.at(-1),
@@ -60,8 +59,6 @@ for (const [platform, defaults] of Object.entries({ macos, windows, linux })) {
 it("D arms placement through desktop dispatch and the clear shortcut clears actual reference state", () => {
   const references = new ReferenceLines();
   const bindings = macos.bindings;
-  const nativeBindings = Object.values(bindings).filter(binding => !!binding && !!nativeAccelerator(binding));
-  replaceNativeAccelerators(nativeBindings);
   act(() => root.render(<ShortcutProvider bindings={bindings}><KeyboardActions blocked={false} items={[
     { id: "addDivider", label: "Add", action: references.arm },
     { id: "clearDividers", label: "Clear", action: references.clear },
@@ -80,11 +77,6 @@ it("does not run commands from text fields, menus, IME, repeat or blocked state"
   key('KeyD', document.body, { isComposing: true }); key('KeyD', document.body, { repeat: true });
   expect(calls).toEqual([]);
   const blocked = mount(macos.bindings, { blocked: true }); key('KeyD'); expect(blocked).toEqual([]);
-});
-it("retains native command ownership exactly once while keys and sequences stay web-owned", () => {
-  const calls = mount(macos.bindings);
-  replaceNativeAccelerators(['Meta+KeyO']); key('Meta+KeyO'); expect(calls).toEqual([]);
-  replaceNativeAccelerators([]); key('Meta+KeyO'); expect(calls).toEqual(['openFile']);
 });
 it("runs a four-step custom action only after completion; resets on focus, pointer and timeout", () => {
   vi.useFakeTimers({ toFake: ['performance'] });

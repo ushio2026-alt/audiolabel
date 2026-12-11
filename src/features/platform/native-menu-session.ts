@@ -2,7 +2,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { errorText } from "../../lib/desktop";
 import { LatestRequest } from "../timeline/model";
-import { replaceNativeAccelerators } from "../shortcuts/native-accelerators";
 
 export type NativeMenuNode = {
   id: string;
@@ -17,7 +16,6 @@ export type NativeMenuEvent = { owner: string; revision: number; id: string };
 export type NativeMenuSnapshot = {
   nodes: NativeMenuNode[];
   actions: Map<string, () => void>;
-  accelerators: string[];
 };
 export type NativeMenuBridge = {
   listen: (receive: (event: NativeMenuEvent) => void) => Promise<() => void | Promise<void>>;
@@ -63,7 +61,6 @@ export class NativeMenuSession {
     this.queue.request(next, result => {
       if (result instanceof Error) { this.fail(result.message); return; }
       this.installed = next;
-      replaceNativeAccelerators(next.accelerators);
     });
   }
   async dispose() {
@@ -71,7 +68,6 @@ export class NativeMenuSession {
     this.disposed = true;
     this.queue.cancel();
     this.installed = undefined;
-    replaceNativeAccelerators([]);
     try {
       const unlisten = await this.ready;
       try { await unlisten(); } catch (error) { this.fail(errorText(error)); }

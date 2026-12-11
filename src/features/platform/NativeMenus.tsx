@@ -107,9 +107,7 @@ export function NativeMenus({
         ...buildItems(menu.items, () => actions.current[index]?.items ?? [], `menu.${index}`),
       ] })),
     ];
-    session.current.update({ nodes, actions: callbacks, accelerators: editing ? [] : leaves
-      .filter(item => !item.disabled && item.shortcut && nativeAccelerator(item.shortcut, sequenceSteps))
-      .map(item => item.shortcut!) });
+    session.current.update({ nodes, actions: callbacks });
   }, [structure, platform, editing]);
   return null;
 }

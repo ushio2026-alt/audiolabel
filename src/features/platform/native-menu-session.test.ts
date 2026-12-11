@@ -4,7 +4,7 @@ function setup(){
  let receive:(event:NativeMenuEvent)=>void=()=>{};
  const unlisten=vi.fn();const bridge:NativeMenuBridge={listen:vi.fn(async handler=>{receive=handler;return unlisten;}),update:vi.fn(async()=>{}),clear:vi.fn(async()=>{})};
  const fail=vi.fn();const session=new NativeMenuSession(bridge,fail);
- const snapshot=(action=vi.fn()):NativeMenuSnapshot=>({nodes:[],actions:new Map([['action',action]]),accelerators:[]});
+ const snapshot=(action=vi.fn()):NativeMenuSnapshot=>({nodes:[],actions:new Map([['action',action]])});
  const flush=async()=>{for(let i=0;i<15;i++)await Promise.resolve();};
  const event=()=>{const [owner,revision]=vi.mocked(bridge.update).mock.calls.at(-1)!;return {owner,revision,id:'action'};};
  return {session,bridge,fail,unlisten,snapshot,flush,event,receive:(event:NativeMenuEvent)=>receive(event)};
