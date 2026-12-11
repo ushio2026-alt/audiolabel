@@ -17,7 +17,7 @@
     "edit": "KeyE",
     "duplicate": "Meta+KeyD",
     "split": "Meta+KeyI",
-    "delete": "Delete",
+    "delete": "Backspace",
     "selectAll": "Meta+Shift+KeyA",
     "clearSelection": "Escape",
     "waveform": "Alt+Digit1",

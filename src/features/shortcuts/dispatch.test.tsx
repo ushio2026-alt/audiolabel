@@ -115,5 +115,43 @@ it('preserves ordinary button Enter and Space activation instead of dispatching 
   const button = document.createElement('button'); document.body.append(button);
   expect(key('Enter', button).defaultPrevented).toBe(false);
   expect(key('Space', button).defaultPrevented).toBe(false);
-  expect(calls).toEqual([]); button.remove();
+  expect(calls).toEqual([]);
+  key('Shift+Space', button); expect(calls).toEqual(['pause']);
+  button.remove();
+});
+
+it("completes a sequence across workbench renders using the latest enabled action", () => {
+  const bindings = { ...macos.bindings, analysisTools: "Control+Shift+KeyJ KeyW Alt+KeyJ" };
+  const first = mount(bindings);
+  key("Control+Shift+KeyJ");
+  key("KeyW");
+  const current = mount({ ...bindings });
+  key("Alt+KeyJ");
+  expect(first).toEqual([]);
+  expect(current).toEqual(["analysisTools"]);
+});
+
+it("uses the Mac backward-delete key to request annotation deletion outside an editor", () => {
+  const calls = mount(macos.bindings);
+  const input = document.createElement("input");
+  host.append(input);
+  key("Backspace", input);
+  expect(calls).toEqual([]);
+  key("Backspace");
+  expect(calls).toEqual(["delete"]);
+});
+
+it("allows a plain second step after a template shortcut prefix in a text field", () => {
+  const calls = mount({ ...macos.bindings, saveTemplate: "Meta+KeyJ KeyW" }, { scope: ".template-dialog" });
+  const dialog = document.createElement("div");
+  dialog.setAttribute("role", "dialog");
+  dialog.className = "template-dialog";
+  const input = dialog.appendChild(document.createElement("input"));
+  host.append(dialog);
+  key("Meta+KeyJ", input);
+  expect(key("KeyD", input).defaultPrevented).toBe(false);
+  expect(calls).toEqual([]);
+  key("Meta+KeyJ", input);
+  expect(key("KeyW", input).defaultPrevented).toBe(true);
+  expect(calls).toEqual(["saveTemplate"]);
 });

@@ -1,6 +1,6 @@
 import { ShortcutSequence } from "./sequence";
 import { handledNatively } from "./native-accelerators";
-import { createContext, useContext, useEffect, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, type ReactNode } from "react";
 import { actions, type ActionId } from "./actions";
 import {
   captureBinding,
@@ -39,8 +39,10 @@ export function KeyboardActions({
   scope?: string;
 }) {
   const bindings = useContext(Context);
+  // Renders replace menu callbacks even when the user is partway through a sequence.
+  const bindingKey = JSON.stringify(bindings);
+  const sequence = useMemo(() => new ShortcutSequence(), [bindingKey, scope, blocked]);
   useEffect(() => {
-    const sequence = new ShortcutSequence();
     const reset = () => sequence.reset();
     const key = (e: KeyboardEvent) => {
       if (blocked || e.isComposing || e.defaultPrevented) {
@@ -53,21 +55,21 @@ export function KeyboardActions({
       }
       if (scope && (!(e.target instanceof Element) ||
         !e.target.closest('[role="dialog"]')?.matches(scope))) return;
-      if (
-        e.target instanceof Element &&
-        e.target.closest(
-          scope
-            ? 'input,textarea,select,[role="combobox"],[role="slider"]:not([data-annotation-boundary]),[role="menu"],[contenteditable="true"]'
-            : 'input,textarea,select,[role="combobox"],[role="slider"]:not([data-annotation-boundary]),[role="dialog"],[role="menu"],[contenteditable="true"]',
-        )
-        && !(scope && (e.ctrlKey || e.metaKey))
-      )
-        return;
+      const editing = e.target instanceof Element && !!e.target.closest(
+        scope
+          ? 'input,textarea,select,[role="combobox"],[role="slider"]:not([data-annotation-boundary]),[role="menu"],[contenteditable="true"]'
+          : 'input,textarea,select,[role="combobox"],[role="slider"]:not([data-annotation-boundary]),[role="dialog"],[role="menu"],[contenteditable="true"]',
+      );
+      // In a template text field, a Cmd/Ctrl prefix may be followed by plain keys.
+      // A mismatched continuation must go back to ordinary text entry.
+      const continuationOnly = editing && !e.ctrlKey && !e.metaKey;
+      if (editing && (!scope || (continuationOnly && !sequence.isPending(performance.now())))) return;
       if (
         e.target instanceof Element &&
         e.target.closest("button") &&
         !sequence.isPending(performance.now()) &&
         ["Space", "Enter"].includes(e.code) &&
+        !e.shiftKey &&
         !e.metaKey &&
         !e.ctrlKey &&
         !e.altKey
@@ -96,6 +98,7 @@ export function KeyboardActions({
             binding: normalizeBinding(bindings[i.id!] ?? "") ?? "",
           })),
         performance.now(),
+        !continuationOnly,
       );
       if (result.handled) {
         e.preventDefault();
@@ -115,6 +118,6 @@ export function KeyboardActions({
       window.removeEventListener("pointerdown", reset);
       window.removeEventListener("focusin", reset);
     };
-  }, [items, blocked, bindings, scope]);
+  }, [items, blocked, bindings, scope, sequence]);
   return null;
 }

@@ -13,6 +13,7 @@ export class ShortcutSequence {
     chord: string,
     bindings: readonly { id: T; binding: string }[],
     now: number,
+    allowRestart = true,
   ): { handled: boolean; action?: T } {
     if (now - this.last > 1500) this.reset();
     if (this.prefix && chord === "Escape") {
@@ -26,7 +27,7 @@ export class ShortcutSequence {
       );
     let key = candidate,
       options = match(candidate);
-    if (!options.length && this.prefix) {
+    if (!options.length && this.prefix && allowRestart) {
       key = chord;
       options = match(chord);
     }

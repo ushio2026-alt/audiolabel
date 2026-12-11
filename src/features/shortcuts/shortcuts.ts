@@ -38,7 +38,7 @@ export function captureBinding(
   e: Pick<
     KeyboardEvent,
     "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey"
-  >,
+  > & Partial<Pick<KeyboardEvent, "key">>,
 ): string | null {
   return normalizeBinding(
     [
@@ -46,7 +46,7 @@ export function captureBinding(
       e.altKey && "Alt",
       e.shiftKey && "Shift",
       e.metaKey && "Meta",
-      e.code,
+      e.code === "Backspace" && e.key === "Delete" ? "Delete" : e.code,
     ]
       .filter(Boolean)
       .join("+"),
@@ -82,6 +82,7 @@ export function shortcutError(overrides: Partial<Bindings>, presets: QuickAnnota
 export function bindingParts(binding: string): string[] {
   const names: Record<string, string> = {
     ...defaults.modifierLabels,
+    ...(defaults.modifierLabels.Meta === "⌘" ? { Backspace: "⌫ Backspace", Delete: "⌦ Delete" } : {}),
     Space: "Space",
     ArrowUp: "↑",
     ArrowDown: "↓",

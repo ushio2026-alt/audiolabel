@@ -718,7 +718,8 @@ pub(crate) fn normalize_loaded_config(mut value: Value) -> Result<Value> {
     // Preserve explicit user bindings and quick-annotation sequences when adding defaults.
     // Only implicit defaults are disabled; intentional conflicts still fail validation.
     let platform: Value = serde_json::from_str(SHORTCUT_DEFAULTS)?;
-    for action in ["focusView", "selectTool", "analysisTools", "gainSettings", "auditionSettings", "centerPlayhead", "snapReferences", "toggleAllChannels"] {
+    for action in ["delete", "focusView", "selectTool", "analysisTools", "gainSettings", "auditionSettings", "centerPlayhead", "snapReferences", "toggleAllChannels"] {
+        if action == "delete" && platform["bindings"][action] != "Backspace" { continue; }
         if value["shortcuts"].get(action).is_some() { continue; }
         let binding = normalize_shortcut(platform["bindings"][action].as_str().unwrap()).unwrap();
         let conflict = value["shortcuts"].as_object().into_iter().flat_map(|map| map.values())
@@ -727,7 +728,9 @@ pub(crate) fn normalize_loaded_config(mut value: Value) -> Result<Value> {
             .any(|v| !v.is_empty() && shortcut_conflict(&binding, &v));
         if conflict {
             if let Some(shortcuts) = value.get_mut("shortcuts").and_then(Value::as_object_mut) {
-                shortcuts.insert(action.into(), Value::String(String::new()));
+                // An older Mac configuration could already use Backspace elsewhere.
+                let fallback = if action == "delete" { "Delete" } else { "" };
+                shortcuts.insert(action.into(), Value::String(fallback.into()));
             }
         }
     }
@@ -880,6 +883,18 @@ mod tests {
         value["quickAnnotations"] = serde_json::json!([]);
         value["shortcuts"] = serde_json::json!({"selectTool":"", "focusView":"KeyV", "play":"KeyV"});
         assert!(normalize_loaded_config(value).is_err());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_delete_preserves_custom_backspace_bindings() {
+        let mut value: Value = serde_json::from_str(DEFAULT_CONFIG).unwrap();
+        value["shortcuts"]["stop"] = "Backspace KeyA".into();
+        let loaded = normalize_loaded_config(value.clone()).unwrap();
+        assert_eq!(loaded["shortcuts"]["stop"], "Backspace KeyA");
+        assert_eq!(loaded["shortcuts"]["delete"], "Delete");
+        value["shortcuts"]["delete"] = "".into();
+        assert_eq!(normalize_loaded_config(value).unwrap()["shortcuts"]["delete"], "");
     }
 
     #[test]

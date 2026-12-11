@@ -33,6 +33,7 @@ it("captures exact modifiers and canonicalizes combinations", () => {
       shiftKey: true,
     }),
   ).toBe("Shift+Meta+KeyP");
+  expect(captureBinding({ code: "Backspace", key: "Delete", ctrlKey: false, altKey: false, shiftKey: false, metaKey: false })).toBe("Delete");
   expect(normalizeBinding("Meta+Shift+KeyP")).toBe("Shift+Meta+KeyP");
   expect(normalizeBinding("Meta+Meta+KeyP")).toBeNull();
   expect(normalizeBinding("Shift")).toBeNull();
