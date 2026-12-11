@@ -765,6 +765,33 @@ it("opens the complete catalog before summaries and hydrates without changing th
   } finally { clock.mockRestore(); f.workspace.dispose(); }
 });
 
+it("reuses in-flight summaries during file and history navigation and preserves new file data", async () => {
+  const { adapter, workspace, session } = await fixture();
+  const files = ["a", "b", "c"].map(id => ({ id, name: id, path: id, sourceId: "local", summaryPending: true }));
+  vi.mocked(adapter.importLocal).mockResolvedValue(files);
+  let finish!: (items: FileItem[]) => void;
+  adapter.readFileSummaries = vi.fn(() => new Promise<FileItem[]>(resolve => { finish = resolve; }));
+  await workspace.openSource(["dir"], "dir");
+  const tab = workspace.getSnapshot().activeId!;
+  let unblock!: () => void;
+  vi.mocked(adapter.openAudio).mockImplementationOnce(async id => {
+    await new Promise<void>(resolve => { unblock = resolve; });
+    return client.openAudio(id);
+  });
+  const navigating = workspace.openFile(tab, "b");
+  finish(files.slice(1).map(file => ({ ...file, summary: { rows: 7, duration: 8, error: null } })));
+  await vi.waitFor(() => expect(session.getSnapshot().counts.c).toBe(7));
+  unblock();
+  expect(await navigating).toBe(true);
+  expect(session.getSnapshot().counts.b).toBe(0);
+  expect(workspace.getSnapshot().tabs[0].files[2].summary?.rows).toBe(7);
+  await workspace.visit(-1);
+  expect(session.getSnapshot().counts.c).toBe(7);
+  expect(adapter.readFileSummaries).toHaveBeenCalledTimes(1);
+  expect(await workspace.removeFile(tab, "b")).toBe(true);
+  expect(session.getSnapshot().counts.c).toBe(7);
+});
+
 it("discards late summary batches after switching and resumes only unknown files on return", async () => {
   const f = await fixture();
   vi.mocked(f.adapter.importLocal).mockImplementation(async paths => paths.map(id => ({id, name:id, path:`/${id}.wav`, sourceId:"test", summaryPending:true})));

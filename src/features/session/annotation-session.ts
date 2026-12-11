@@ -270,9 +270,9 @@ export class AnnotationSession {
     if (this.state.boot) this.patch({ boot: { ...this.state.boot, templateBound: false } });
   }
   /** Removing another row must preserve the current audio, selection and undo history. */
-  async removeFromList(fileId: string, replacementId?: string): Promise<Outcome> {
+  async removeFromList(fileId: string, replacementId?: string, catalog = this.state.files): Promise<Outcome> {
     if (!this.available()) return { ok: false, error: this.state.error! };
-    const files = this.state.files.filter((file) => file.id !== fileId);
+    const files = catalog.filter(file => file.id !== fileId);
     if (this.state.active?.id === fileId)
       return this.activateFiles(files, replacementId);
     this.updateCatalog(files);

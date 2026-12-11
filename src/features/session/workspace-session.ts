@@ -86,6 +86,7 @@ export class WorkspaceSession {
       foreground?: boolean;
       reloadingId?: string;
       source?: boolean;
+      keepSummaries?: boolean;
     } = {},
   ) {
     const { foreground = true, reloadingId, source = false } = options;
@@ -100,7 +101,7 @@ export class WorkspaceSession {
       return false;
     }
     this.operating = true;
-    ++this.summaryGeneration;
+    if (!options.keepSummaries) ++this.summaryGeneration;
     this.patch({
       busy: foreground,
       operation: foreground ? (source ? "source" : "navigation") : undefined,
@@ -109,8 +110,7 @@ export class WorkspaceSession {
       warning: undefined,
       sourceProgress: undefined,
       sourceName: undefined,
-      summaryProgress: undefined,
-      summaryName: undefined,
+      ...(!options.keepSummaries && { summaryProgress: undefined, summaryName: undefined }),
     });
     try {
       await work();
@@ -129,7 +129,7 @@ export class WorkspaceSession {
           sourceProgress: undefined,
           sourceName: undefined,
         });
-      void this.hydrateSummaries();
+      if (!options.keepSummaries) void this.hydrateSummaries();
     }
   }
   async configure(config: AppConfig) {
@@ -206,22 +206,20 @@ export class WorkspaceSession {
   }
   private async activate(tab: WorkspaceTab) {
     const previous = this.state.tabs.find((t) => t.id === this.state.activeId);
-    if (
-      this.client.activateTemplate &&
-      (previous?.id !== tab.id || previous.files !== tab.files)
-    ) {
+    const sameCatalog = previous?.id === tab.id && previous.files === tab.files;
+    if (this.client.activateTemplate && !sameCatalog) {
       const binding = await this.annotations.useTemplate(
         this.templateWorkspace(tab),
         tab.files.map((f) => f.id),
       );
       if (!binding.ok) throw new Error(binding.error.message);
     }
-    const result = await this.annotations.activateFiles(
-      tab.files,
-      tab.activeId,
-    );
+    const existingFile = sameCatalog
+      ? tab.files.find(file => file.id === tab.activeId) : undefined;
+    const result = existingFile ? await this.annotations.open(existingFile)
+      : await this.annotations.activateFiles(tab.files, tab.activeId);
     if (!result.ok) {
-      if (previous)
+      if (previous && !sameCatalog)
         await this.annotations.useTemplate(
           this.templateWorkspace(previous),
           previous.files.map((f) => f.id),
@@ -503,6 +501,11 @@ export class WorkspaceSession {
       await this.activate(target);
     });
   }
+  private async activateNavigation(tab: WorkspaceTab, navigation: Pick<WorkspaceTab, "activeId" | "view" | "channelScope" | "selection" | "visits" | "cursor">) {
+    await this.activate({ ...tab, ...navigation });
+    // Reads can publish while openAudio is pending. Merge navigation into the current catalog.
+    this.patch({ tabs: this.state.tabs.map(t => t.id === tab.id ? { ...t, ...navigation } : t) });
+  }
   openFile(tabId: string, fileId: string) {
     if (
       tabId === this.state.activeId &&
@@ -519,8 +522,7 @@ export class WorkspaceSession {
       const visits = target.visits.slice(0, target.cursor + 1);
       if (visits.at(-1) !== fileId) visits.push(fileId);
       if (visits.length > 100) visits.shift();
-      const next = {
-        ...target,
+      await this.activateNavigation(target, {
         activeId: fileId,
         view: target.activeId === fileId ? target.view : undefined,
         channelScope: target.activeId === fileId ? target.channelScope : undefined,
@@ -528,12 +530,8 @@ export class WorkspaceSession {
           target.activeId === fileId ? target.selection : ([0, 0] as Range),
         visits,
         cursor: visits.length - 1,
-      };
-      await this.activate(next);
-      this.patch({
-        tabs: this.state.tabs.map((t) => (t.id === tabId ? next : t)),
       });
-    });
+    }, { keepSummaries: tabId === this.state.activeId });
   }
   visit(delta: number) {
     return this.transaction(async () => {
@@ -543,19 +541,15 @@ export class WorkspaceSession {
       const cursor = tab.cursor + delta,
         id = tab.visits[cursor];
       if (!id) return;
-      const next = {
-        ...tab,
+      await this.activateNavigation(tab, {
         activeId: id,
+        visits: tab.visits,
         cursor,
         channelScope: undefined,
         selection: [0, 0] as Range,
         view: undefined,
-      };
-      await this.activate(next);
-      this.patch({
-        tabs: this.state.tabs.map((t) => (t.id === tab.id ? next : t)),
       });
-    });
+    }, { keepSummaries: true });
   }
   async deleteAnnotationFile(tabId: string, fileId: string, plan: AnnotationDeletePlan) {
     const ok = await this.transaction(async () => {
@@ -656,7 +650,7 @@ export class WorkspaceSession {
         this.templateWorkspace(tab), files.map((file) => file.id),
       );
       if (!binding.ok) throw new Error(binding.error.message);
-      const result = await this.annotations.removeFromList(fileId, activeId);
+      const result = await this.annotations.removeFromList(fileId, activeId, tab.files);
       if (!result.ok) {
         await this.annotations.useTemplate(this.templateWorkspace(tab), tab.files.map((file) => file.id));
         throw new Error(result.error.message);
