@@ -155,7 +155,7 @@ it("batch close protects drafts and rolls back all tabs if replacement audio fai
   expect(f.workspace.getSnapshot().activeId).toBe(ids[2]);
   expect(f.session.getSnapshot().active?.id).toBe("c");
 });
-async function fixture() {
+async function fixture(selection?: { autoSelectAnnotation: boolean; autoSelectOrdinal: number }) {
   let fail = "";
   const file = (id: string): FileItem => ({
     id,
@@ -168,7 +168,12 @@ async function fixture() {
     ...client,
     // These workspace fixtures represent existing, explicitly bound workspaces.
     activateTemplate: async () => ({ template: (await client.bootstrap()).template, bound: true }),
-    bootstrap: async () => ({ ...await client.bootstrap(), ioCapabilities: ioCapabilities(17) }),
+    bootstrap: async () => {
+      const boot = await client.bootstrap();
+      return { ...boot, ioCapabilities: ioCapabilities(17), config: { ...boot.config,
+        annotation: { timePrecision: "milliseconds", ...boot.config.annotation, ...selection },
+      } };
+    },
     importLocal: vi.fn(async (paths) => paths.map(file)),
     retainLocal: vi.fn(async () => {}),
     openAudio: vi.fn(async (id) => {
@@ -189,6 +194,22 @@ async function fixture() {
     },
   };
 }
+it.each([true, false])("opens the configured annotation by table number with fallback and empty files, enabled=%s", async enabled => {
+  const { session, workspace, adapter } = await fixture({ autoSelectAnnotation: enabled, autoSelectOrdinal: 2 });
+  const rows = [{ start_sec: "4", end_sec: "5" }, { start_sec: "1", end_sec: "2" }];
+  vi.mocked(adapter.openAudio).mockImplementation(async id => {
+    const opened = await client.openAudio(id);
+    return { ...opened, document: { ...opened.document!, rows: rows.slice(0, id === "a" ? 2 : id === "b" ? 1 : 0) } };
+  });
+  expect(await workspace.openSource(["a", "b", "c"], "test")).toBe(true);
+  const tab = workspace.getSnapshot().activeId!;
+  expect(session.getSnapshot()).toMatchObject({ selected: enabled ? 1 : null, selection: enabled ? [1, 2] : [0, 0] });
+  await workspace.openFile(tab, "b");
+  expect(session.getSnapshot()).toMatchObject({ selected: enabled ? 0 : null, selection: enabled ? [4, 5] : [0, 0] });
+  await workspace.openFile(tab, "c");
+  expect(session.getSnapshot()).toMatchObject({ selected: null, selection: [0, 0] });
+});
+
 it("isolates catalogs, filters and view state while navigation history follows opened files", async () => {
   const { session, workspace } = await fixture();
   await workspace.openSource(["a", "b"], "first");

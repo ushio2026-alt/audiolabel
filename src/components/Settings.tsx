@@ -419,6 +419,15 @@ export function Settings({
         })}
       />
     ),
+    autoSelectAnnotation: <Switch label={t("打开音频时自动选中标注")}
+      checked={draft.annotation?.autoSelectAnnotation ?? false}
+      onChange={autoSelectAnnotation => setDraft({
+        ...draft, annotation: { timePrecision: "milliseconds", ...draft.annotation, autoSelectAnnotation },
+      })} />,
+    autoSelectOrdinal: number("选中第几条标注", draft.annotation?.autoSelectOrdinal ?? 1, 1, 100000,
+      autoSelectOrdinal => setDraft({
+        ...draft, annotation: { timePrecision: "milliseconds", ...draft.annotation, autoSelectOrdinal },
+      })),
     selectionChannel: select("选区标注通道", draft.annotation?.selectionChannel ?? 1,
         Array.from({ length: 32 }, (_, i) => [i + 1, `CH${i + 1}`] as const),
         value => setDraft({ ...draft, annotation: { timePrecision: "milliseconds", ...draft.annotation, selectionChannel: Number(value) } })),
@@ -786,7 +795,7 @@ export function Settings({
                   >
                     <span>
                       <span>{t(label)}</span>
-                      <small>{t(pageLabels[targetPage])}{settingPrerequisite(id, draft) && ` · ${t("先开启对应网格线")}`}</small>
+                      <small>{t(pageLabels[targetPage])}{settingPrerequisite(id, draft) && ` · ${t(id === "autoSelectOrdinal" ? "先开启自动选中标注" : "先开启对应网格线")}`}</small>
                     </span>
                     <ArrowRight size={16} aria-hidden="true" />
                   </Button>
@@ -830,6 +839,7 @@ export function Settings({
                             {id === "selectionPadding" && <p className="setting-hint">{t("0 表示选区铺满绘图区；大于 0 时左右各增加指定秒数，遇文件边界截断。")}</p>}
                             {id === "playheadFocus" && <p className="setting-hint">{t("有选区时优先聚焦选区。播放头居中保留当前视图时长，靠近文件边界时保持范围在文件内。")}</p>}
                             {id === "deselectOnRepeatClick" && <p className="setting-hint">{t("适用于绘图区的标注标签和标注表格行。")}</p>}
+                            {id === "autoSelectOrdinal" && <p className="setting-hint">{t("按标注表序号选择。条数不足时选中第一条。")}</p>}
                             {id === "selectionChannel" && <p className="setting-hint">{t("多通道选区包含此通道时才能新增标注；单通道文件始终使用 CH1。标注仍按文件保存，不写入通道列。")}</p>}
                             {id === "fileListContextRows" && <p className="setting-hint">{t("点击靠近底部的文件时，在下方留出后续文件。默认 3 行，设为 0 关闭。")}</p>}
                             {id === "fileStatusIconSize" && <p className="setting-hint">{t("默认 16px，可设置 12–24px；上限保留文件行内留白。")}</p>}

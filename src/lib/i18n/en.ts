@@ -1689,4 +1689,8 @@ export const english: Record<string, string> = {
   "GIF 文件不完整": "The GIF file is incomplete.",
   "动态图无法播放，已使用静态封面。请在设置中重新选择。": "The animation is unavailable. Showing its still cover; choose it again in Settings.",
   "自定义状态图标不可用，已恢复默认图标。请在设置中重新选择。": "The custom status icon is unavailable. Showing the default; choose it again in Settings.",
+  "打开音频时自动选中标注": "Select an annotation when opening audio",
+  "选中第几条标注": "Annotation number to select",
+  "按标注表序号选择。条数不足时选中第一条。": "Uses annotation table numbers. If the number is out of range, the first row is selected.",
+  "先开启自动选中标注": "Enable automatic annotation selection first",
 };

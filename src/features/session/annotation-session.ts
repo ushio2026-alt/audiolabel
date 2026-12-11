@@ -426,6 +426,12 @@ export class AnnotationSession {
     }, 200);
     try {
       const opened = await this.client.openAudio(file.id);
+      const settings = this.state.boot?.config.annotation;
+      const rows = opened.document?.rows;
+      const preferred = (settings?.autoSelectOrdinal ?? 1) - 1;
+      const selected = settings?.autoSelectAnnotation && !opened.documentError && rows?.length
+        ? (rows[preferred] ? preferred : 0) : null;
+      const row = selected === null ? undefined : rows?.[selected];
       this.edits = [];
       this.cursor = 0;
       this.patch({
@@ -436,8 +442,8 @@ export class AnnotationSession {
         opening: undefined,
         active: file,
         phase: "idle",
-        selected: null,
-        selection: [0, 0],
+        selected,
+        selection: row ? [Number(row.start_sec), Number(row.end_sec)] : [0, 0],
         ...this.historyState(),
         counts: {
           ...this.state.counts,

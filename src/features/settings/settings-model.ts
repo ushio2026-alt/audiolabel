@@ -30,6 +30,8 @@ export const settingItems = [
   ["markers", "audio", "默认显示标注"],
   ["snap", "audio", "默认吸附标注边界"],
   ["deselectOnRepeatClick", "annotation", "再次点击已选标注时取消选择"],
+  ["autoSelectAnnotation", "annotation", "打开音频时自动选中标注"],
+  ["autoSelectOrdinal", "annotation", "选中第几条标注"],
   ["selectionChannel", "annotation", "选区标注通道"],
   ["checksMaxIssues", "annotation", "结果保留上限"],
   ["statisticsMaxFiles", "annotation", "统计文件上限"],
@@ -182,6 +184,7 @@ export function settingsGroups(page: SettingsPage) {
 
 /** Dependent controls remain searchable; navigation targets their enabling setting. */
 export function settingPrerequisite(id: SettingId, config: AppConfig): SettingId | undefined {
+  if (id === "autoSelectOrdinal" && !config.annotation?.autoSelectAnnotation) return "autoSelectAnnotation";
   const display = editorDefaults(config).display;
   if (id === "waveGridColor" && !display.waveGrid) return "waveGrid";
   if (id === "spectrumGridColor" && !display.spectrumGrid) return "spectrumGrid";

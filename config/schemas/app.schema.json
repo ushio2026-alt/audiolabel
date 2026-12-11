@@ -806,6 +806,8 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "autoSelectAnnotation": { "type": "boolean", "default": false },
+        "autoSelectOrdinal": { "type": "integer", "minimum": 1, "maximum": 100000, "default": 1 },
         "deselectOnRepeatClick": { "type": "boolean", "default": false },
         "selectionChannel": {
           "type": "integer",

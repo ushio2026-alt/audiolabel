@@ -84,7 +84,7 @@ export const AnnotationTable = memo(function AnnotationTable({
   const pages = Math.max(1, Math.ceil(rows.length / 100));
   useEffect(() => {
     if (selected !== null) setPage(Math.floor(selected / 100));
-  }, [selected]);
+  }, [fileId, selected]);
   useEffect(() => {
     setPage((p) => Math.min(p, pages - 1));
   }, [pages]);

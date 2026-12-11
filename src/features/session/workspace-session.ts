@@ -228,10 +228,12 @@ export class WorkspaceSession {
     }
     const snapshot = this.annotations.getSnapshot();
     const channels = tab.channelScope?.channels.filter(channel => channel < (snapshot.opened?.audio.channels ?? 0));
-    if (tab.channelScope?.wholeTracks && channels) {
-      this.annotations.setSelectionChannels(channels, tab.activeId, snapshot.audioVersion, true);
-    } else {
-      this.annotations.setSelection(tab.selection, channels);
+    if (snapshot.selected === null) {
+      if (tab.channelScope?.wholeTracks && channels) {
+        this.annotations.setSelectionChannels(channels, tab.activeId, snapshot.audioVersion, true);
+      } else {
+        this.annotations.setSelection(tab.selection, channels);
+      }
     }
     if (tab.view) this.views.set(tab.id, tab.view);
     else this.views.delete(tab.id);
