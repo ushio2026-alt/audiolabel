@@ -81,6 +81,8 @@
     "newChecks": "Control+Alt+KeyC",
     "auditionStart": "BracketLeft",
     "auditionEnd": "BracketRight",
+    "analysisTools": "Shift+KeyR",
+    "gainSettings": "Shift+KeyG",
     "focusView": "KeyV"
   },
   "native": {

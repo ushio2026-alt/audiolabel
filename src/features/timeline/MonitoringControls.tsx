@@ -28,6 +28,7 @@ import type { Opened, PlaybackMix } from "../../lib/contracts";
 export type MonitoringHandle = {
   toggleMute: () => void;
   openSpeed: () => void;
+  openGain: () => void;
   openAudio: () => void;
   rescanDevices: () => void;
 };
@@ -70,6 +71,7 @@ export function MonitoringControls({
   useImperativeHandle(ref, () => ({
     toggleMute: () => update({ muted: !value.muted }),
     openSpeed: () => setSpeedOpen(true),
+    openGain: () => setGainOpen(true),
     openAudio: () => audioSettings.current?.open(),
     rescanDevices: () => audioSettings.current?.rescan(),
   }));

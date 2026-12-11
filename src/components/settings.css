@@ -237,9 +237,20 @@
   align-items: center;
   margin-bottom: 20px;
 }
-.shortcut-bindings > .setting-hint {
-  margin: 0 0 8px;
+.shortcut-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
 }
+.shortcut-categories .button { border-radius: 999px; padding-inline: 12px; }
+.shortcut-categories [aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.shortcut-group { margin-top: 16px; }
+.shortcut-group .settings-subtitle { margin-bottom: 6px; }
 .shortcut-list .shortcut-row {
   border-bottom-color: var(--settings-group-divider);
 }

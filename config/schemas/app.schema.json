@@ -176,6 +176,8 @@
           "type": "string",
           "maxLength": 256
         },
+        "analysisTools": { "type": "string", "maxLength": 256 },
+        "gainSettings": { "type": "string", "maxLength": 256 },
         "focusView": {
           "type": "string",
           "maxLength": 256

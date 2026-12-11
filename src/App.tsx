@@ -275,6 +275,7 @@ export default function App() {
         : undefined,
     [statisticsMatch, tab?.id],
   );
+  const [analysisVersion, setAnalysisVersion] = useState<number>();
   const [drawingSettingsOpen, setDrawingSettingsOpen] = useState(false);
   const sizes = useRef({ left: configDefaults.workspace.leftWidth, right: configDefaults.workspace.rightWidth, table: configDefaults.workspace.annotationHeight });
   const leftPanel = usePanelRef();
@@ -1012,6 +1013,7 @@ export default function App() {
         disabled: !opened || timelineLocked,
       },
       { id: "resetCanvas", label: t("重置画布布局"), action: () => timeline.current?.resetCanvas(), disabled: !opened || timelineLocked },
+      { id: "analysisTools", label: t("分析工具"), action: () => setAnalysisVersion(state.audioVersion), disabled: !opened || timelineLocked },
       {
         id: "drawingSettings",
         label: t("绘制设置"),
@@ -1040,6 +1042,7 @@ export default function App() {
         action: () => monitoring.current?.rescanDevices(),
         disabled: !ready || !native,
       },
+      { id: "gainSettings", label: t("输出增益设置"), action: () => monitoring.current?.openGain(), disabled: !opened || timelineLocked },
       {
         id: "gainUp",
         label: t("提高输出增益"),
@@ -1456,7 +1459,8 @@ export default function App() {
                               { id: "clearDividers", label: t("删除所有分隔线"), action: () => timeline.current?.clearDividers() },
                               { label: t("选区吸附到分隔线"), separatorBefore: true, checked: snapReferences, action: () => setSnapReferences(value => !value) },
                             ]} />
-                          <RmsControl key={state.audioVersion} generation={timelineLocked ? undefined : opened.fileLevel?.generation}
+                          <RmsControl key={state.audioVersion} open={analysisVersion === state.audioVersion}
+                            onOpenChange={open => setAnalysisVersion(open ? state.audioVersion : undefined)} generation={timelineLocked ? undefined : opened.fileLevel?.generation}
                             selection={selection} channels={state.selectionChannels} channelCount={opened.audio.channels} />
                           <span className="toolbar-separator" />
                           <IconButton

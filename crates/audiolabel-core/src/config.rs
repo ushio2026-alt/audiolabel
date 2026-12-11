@@ -715,11 +715,10 @@ pub(crate) fn normalize_loaded_config(mut value: Value) -> Result<Value> {
     if let Some(shortcuts) = value.get_mut("shortcuts").and_then(Value::as_object_mut) {
         shortcuts.remove("export");
     }
-    // v0.0.7 used V for the selection tool. Preserve explicit user bindings,
-    // including quick-annotation sequences, when introducing V / Shift+V defaults.
+    // Preserve explicit user bindings and quick-annotation sequences when adding defaults.
     // Only implicit defaults are disabled; intentional conflicts still fail validation.
     let platform: Value = serde_json::from_str(SHORTCUT_DEFAULTS)?;
-    for action in ["focusView", "selectTool"] {
+    for action in ["focusView", "selectTool", "analysisTools", "gainSettings"] {
         if value["shortcuts"].get(action).is_some() { continue; }
         let binding = normalize_shortcut(platform["bindings"][action].as_str().unwrap()).unwrap();
         let conflict = value["shortcuts"].as_object().into_iter().flat_map(|map| map.values())
@@ -881,6 +880,33 @@ mod tests {
         value["quickAnnotations"] = serde_json::json!([]);
         value["shortcuts"] = serde_json::json!({"selectTool":"", "focusView":"KeyV", "play":"KeyV"});
         assert!(normalize_loaded_config(value).is_err());
+    }
+
+    #[test]
+    fn annotation_open_preferences_and_new_tool_shortcuts_accept_legacy_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.json");
+        let mut value = load_config(&path).unwrap();
+        assert_eq!(value["annotation"]["autoSelectAnnotation"], false);
+        assert_eq!(value["annotation"]["autoSelectOrdinal"], 1);
+        let annotation = value["annotation"].as_object_mut().unwrap();
+        annotation.remove("autoSelectAnnotation");
+        annotation.remove("autoSelectOrdinal");
+        validate_config(&value).unwrap();
+        value["annotation"]["autoSelectAnnotation"] = true.into();
+        value["annotation"]["autoSelectOrdinal"] = 3.into();
+        value["shortcuts"]["play"] = "Shift+KeyR".into();
+        value["shortcuts"]["stop"] = "Shift+KeyG KeyA".into();
+        atomic_json(&path, &value).unwrap();
+        let loaded = load_config(&path).unwrap();
+        assert_eq!(loaded["annotation"], value["annotation"]);
+        assert_eq!(loaded["shortcuts"]["analysisTools"], "");
+        assert_eq!(loaded["shortcuts"]["gainSettings"], "");
+        for invalid in [0, 100001] {
+            let mut invalid_config = loaded.clone();
+            invalid_config["annotation"]["autoSelectOrdinal"] = invalid.into();
+            assert!(validate_config(&invalid_config).is_err());
+        }
     }
 
     #[test]

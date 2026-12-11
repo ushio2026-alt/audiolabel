@@ -10,7 +10,7 @@ import {
 } from "../../components/ui/alert-dialog";
 import { ShortcutKeys } from "../../components/ui/kbd";
 import { t } from "../../lib/i18n";
-import { actions } from "../shortcuts/actions";
+import { actions, shortcutCategories } from "../shortcuts/actions";
 import {
   MAX_SEQUENCE_STEPS,
   bindingParts,
@@ -27,6 +27,7 @@ export function ShortcutEditor({
 }) {
   const [query, setQuery] = useState(""),
     [recording, setRecording] = useState<string | null>(null);
+  const [category, setCategory] = useState<(typeof shortcutCategories)[number] | "全部">("全部");
   const [steps, setSteps] = useState<string[]>([]);
   const [confirmReset, setConfirmReset] = useState(false);
   const cancelRecording = () => {
@@ -35,7 +36,8 @@ export function ShortcutEditor({
   };
   const bindings = resolveBindings(value);
   const rows = actions.filter((a) =>
-    `${t(a.label)} ${t(a.category)} ${bindings[a.id]} ${bindingParts(bindings[a.id]).join(" ")}`
+    (category === "全部" || category === a.category) &&
+    `${t(a.label)} ${t(a.category)} ${t(a.description)} ${bindings[a.id]} ${bindingParts(bindings[a.id]).join(" ")}`
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
@@ -59,114 +61,124 @@ export function ShortcutEditor({
           {t("全部恢复默认")}
         </Button>
       </div>
-      <h4 className="settings-subtitle">{t("操作绑定")}</h4>
-      <div className="settings-group shortcut-bindings">
-        <p className="setting-hint">
-          {t(
-            "可连续录入最多 4 步，按 Enter 或点击完成确认，Esc 取消。使用时各步间隔不超过 1.5 秒；清除可停用。",
-          )}
-        </p>
-        <div className="shortcut-list">
-          {rows.map((a) => (
-            <div className="shortcut-row" key={a.id}>
-              <span>
-                {t(a.label)}
-                <small>{t(a.category)}</small>
-              </span>
-              <Button
-                variant="outline"
-                className="shortcut-recorder"
-                data-shortcut-recorder
-                data-recording={recording === a.id}
-                data-escape-local={recording === a.id || undefined}
-                aria-label={`${t("设置快捷键")}：${t(a.label)}`}
-                onClick={(e) => {
-                  e.currentTarget.focus();
-                  setSteps([]);
-                  setRecording(a.id);
-                }}
-                onBlur={cancelRecording}
-                onKeyDown={(e) => {
-                  if (
-                    recording !== a.id ||
-                    e.nativeEvent.isComposing ||
-                    e.repeat
-                  )
-                    return;
-                  e.preventDefault();
-                  e.stopPropagation();
-                  if (e.code === "Escape") {
-                    cancelRecording();
-                    return;
-                  }
-                  if (
-                    e.code === "Enter" &&
-                    steps.length &&
-                    !e.metaKey &&
-                    !e.ctrlKey &&
-                    !e.altKey &&
-                    !e.shiftKey
-                  ) {
-                    onChange({ ...value, [a.id]: steps.join(" ") });
-                    cancelRecording();
-                    return;
-                  }
-                  const binding = captureBinding(e.nativeEvent);
-                  if (binding) {
-                    setSteps((current) =>
-                      current.length < MAX_SEQUENCE_STEPS
-                        ? [...current, binding]
-                        : current,
-                    );
-                  }
-                }}
-              >
-                {recording === a.id ? (
-                  steps.length ? (
-                    <ShortcutKeys binding={steps.join(" ")} />
-                  ) : (
-                    t("请按快捷键…")
-                  )
-                ) : bindings[a.id] ? (
-                  <ShortcutKeys binding={bindings[a.id]} />
-                ) : (
-                  t("未分配")
-                )}
-              </Button>
-              {recording === a.id && (
+      <div className="shortcut-categories" role="group" aria-label={t("快捷键分类")}>
+        {(["全部", ...shortcutCategories] as const).map(item =>
+          <Button key={item} size="small" variant="outline" aria-pressed={category === item}
+            onClick={() => { cancelRecording(); setCategory(item); }}>{t(item)}</Button>
+        )}
+      </div>
+      <p className="setting-hint">
+        {t(
+          "可连续录入最多 4 步，按 Enter 或点击完成确认，Esc 取消。使用时各步间隔不超过 1.5 秒；清除可停用。",
+        )}
+      </p>
+      {shortcutCategories.map(group => {
+        const items = rows.filter(action => action.category === group);
+        if (!items.length) return null;
+        return <section key={group} className="shortcut-group" aria-label={t(group)}>
+          <h4 className="settings-subtitle">{t(group)}</h4>
+          <div className="settings-group shortcut-list">
+            {items.map((a) => (
+              <div className="shortcut-row" key={a.id}>
+                <span>
+                  {t(a.label)}
+                  <small>{t(a.description)}</small>
+                </span>
                 <Button
                   variant="outline"
-                  disabled={!steps.length}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    onChange({ ...value, [a.id]: steps.join(" ") });
-                    cancelRecording();
+                  className="shortcut-recorder"
+                  data-shortcut-recorder
+                  data-recording={recording === a.id}
+                  data-escape-local={recording === a.id || undefined}
+                  aria-label={`${t("设置快捷键")}：${t(a.label)}`}
+                  onClick={(e) => {
+                    e.currentTarget.focus();
+                    setSteps([]);
+                    setRecording(a.id);
+                  }}
+                  onBlur={cancelRecording}
+                  onKeyDown={(e) => {
+                    if (
+                      recording !== a.id ||
+                      e.nativeEvent.isComposing ||
+                      e.repeat
+                    )
+                      return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (e.code === "Escape") {
+                      cancelRecording();
+                      return;
+                    }
+                    if (
+                      e.code === "Enter" &&
+                      steps.length &&
+                      !e.metaKey &&
+                      !e.ctrlKey &&
+                      !e.altKey &&
+                      !e.shiftKey
+                    ) {
+                      onChange({ ...value, [a.id]: steps.join(" ") });
+                      cancelRecording();
+                      return;
+                    }
+                    const binding = captureBinding(e.nativeEvent);
+                    if (binding) {
+                      setSteps((current) =>
+                        current.length < MAX_SEQUENCE_STEPS
+                          ? [...current, binding]
+                          : current,
+                      );
+                    }
                   }}
                 >
-                  {t("完成")}
+                  {recording === a.id ? (
+                    steps.length ? (
+                      <ShortcutKeys binding={steps.join(" ")} />
+                    ) : (
+                      t("请按快捷键…")
+                    )
+                  ) : bindings[a.id] ? (
+                    <ShortcutKeys binding={bindings[a.id]} />
+                  ) : (
+                    t("未分配")
+                  )}
                 </Button>
-              )}
-              <IconButton
-                label={`${t("清除快捷键")}：${t(a.label)}`}
-                onClick={() => onChange({ ...value, [a.id]: "" })}
-              >
-                <X size={14} />
-              </IconButton>
-              <IconButton
-                label={`${t("恢复默认快捷键")}：${t(a.label)}`}
-                onClick={() => {
-                  const next = { ...value };
-                  delete next[a.id];
-                  onChange(next);
-                }}
-              >
-                <RotateCcw size={14} />
-              </IconButton>
-            </div>
-          ))}
-          {rows.length === 0 && <p>{t("没有匹配的设置")}</p>}
-        </div>
-      </div>
+                {recording === a.id && (
+                  <Button
+                    variant="outline"
+                    disabled={!steps.length}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      onChange({ ...value, [a.id]: steps.join(" ") });
+                      cancelRecording();
+                    }}
+                  >
+                    {t("完成")}
+                  </Button>
+                )}
+                <IconButton
+                  label={`${t("清除快捷键")}：${t(a.label)}`}
+                  onClick={() => onChange({ ...value, [a.id]: "" })}
+                >
+                  <X size={14} />
+                </IconButton>
+                <IconButton
+                  label={`${t("恢复默认快捷键")}：${t(a.label)}`}
+                  onClick={() => {
+                    const next = { ...value };
+                    delete next[a.id];
+                    onChange(next);
+                  }}
+                >
+                  <RotateCcw size={14} />
+                </IconButton>
+              </div>
+            ))}
+          </div>
+        </section>;
+      })}
+      {rows.length === 0 && <p role="status">{t("没有匹配的设置")}</p>}
       <AlertDialog
         open={confirmReset}
         onClose={() => setConfirmReset(false)}

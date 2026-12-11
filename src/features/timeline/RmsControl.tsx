@@ -7,13 +7,12 @@ import type { RmsMeasurement } from "../../lib/contracts";
 import { t } from "../../lib/i18n";
 import type { Range } from "./model";
 
-type Props = { generation?: number; selection: Range; channels: number[]; channelCount: number };
+type Props = { open: boolean; onOpenChange: (open: boolean) => void; generation?: number; selection: Range; channels: number[]; channelCount: number };
 
-export function RmsControl({ generation, selection, channels, channelCount }: Props) {
-  const [open, setOpen] = useState(false);
+export function RmsControl({ generation, selection, channels, channelCount, open, onOpenChange }: Props) {
   const [unit, setUnit] = useState("dBFS");
   const [start, end] = selection;
-  return <Popover label={t("分析工具")} trigger={<ChartNoAxesCombined size={17} />} open={open} onOpenChange={setOpen} className="rms-panel">
+  return <Popover label={t("分析工具")} trigger={<ChartNoAxesCombined size={17} />} open={open} onOpenChange={onOpenChange} className="rms-panel">
     <strong>{t("测量 RMS")}</strong>
     <label className="rms-unit">{t("RMS 显示单位")}<Select label={t("RMS 显示单位")} value={unit} onChange={setUnit}
       options={["dBFS", "dB"].map(value => ({ value, label: value }))} /></label>
