@@ -1,3 +1,4 @@
+import type { Range } from "./model";
 import { afterEach, expect, it, vi } from "vitest";
 import { TransportSession } from "./transport-session";
 const setup = () => {
@@ -305,5 +306,23 @@ it("does not interpret an explicit empty selection as all channels, including pe
   session.select([2, 4], [1]);
   await session.play([2, 4], [1]);
   expect(client.play).toHaveBeenLastCalledWith("a", 2, 4, [1]);
+  session.dispose();
+});
+
+it("keeps the selection and channels when seeking during playback, including at its exclusive end", async () => {
+  const { client, session } = setup();
+  const range: Range = [2, 5];
+  session.select(range, [1]);
+  await session.play(range);
+  session.seek(3, range);
+  expect(session.getSnapshot().nextPosition).toBe(3);
+  await session.stop();
+  await session.play(range);
+  expect(client.play).toHaveBeenLastCalledWith("a", 3, 5, [1]);
+  session.seek(5, range);
+  await session.stop();
+  expect(session.getSnapshot().position).toBe(5);
+  await session.play(range);
+  expect(client.play).toHaveBeenLastCalledWith("a", 2, 5, [1]);
   session.dispose();
 });

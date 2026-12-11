@@ -151,6 +151,8 @@ export const Timeline = memo(function Timeline({
   snapReferences = true,
   markers,
   rulerSelection = true,
+  hideSelectionPlayhead = true,
+  boundaryStepMs = 1,
   showOffscreenAnnotations = true,
   markerStyle,
   annotationCountFormat = "compact",
@@ -190,6 +192,8 @@ export const Timeline = memo(function Timeline({
   snapReferences?: boolean;
   markers: boolean;
   rulerSelection?: boolean;
+  hideSelectionPlayhead?: boolean;
+  boundaryStepMs?: number;
   showOffscreenAnnotations?: boolean;
   markerStyle?: Partial<MarkerStyle>;
   annotationCountFormat?: "compact" | "detailed";
@@ -261,6 +265,7 @@ export const Timeline = memo(function Timeline({
   const {
     position,
     nextPosition,
+    explicitlyPositioned,
     playing,
     starting,
     meter,
@@ -469,7 +474,15 @@ export const Timeline = memo(function Timeline({
     if (playing || starting) void transport.stop();
     else void transport.play(currentSelection, channelSelection);
   }, [disabled, transport, currentSelection, channelSelection]);
-  const seek = useCallback((next: number) => transport.seek(next), [transport]);
+  const seek = useCallback((next: number) => {
+    const target = Math.max(0, Math.min(audio.duration, next));
+    transport.seek(target, currentSelection);
+    setView(current => revealAnnotationView(current, [target, target], audio.duration));
+  }, [transport, currentSelection, audio.duration, setView]);
+  const seekRelative = useCallback((direction: number) => {
+    const cursor = transport.getSnapshot();
+    seek((cursor.nextPosition ?? cursor.position) + direction * (view[1] - view[0]) / 10);
+  }, [transport, seek, view]);
   const focusCurrentView = useCallback(() => {
     if (disabled || capturedPointer.current !== undefined || navigation.current?.isInteracting()) return;
     const cursor = transport.getSnapshot();
@@ -531,15 +544,14 @@ export const Timeline = memo(function Timeline({
       zoomSelection: () => setView(constrainView(...selection, audio.duration)),
       focusView: focusCurrentView,
       seek,
-      seekRelative: (direction) =>
-        seek(position + (direction * (view[1] - view[0])) / 10),
+      seekRelative,
       zoom: (factor) => setView((v) => zoomView(v, factor, audio.duration)),
       zoomAmplitude: (factor) => {
         if (hasWaveform)
           setAmplitudeZoom((v) => Math.max(0.25, Math.min(8, v * factor)));
       },
     }),
-    [play, transport, selection, audio.duration, seek, position, view, hasWaveform, resetCanvas, references, disabled, boundaryPadding, focusCurrentView, centerPlayhead, toggleAllChannels, setView],
+    [play, transport, selection, audio.duration, seek, seekRelative, position, view, hasWaveform, resetCanvas, references, disabled, boundaryPadding, focusCurrentView, centerPlayhead, toggleAllChannels, setView],
   );
   const pointerTime = (x: number, selection = false) => {
     const bounds = plot.current!.getBoundingClientRect();
@@ -562,7 +574,7 @@ export const Timeline = memo(function Timeline({
     );
   const spectrum =
     presentedAnalysis?.spectrum ?? presentedAnalysis?.channelAnalyses?.[0]?.spectrum;
-  const showPlayhead = playing || currentSelection[0] === currentSelection[1];
+  const showPlayhead = !hideSelectionPlayhead || explicitlyPositioned || playing || starting || currentSelection[0] === currentSelection[1];
   const cursorX = fractionAt(playing || starting ? position : selectionPreview?.[0] ?? position, view);
   const nextCursorX = nextPosition === null ? null : fractionAt(nextPosition, view);
   return (
@@ -674,7 +686,7 @@ export const Timeline = memo(function Timeline({
                   ? 0
                   : e.key === "End"
                     ? audio.duration
-                    : position +
+                    : (nextPosition ?? position) +
                       ((e.key === "ArrowLeft" ? -1 : 1) * (view[1] - view[0])) /
                         100,
               );
@@ -961,19 +973,21 @@ export const Timeline = memo(function Timeline({
                 onDelete={onDelete}
               />
             )}
-            {activeAnnotation !== null && onTimingChange && !referenceState.armed && (
-              <AnnotationBounds key={activeAnnotation} range={currentSelection} view={view} duration={audio.duration}
-                sampleRate={audio.sampleRate} minimumMs={template.minimumDurationMs} disabled={disabled}
+            {!selecting && !referenceState.armed && (activeAnnotation !== null ? !!onTimingChange : selection[1] > selection[0]) && (
+              <AnnotationBounds key={activeAnnotation ?? "selection"} annotation={activeAnnotation !== null} stepMs={boundaryStepMs}
+                stacked={(endX - startX) * size.width < 16 && currentSelection[0] >= view[0] && currentSelection[1] <= view[1]} range={currentSelection} view={view} duration={audio.duration}
+                sampleRate={audio.sampleRate} minimumMs={activeAnnotation === null ? 0 : template.minimumDurationMs} disabled={disabled}
                 onStart={() => transport.beginSelection()}
                 onPreview={range => { setBoundaryPreview(range); updateSelectionPreview(range); }}
-                onChange={range => onTimingChange(activeAnnotation, range)} onCancel={() => onCancelTiming?.()} />
+                onChange={range => activeAnnotation === null ? onSelection(range, channelSelectionRef.current) : onTimingChange?.(activeAnnotation, range)}
+                onCancel={() => { if (activeAnnotation !== null) onCancelTiming?.(); }} />
             )}
             {timingActions && <SelectionActions range={currentSelection} view={view}>{timingActions(currentSelection)}</SelectionActions>}
             {showPlayhead && nextCursorX !== null && nextCursorX >= 0 && nextCursorX <= 1 && (
-              <div className="playhead next-playhead" aria-label={t("下次播放起点")} style={{ left: `${nextCursorX * 100}%` }} />
+              <div className="playhead next-playhead" aria-label={t("下次播放起点")} style={{ left: nextCursorX === 1 ? "calc(100% - 1px)" : `${nextCursorX * 100}%` }} />
             )}
             {showPlayhead && cursorX >= 0 && cursorX <= 1 && (
-              <div className="playhead" style={{ left: `${cursorX * 100}%` }} />
+              <div className="playhead" style={{ left: cursorX === 1 ? "calc(100% - 1px)" : `${cursorX * 100}%` }} />
             )}
           </div>
         </div>
@@ -1071,14 +1085,14 @@ export const Timeline = memo(function Timeline({
           <IconButton
             label={t("快退（视窗十分之一）")}
             disabled={disabled}
-            onClick={() => seek(position - (view[1] - view[0]) / 10)}
+            onClick={() => seekRelative(-1)}
           >
             <Rewind size={15} />
           </IconButton>
           <IconButton
             label={t("快进（视窗十分之一）")}
             disabled={disabled}
-            onClick={() => seek(position + (view[1] - view[0]) / 10)}
+            onClick={() => seekRelative(1)}
           >
             <FastForward size={15} />
           </IconButton>

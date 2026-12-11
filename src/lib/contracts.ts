@@ -110,6 +110,8 @@ export type AppConfig = {
     snap?: boolean;
     markers?: boolean;
     rulerSelection?: boolean;
+    hideSelectionPlayhead?: boolean;
+    boundaryStepMs?: number;
     showOffscreenAnnotations?: boolean;
     markerStyle?: Partial<import("../features/timeline/marker-layout").MarkerStyle>;
     annotationCountFormat?: "compact" | "detailed";

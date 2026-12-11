@@ -6,8 +6,8 @@ import { moveAnnotationBoundary } from "./annotation-boundary";
 
 type Drag = { pointer: number; edge: 0 | 1; x: number; left: number; width: number; range: Range; view: Range; moved: boolean; latest: Range; target: HTMLDivElement };
 /** Only previews render on animation frames; the annotation session receives a finished gesture. */
-export function AnnotationBounds({ range, view, duration, sampleRate, minimumMs, disabled, onPreview, onChange, onStart, onCancel }: {
-  range: Range; view: Range; duration: number; sampleRate: number; minimumMs: number; disabled: boolean;
+export function AnnotationBounds({ range, view, duration, sampleRate, minimumMs, stepMs, annotation, stacked, disabled, onPreview, onChange, onStart, onCancel }: {
+  range: Range; view: Range; duration: number; sampleRate: number; minimumMs: number; stepMs: number; annotation: boolean; stacked: boolean; disabled: boolean;
   onPreview: (range: Range | null) => void; onChange: (range: Range) => void; onStart: () => void; onCancel: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null), drag = useRef<Drag | null>(null), frame = useRef<number | undefined>(undefined);
@@ -18,7 +18,7 @@ export function AnnotationBounds({ range, view, duration, sampleRate, minimumMs,
     if (frame.current !== undefined) cancelAnimationFrame(frame.current);
     frame.current = undefined;
     if (previous?.target.hasPointerCapture(previous.pointer)) previous.target.releasePointerCapture(previous.pointer);
-    callbacks.current.onPreview(null);
+    if (previous?.moved) callbacks.current.onPreview(null);
   };
   useEffect(() => { window.addEventListener("blur", clear); return () => { window.removeEventListener("blur", clear); clear(); }; }, []);
   useEffect(() => { if (disabled) clear(); }, [disabled]);
@@ -30,12 +30,12 @@ export function AnnotationBounds({ range, view, duration, sampleRate, minimumMs,
     d.latest = moveAnnotationBoundary(d.range, d.edge, time, duration, sampleRate, minimumMs);
     if (frame.current === undefined) frame.current = requestAnimationFrame(() => { frame.current = undefined; if (drag.current) callbacks.current.onPreview(drag.current.latest); });
   };
-  return <div className="annotation-bounds" ref={root}>
+  return <div className="annotation-bounds" ref={root} data-stacked={stacked || undefined}>
     {([0, 1] as const).map(edge => {
       const fraction = fractionAt(range[edge], view);
       if (fraction < 0 || fraction > 1) return null;
-      const label = t(edge === 0 ? "拖动标注起点" : "拖动标注终点");
-      return <Tooltip key={edge} side={edge === 0 ? "left" : "right"} content={t("拖动调整时间；方向键微调，Shift 加速。松开后可试听，再保存或取消。")}
+      const label = annotation ? t(edge === 0 ? "拖动标注起点" : "拖动标注终点") : t(edge === 0 ? "调整选区起点" : "调整选区终点");
+      return <Tooltip key={edge} side={edge === 0 ? "left" : "right"} content={t(annotation ? "拖动或按左右键调整标注，每步 {0} 毫秒。Shift 加速 10 倍，修改后可试听、保存或取消。" : "拖动或按左右键调整选区，每步 {0} 毫秒。Shift 加速 10 倍。", [stepMs])}
         open={!disabled && tipEdge === edge}
         onOpenChange={open => {
           if (open && !drag.current) setTipEdge(edge);
@@ -65,7 +65,7 @@ export function AnnotationBounds({ range, view, duration, sampleRate, minimumMs,
           if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); if (drag.current) clear(); else onCancel(); return; }
           if (disabled || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
           e.stopPropagation(); e.preventDefault();
-          const time = e.key === "Home" ? 0 : e.key === "End" ? duration : range[edge] + (e.key === "ArrowLeft" ? -1 : 1) * Math.max(1 / sampleRate, e.shiftKey ? .01 : .001);
+          const time = e.key === "Home" ? 0 : e.key === "End" ? duration : range[edge] + (e.key === "ArrowLeft" ? -1 : 1) * Math.max(1, Math.round(stepMs * sampleRate / 1000)) / sampleRate * (e.shiftKey ? 10 : 1);
           const next = moveAnnotationBoundary(range, edge, time, duration, sampleRate, minimumMs);
           if (next[0] !== range[0] || next[1] !== range[1]) { callbacks.current.onStart(); callbacks.current.onChange(next); }
         }}><span aria-hidden="true" /></div>

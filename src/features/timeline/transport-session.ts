@@ -9,6 +9,7 @@ const emptyMeter = { channels: 0, peaks: [0, 0], levels: [0, 0] };
 export class TransportSession {
   private state = {
     position: 0,
+    explicitlyPositioned: false,
     nextPosition: null as number | null,
     playing: false,
     starting: false,
@@ -16,7 +17,7 @@ export class TransportSession {
     meter: emptyMeter,
   };
   private origin = 0;
-  private nextPlayback?: { range: Range; channels?: number[] };
+  private nextPlayback?: { range: Range; position: number; channels?: number[] };
   pauseOnSelectionChange = false;
   private channels?: number[];
   private generation = 0;
@@ -65,7 +66,7 @@ export class TransportSession {
       starting: false,
       nextPosition: null,
       meter: emptyMeter,
-      ...(this.nextPlayback ? { position: this.nextPlayback.range[0] } : rewind ? { position: this.origin } : {}),
+      ...(this.nextPlayback ? { position: this.nextPlayback.position } : rewind ? { position: this.origin } : {}),
     });
     try {
       if (!this.stopping) {
@@ -84,20 +85,26 @@ export class TransportSession {
   }
   /** A selection edits the next audition, never the running stream's bounds. */
   select(range: Range, channels?: number[]) {
-    if (this.disposed || !range.every(Number.isFinite)) return;
-    const bounded = range.map(v => Math.max(0, Math.min(this.duration, v))).sort((a, b) => a - b) as Range;
+    this.stage(range, Math.min(...range), channels, false);
+  }
+  seek(position: number, range: Range = [position, position]) {
+    const channels = this.nextPlayback ? this.nextPlayback.channels : this.channels;
+    this.stage(range, position, channels, true);
+  }
+  private stage(range: Range, position: number, channels: number[] | undefined, explicitlyPositioned: boolean) {
+    if (this.disposed || !Number.isFinite(position) || !range.every(Number.isFinite)) return;
+    const clamp = (value: number) => Math.max(0, Math.min(this.duration, value));
+    const bounded: Range = [clamp(Math.min(...range)), clamp(Math.max(...range))];
+    position = clamp(position);
     const active = this.state.playing || this.state.starting;
-    this.nextPlayback = { range: bounded, channels: channels ? [...channels] : undefined };
+    this.nextPlayback = { range: bounded, position, channels: channels ? [...channels] : undefined };
     if (active && !this.pauseOnSelectionChange) {
-      this.publish({ nextPosition: bounded[0] });
+      this.publish({ nextPosition: position, explicitlyPositioned });
       return;
     }
     if (active) void this.stop(false);
-    this.origin = bounded[0];
-    this.publish({ position: bounded[0], nextPosition: null });
-  }
-  seek(position: number) {
-    this.select([position, position], this.nextPlayback ? this.nextPlayback.channels : this.channels);
+    this.origin = position;
+    this.publish({ position, nextPosition: null, explicitlyPositioned });
   }
   beginSelection() {
     if (this.pauseOnSelectionChange && (this.state.playing || this.state.starting))
@@ -137,8 +144,8 @@ export class TransportSession {
     this.nextPlayback = undefined;
     this.channels = channels ? [...channels] : undefined;
     const ranged = selection[1] > selection[0];
-    const position = this.state.position;
-    const start = pending ? (!ranged && selection[0] >= this.duration ? 0 : selection[0]) : ranged
+    const position = pending?.position ?? this.state.position;
+    const start = ranged
       ? position >= selection[0] && position < selection[1]
         ? position
         : selection[0]
@@ -148,7 +155,7 @@ export class TransportSession {
     const end = ranged ? selection[1] : this.duration;
     this.origin = start;
     const version = this.invalidate();
-    this.publish({ starting: true, position: start, nextPosition: null, error: "", meter: emptyMeter });
+    this.publish({ starting: true, explicitlyPositioned: false, position: start, nextPosition: null, error: "", meter: emptyMeter });
     try {
       this.stopping = undefined;
       await this.command(async () => {
@@ -191,7 +198,7 @@ export class TransportSession {
               if (version !== this.generation || this.disposed) return;
             } else {
               // A short clip may finish before the first poll. Keep its final meter frame visible.
-              this.publish({ playing: false, position: this.nextPlayback?.range[0] ?? this.origin, nextPosition: null });
+              this.publish({ playing: false, position: this.nextPlayback?.position ?? this.origin, nextPosition: null });
               await this.command(() => this.client.stop());
               if (version === this.generation && !this.disposed)
                 this.timer = setTimeout(() => {

@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import App from "../../App";
 import { client } from "../../lib/desktop";
 
-it.each(["missing-up", "late-up", "playing-next", "blur-cancel", "stale-capture", "down-space-move-up", "not-yet-drawn", "released"])("orders real timeline selection and playback: %s", async mode => {
+it.each(["seek-start", "seek-end", "free-boundary", "missing-up", "late-up", "playing-next", "blur-cancel", "stale-capture", "down-space-move-up", "not-yet-drawn", "released"])("orders real timeline selection and playback: %s", async mode => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 300));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -43,6 +43,23 @@ it.each(["missing-up", "late-up", "playing-next", "blur-cancel", "stale-capture"
     await act(async () => root.render(<App />)); await settle();
     await act(async () => Array.from(host.querySelectorAll("button")).find(b => b.textContent === "加载演示工作区")!.click()); await settle();
     await act(async () => { pointer("pointerdown", 50); pointer("pointermove", 700); pointer("pointerup", 700); });
+    if (mode === "seek-start" || mode === "seek-end") {
+      const side = mode === "seek-start" ? "起点" : "终点";
+      const findButton = (label: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+      expect(host.querySelector(".playhead")).toBeNull();
+      await act(async () => findButton(`跳到选区${side}`).click());
+      expect.soft(host.querySelector(".playhead")).not.toBeNull();
+      await act(async () => { key(); });
+      expect(play.mock.calls.at(-1)?.slice(1, 3)).toEqual([0.5, 7]);
+      return;
+    }
+    if (mode === "free-boundary") {
+      const edge = host.querySelector<HTMLElement>('.annotation-boundary-handle[data-edge="1"]');
+      expect(edge).not.toBeNull();
+      await act(async () => { edge!.focus(); edge!.dispatchEvent(new KeyboardEvent("keydown", {key:"ArrowLeft", bubbles:true,cancelable:true})); });
+      expect(host.querySelector<HTMLInputElement>('input[aria-label="选区终点"]')!.value).toBe("6.999");
+      return;
+    }
     if (mode === "playing-next" || mode === "down-space-move-up") await act(async () => { key(); });
     const count = play.mock.calls.length;
     await act(async () => {

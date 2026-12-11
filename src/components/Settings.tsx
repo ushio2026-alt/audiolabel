@@ -473,6 +473,9 @@ export function Settings({
         onChange={(v) => changeEditor({ markers: v })}
       />
     ),
+    hideSelectionPlayhead: <Switch label={t("创建选区时隐藏播放头")} checked={editor.hideSelectionPlayhead}
+      onChange={hideSelectionPlayhead => changeEditor({ hideSelectionPlayhead })} />,
+    boundaryStepMs: number("边界微调步长 / 毫秒", editor.boundaryStepMs, 1, 1000, boundaryStepMs => changeEditor({ boundaryStepMs })),
     showOffscreenAnnotations: (
       <Switch label={t("在标注标签内显示左右条数")} checked={editor.showOffscreenAnnotations}
         onChange={showOffscreenAnnotations => changeEditor({ showOffscreenAnnotations })} />

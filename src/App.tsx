@@ -1584,6 +1584,8 @@ export default function App() {
                             markerIcon={boot.config.markerIcon}
                             markerStyle={boot.config.editor?.markerStyle}
                             annotationCountFormat={boot.config.editor?.annotationCountFormat}
+                            hideSelectionPlayhead={boot.config.editor?.hideSelectionPlayhead}
+                            boundaryStepMs={boot.config.editor?.boundaryStepMs}
                             annotationCountMode={boot.config.editor?.annotationCountMode}
                             showOffscreenAnnotations={boot.config.editor?.showOffscreenAnnotations ?? true}
                             rulerSelection={boot.config.editor?.rulerSelection ?? true}

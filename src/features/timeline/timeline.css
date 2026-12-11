@@ -961,6 +961,10 @@
    never to its full-height transparent pointer target. */
 .annotation-boundary-handle:focus { outline: none; }
 .annotation-boundary-handle > span { position: absolute; top: 35%; left: 4px; width: 8px; height: 28px; border: 1px solid var(--selection-boundary, var(--accent)); border-radius: 3px; background: var(--panel); }
+/* Separate the hit areas vertically when the two boundaries occupy the same pixels. */
+.annotation-bounds[data-stacked] .annotation-boundary-handle { top: 44px; bottom: calc(50% - 22px); }
+.annotation-bounds[data-stacked] .annotation-boundary-handle[data-edge="1"] { top: calc(50% + 22px); bottom: 0; }
+.annotation-bounds[data-stacked] .annotation-boundary-handle > span { height: min(28px, 100%); top: 50%; transform: translateY(-50%); }
 .annotation-boundary-handle:hover > span { background: var(--selection-boundary, var(--accent)); }
 :root:not([data-focus-origin="pointer"]) .annotation-boundary-handle:focus-visible > span,
 :where(:root[data-focus-origin="keyboard"]) .annotation-boundary-handle:focus > span { outline: 2px solid var(--accent); outline-offset: 2px; }
