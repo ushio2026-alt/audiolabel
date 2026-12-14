@@ -249,7 +249,8 @@ export const english: Record<string, string> = {
   "时间修改未保存，查看详情": "Unsaved time changes, view details",
   "时间保存失败，查看详情": "Time save failed, view details",
 
-  "并发与性能": "Concurrency and performance",
+  "文件处理并发数": "Concurrent file operations",
+  "音频缓存与分析性能": "Audio cache and analysis performance",
   "目录摘要读取并发数": "Catalog summary concurrency",
   "标注检查并发数": "Annotation check concurrency",
   "转换预检并发数": "Conversion preflight concurrency",

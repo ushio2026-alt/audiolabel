@@ -65,8 +65,12 @@ it("fills legacy viewport preferences and finds the focus settings as one group"
   expect(searchSettings("视图缩放与聚焦").map(item => item[0])).toEqual(["wheelZoom", "selectionPadding", "playheadFocus"]);
 });
 
-it("places viewport analysis delay with analysis performance, not navigation", () => {
-  expect(settingsGroups("audio").find(group => group.items.some(([id]) => id === "analysisDelayMs"))?.title).toBe("分析性能");
+it("groups resource limits in Advanced and keeps timeline preferences together", () => {
+  expect(searchSettings("高级 音频缓存与分析性能").map(([id]) => id))
+    .toEqual(["budget", "analysisBudget", "analysisThreads", "analysisDelayMs"]);
+  expect(searchSettings("播放与导航 时间显示").map(([id]) => id)).toEqual(["format", "precision", "tickStep"]);
+  expect(searchSettings("播放与导航 时间参考线").map(([id]) => id)).toEqual(["referenceLineColor", "referenceMaxLines", "referenceUnit"]);
+  expect(settingsGroups("audio").find(group => group.title === "波形")?.items.map(([id]) => id)).toContain("bins");
 });
 
 it("keeps panel dimensions together and export preferences in their own annotation group", () => {
