@@ -1880,7 +1880,7 @@ export default function App() {
           {boot.migrationRecovery && !templatesOpen && <MigrationRecoveryDialog source={boot.template} error={boot.migrationRecovery} onRecover={()=>session.recoverTemplateMigration()} status={()=>client.templateMigrationStatus?.() ?? Promise.resolve(null)}/>}
           {templatesOpen && <TemplateManager templateBound={boot.templateBound} format={boot.config.annotation?.format ?? "txt"} active={boot.template} client={client} workspace={tab?.name} fileName={active?.name} onApply={ref=>workspace.applyTemplate(ref)} migration={{plan: request=>workspace.planTemplateMigration(request),apply: id=>workspace.applyTemplateMigration(id),status: ()=>client.templateMigrationStatus?.() ?? Promise.resolve(null),recover: ()=>session.recoverTemplateMigration(),refresh:()=>workspace.refreshTemplateWorkspace()}} onClose={()=>setTemplatesOpen(false)}/>}
           {quickOpen && <QuickAnnotations
-            config={boot.config} template={boot.template} canUse={!!canAddAnnotation}
+            config={boot.config} template={boot.template} templateBound={!!tab && boot.templateBound !== false} canUse={!!canAddAnnotation}
             onSave={(value) => workspace.configure(value)}
             onUse={(preset) => session.beginQuickAnnotation(preset)} onClose={() => setQuickOpen(false)}
           />}

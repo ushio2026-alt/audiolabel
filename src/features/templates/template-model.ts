@@ -19,6 +19,7 @@ export const templateRef = (t: Template): TemplateRef => ({
   id: t.id,
   revision: t.revision ?? 1,
 });
+export const templateCaption = (template: Template) => `${template.name} · r${template.revision ?? 1}`;
 export const templateKey = (t: Template) => `${t.id}:${t.revision ?? 1}`;
 const noteSuggestions = ["唤醒过程中机器运动自噪", "唤醒过程中背景有杂音"];
 export function fieldSuggestions(field: Field): string[] {

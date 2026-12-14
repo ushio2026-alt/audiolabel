@@ -30,11 +30,12 @@ it("captures keys after a WebKit-style click that does not focus buttons, confir
 it("edits and saves a migrated preset using the current revision while retaining identity", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement('div'); document.body.append(host); const root = createRoot(host);
-  const old: Template = { ...template, fields: [{ key: "phrase", label: "Phrase", kind: "text", default: "default", required: false }] };
+  const old: Template = { ...template, revision: 23, fields: [{ key: "phrase", label: "Phrase", kind: "text", default: "default", required: false }] };
   const migrated = { id: "q", name: "Migrated", templateId: old.id, binding: "", values: { renamed: "" }, fieldIdentities: { renamed: "phrase" } };
   const save = vi.fn(async (_config: AppConfig) => ({ ok: true as const }));
   try {
     act(() => root.render(<TooltipProvider><QuickAnnotations config={{ ...config as AppConfig, quickAnnotations: [migrated] }} template={old} onSave={save} onUse={() => {}} onClose={() => {}} canUse={true}/></TooltipProvider>));
+    expect(host.textContent).toContain("当前模板 Test · r23");
     act(() => host.querySelector<HTMLButtonElement>('[aria-label="编辑快捷标注 Migrated"]')!.click());
     await act(async () => Array.from(host.querySelectorAll('button')).find(b => b.textContent === '保存快捷标注')!.click());
     expect(save).toHaveBeenCalledOnce();

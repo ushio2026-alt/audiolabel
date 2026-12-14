@@ -21,7 +21,7 @@
 .quick-annotations > header { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); }
 .quick-annotations h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--font-size-heading); }
 .quick-annotation-scroll { flex: 1; min-height: 0; overflow: auto; padding: 12px 16px; }
-.quick-annotation-scroll > p { margin: 0 0 12px; }
+.quick-annotation-scroll > p { margin: 0 0 12px; overflow-wrap: anywhere; }
 .quick-annotations > footer { border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .quick-annotations > footer > p { flex: 1; margin: 0; }
 .quick-annotations > footer .settings-error { flex-basis: 100%; }

@@ -49,6 +49,7 @@ import {
   parseTemplate,
   orderedFields,
   templateChanges,
+  templateCaption,
   templateKey,
   templateRef,
   widgets,
@@ -194,7 +195,9 @@ export function TemplateManager({
     if (!migrationState.result) return;
     const saved=migrationState.result.template;
     setLibrary(items => [...items.filter(item=>templateKey(item)!==templateKey(saved)),saved]);
-    load(saved, false, true); reportNotice("模板和标注字段已同步，原文备份已保留"); reportError(migrationState.result.documentError ?? "");
+    load(saved, false, true);
+    reportNotice(t("已应用 {0}，标注字段已同步并保留原文备份。", [templateCaption(saved)]));
+    reportError(migrationState.result.documentError ?? "");
   }, [migrationState.result]);
   const guard = (action: () => void) => {
     if (dirty) setDiscard(() => action);
@@ -254,7 +257,7 @@ export function TemplateManager({
     setBusy(true);
     try {
       const saved = await persistDraft();
-      reportNotice(`已保存修订 ${saved.revision}，可应用到当前工作区。`);
+      reportNotice(t("已保存 {0}，可应用到当前工作区。", [templateCaption(saved)]));
     } catch (e) {
       reportError(errorText(e));
     } finally {
@@ -341,7 +344,7 @@ export function TemplateManager({
       if (templateBound && draft.fields.some(f=>active.fields.some(old=>(old.identity??old.key)===(f.identity??f.key)&&old.key!==f.key))) throw new Error("当前环境不支持模板迁移");
       const value = dirty ? await persistDraft() : draft;
       if (await onApply(templateRef(value)))
-        reportNotice("模板已应用，历史标注未改写。");
+        reportNotice(t("已应用 {0}，历史标注已保留。", [templateCaption(value)]));
       else reportError("模板已保存，应用未完成，请查看工作区错误提示并重试。");
     } catch (e) {
       reportError(errorText(e));

@@ -18,7 +18,7 @@ const template: Template = {
     default: "",
   })),
 };
-function render(conditions?: Condition[]) {
+function render(conditions?: Condition[], bound = true) {
   const noop = () => {};
   return renderToStaticMarkup(
     <TooltipProvider>
@@ -43,7 +43,8 @@ function render(conditions?: Condition[]) {
             legacy: "no",
           },
         ]}
-        template={template}
+        template={{ ...template, revision: 37 }}
+        onChooseTemplate={bound ? undefined : noop}
         statisticsConditions={conditions}
         selected={null}
         disabled={false}
@@ -75,4 +76,13 @@ it("clears all highlights without conditions and exposes an active historical co
   const html = render([{ field: "legacy", value: "yes" }]);
   expect(html).toContain(">legacy</th>");
   expect(html.match(/<td[^>]*data-statistics-match="true"/g)).toHaveLength(1);
+});
+
+it("shows the bound revision or the template chooser even with existing rows", () => {
+  const unbound = render(undefined, false);
+  expect(unbound).toContain('aria-label="选择标注模板"');
+  expect(unbound).not.toContain("test · r37");
+  const bound = render();
+  expect(bound).toContain('aria-label="已应用模板 test · r37"');
+  expect(bound).not.toContain('aria-label="选择标注模板"');
 });

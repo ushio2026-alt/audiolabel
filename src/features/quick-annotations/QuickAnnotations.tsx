@@ -4,6 +4,7 @@ import { Button } from "../../components/ui/button";
 import { IconButton, Input } from "../../components/ui/controls";
 import { AlertDialog, AlertDialogCancel } from "../../components/ui/alert-dialog";
 import { ShortcutKeys } from "../../components/ui/kbd";
+import { templateCaption } from "../templates/template-model";
 import { TemplateFields } from "../templates/TemplateFields";
 import { defaults } from "../../lib/annotation";
 import { t } from "../../lib/i18n";
@@ -13,8 +14,8 @@ import { captureBinding, MAX_SEQUENCE_STEPS, shortcutError } from "../shortcuts/
 import { quickAnnotationError, prepareQuickAnnotationEdit } from "./quick-annotations";
 import "./quick-annotations.css";
 
-export function QuickAnnotations({ config, template, onSave, onUse, canUse, onClose }: {
-  config: AppConfig; template: Template; onSave: (config: AppConfig) => Promise<Outcome>;
+export function QuickAnnotations({ config, template, templateBound = true, onSave, onUse, canUse, onClose }: {
+  config: AppConfig; template: Template; templateBound?: boolean; onSave: (config: AppConfig) => Promise<Outcome>;
   onUse: (preset: QuickAnnotation) => void; canUse: boolean; onClose: () => void;
 }) {
   const panel = useRef<HTMLElement>(null);
@@ -61,7 +62,7 @@ export function QuickAnnotations({ config, template, onSave, onUse, canUse, onCl
       <p className="setting-hint">{t(config.annotation?.quickSaveMode === "confirm"
         ? "选取音频范围后，点击使用或按快捷键，打开预填标注，确认后保存。"
         : "选取音频范围后，点击使用或按快捷键直接保存；保存失败会保留草稿，可修改后重试。")}</p>
-      <p className="setting-hint">{t("当前模板")}：{template.name}</p>
+      <p className="setting-hint">{templateBound ? t("当前模板 {0}", [templateCaption(template)]) : t("未选择标注模板")}</p>
       <Button variant="outline" disabled={saving || presets.length >= 100} onClick={() => {
         const next = { id: crypto.randomUUID(), name: t("新建快捷标注"), templateId: template.id, binding: "", values: defaults(template), fieldIdentities: Object.fromEntries(template.fields.map(f => [f.key, f.identity ?? f.key])) };
         setPresets([...presets, next]); setSelected(next.id); setRecording(false); setError(""); setEditNotice("");

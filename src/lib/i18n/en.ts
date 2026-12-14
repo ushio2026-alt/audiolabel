@@ -195,6 +195,13 @@ export const english: Record<string, string> = {
   "工作区 {0} · 未选择模板": "Workspace {0} · No template selected",
   "未打开工作区 · 仅管理模板库": "No workspace open · Template library only",
   "选择标注模板": "Choose annotation template",
+  "选择模板": "Choose template",
+  "未选择标注模板": "No annotation template selected",
+  "已应用模板 {0}": "Applied template · {0}",
+  "当前模板 {0}": "Current template · {0}",
+  "已应用 {0}，标注字段已同步并保留原文备份。": "Applied {0}. Annotation fields synced and originals backed up.",
+  "已应用 {0}，历史标注已保留。": "Applied {0}. Existing annotations preserved.",
+  "已保存 {0}，可应用到当前工作区。": "Saved {0}. Ready to apply to this workspace.",
   "请先为当前工作区选择标注模板": "Choose an annotation template for this workspace first",
 
   "FFT 计算线程数": "FFT compute threads",

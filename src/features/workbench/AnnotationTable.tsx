@@ -1,16 +1,17 @@
-import { orderedFields, displayField as displayTemplateField } from "../templates/template-model";
+import { orderedFields, templateCaption, displayField as displayTemplateField } from "../templates/template-model";
 import {
   matchesStatistics,
   type Condition,
 } from "../statistics/statistics-session";
 import { t, useLocale } from "../../lib/i18n";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Eye, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Eye, FileText, Pencil, Plus, Trash2, X } from "lucide-react";
 import { AnnotationFilePreview } from "./AnnotationFilePreview";
 import { Button } from "../../components/ui/button";
 import {
   IconButton,
   Panel,
+  Tooltip,
   Table,
   TableBody,
   TableCell,
@@ -80,6 +81,7 @@ export const AnnotationTable = memo(function AnnotationTable({
     ],
     [template, matchFields],
   );
+  const appliedTemplate = t("已应用模板 {0}", [templateCaption(template)]);
   const clockText = (v: number) => formatTime(v, timeDisplay);
   const [page, setPage] = useState(0);
   const [previewOpen, setPreviewOpen] = useState(false);
@@ -114,7 +116,21 @@ export const AnnotationTable = memo(function AnnotationTable({
         className="annotations-panel"
         actions={
           <>
-            {onChooseTemplate && <Button size="small" variant="outline" onClick={onChooseTemplate}>{t("选择标注模板")}</Button>}
+            {onChooseTemplate ? (
+              <IconButton className="annotation-template-choose" size="small" label={t("选择标注模板")}
+                shortcutId="templates" onClick={onChooseTemplate}>
+                <FileText size={16} />
+                <span>{t("选择模板")}</span>
+              </IconButton>
+            ) : (
+              <Tooltip content={appliedTemplate}>
+                <span className="annotation-template-info" role="group" tabIndex={0} aria-label={appliedTemplate}>
+                  <FileText size={15} aria-hidden="true" />
+                  <span className="annotation-template-name">{template.name}</span>
+                  <span className="annotation-template-revision">r{template.revision ?? 1}</span>
+                </span>
+              </Tooltip>
+            )}
             <IconButton
               label={t("编辑选中标注")}
               disabled={disabled || selected === null}
@@ -129,7 +145,7 @@ export const AnnotationTable = memo(function AnnotationTable({
               onClick={onAdd}
             >
               <Plus size={15} />
-              {t("添加")}
+              <span className="annotation-action-text">{t("添加")}</span>
             </IconButton>
             <IconButton
               label={t("删除选中标注")}
@@ -138,7 +154,7 @@ export const AnnotationTable = memo(function AnnotationTable({
               onClick={onDelete}
             >
               <Trash2 size={15} />
-              {t("删除")}
+              <span className="annotation-action-text">{t("删除")}</span>
             </IconButton>
             <IconButton
               label={t("预览标注文件")}
@@ -148,7 +164,7 @@ export const AnnotationTable = memo(function AnnotationTable({
               onClick={onPreview ?? (() => setPreviewOpen(true))}
             >
               <Eye size={15} />
-              {t("预览")}
+              <span className="annotation-action-text">{t("预览")}</span>
             </IconButton>
             <IconButton
               shortcutId="bottom"
@@ -240,7 +256,7 @@ export const AnnotationTable = memo(function AnnotationTable({
           </Table>
           {!rows.length && (
             <div className="empty-state compact">
-              {t("框选声音片段后，点击“新增标注”。")}
+              {onChooseTemplate ? t("请先为当前工作区选择标注模板") : t("框选声音片段后，点击“新增标注”。")}
             </div>
           )}
         </div>
