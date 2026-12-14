@@ -1,3 +1,4 @@
+import { TimeSelection } from "./TimeSelection";
 import {
   memo,
   useLayoutEffect,
@@ -273,13 +274,7 @@ export const AudioTracks = memo(function AudioTracks({
             {selection[1] > selection[0] &&
               (indicateInactive || selectedChannels.includes(index)) && (
                 <div className="track-selection-layer">
-                  <div
-                    className={selectedChannels.includes(index) ? "time-selection" : "time-selection inactive-selection"}
-                    style={{
-                      left: `${selection[0] * 100}%`,
-                      width: `${(selection[1] - selection[0]) * 100}%`,
-                    }}
-                  />
+                  <TimeSelection start={selection[0]} end={selection[1]} inactive={!selectedChannels.includes(index)} />
                 </div>
               )}
             {controls(index)}

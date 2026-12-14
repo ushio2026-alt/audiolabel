@@ -120,7 +120,7 @@ it("shows the final meter frame even when a short sound ends before the first po
   await vi.advanceTimersByTimeAsync(60);
   expect(s.getSnapshot()).toMatchObject({
     playing: false,
-    position: 0,
+    position: 0.02,
     meter: { peaks: [0.5, 0.25] },
   });
   await vi.advanceTimersByTimeAsync(150);
@@ -324,5 +324,19 @@ it("keeps the selection and channels when seeking during playback, including at 
   expect(session.getSnapshot().position).toBe(5);
   await session.play(range);
   expect(client.play).toHaveBeenLastCalledWith("a", 2, 5, [1]);
+  session.dispose();
+});
+
+it("bounds device progress and parks at the exact selection end on natural completion", async () => {
+  const { client, session } = setup();
+  const frame = { ...(await client.playback()), position: 5.601 };
+  client.playback.mockResolvedValueOnce(frame).mockResolvedValueOnce({ ...frame, playing: false });
+  await session.play([2, 5.6]);
+  await vi.advanceTimersByTimeAsync(60);
+  expect.soft(session.getSnapshot()).toMatchObject({ playing: true, position: 5.6 });
+  await vi.advanceTimersByTimeAsync(60);
+  expect(session.getSnapshot()).toMatchObject({ playing: false, position: 5.6 });
+  await session.play([2, 5.6]);
+  expect(client.play).toHaveBeenLastCalledWith("a", 2, 5.6);
   session.dispose();
 });

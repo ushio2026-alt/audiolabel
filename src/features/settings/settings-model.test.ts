@@ -89,6 +89,13 @@ it("finds drawing defaults on the audio page and selection highlighting with sel
     expect(searchSettings(query)[0]?.[1]).toBe("audio");
     expect(settingsGroups("audio").find(group => group.items.some(item => item[2] === query))?.title).toBe("绘制行为");
   }
-  expect(settingsGroups("audio").find(group => group.items.some(([id]) => id === "rulerSelection"))?.title).toBe("播放头与选区");
+  expect(settingsGroups("navigation").find(group => group.items.some(([id]) => id === "rulerSelection"))?.title).toBe("播放头与选区");
   expect(searchSettings("时间参考线").map(([id]) => id)).toEqual(["referenceLineColor", "referenceMaxLines", "referenceUnit"]);
+});
+
+it("locates marker counts with marker appearance and file browsing under general", () => {
+  expect(settingsGroups("appearance").find(group => group.id === "markerIcon")?.items.map(([id]) => id))
+    .toEqual(expect.arrayContaining(["showOffscreenAnnotations", "annotationCountFormat", "annotationCountMode"]));
+  expect(searchSettings("常规 文件列表底部预留行数")[0]?.[0]).toBe("fileListContextRows");
+  expect(searchSettings("播放与导航 微调")[0]?.[0]).toBe("boundaryStepMs");
 });

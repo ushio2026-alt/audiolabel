@@ -192,37 +192,45 @@
   top: 0;
   bottom: 0;
   background: var(--selection);
-  border-inline: 1px solid var(--selection-boundary, var(--accent));
   pointer-events: none;
 }
 .time-selection.inactive-selection {
-  border-inline: 1px dashed var(--muted);
   background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--muted) 26%, transparent) 4px 5px);
 }
-.ruler-selection {
-  z-index: 0;
-}
+.time-boundary,
 .playhead {
   position: absolute;
   top: 0;
   bottom: 0;
   width: 1px;
-  background: var(--playhead);
   pointer-events: none;
+}
+.time-boundary {
+  border-left: 1px solid var(--selection-boundary, var(--accent));
+}
+.time-boundary[data-inactive] {
+  border-left: 1px dashed var(--muted);
+}
+.playhead {
+  color: var(--playhead);
+  background: currentColor;
   z-index: 5;
 }
-/* Keep the head entirely below the ruler so ticks and their labels stay visible. */
 .playhead::before {
   content: "";
   position: absolute;
   top: 0;
-  left: 0;
+  left: 50%;
+  width: 9px;
+  height: 8px;
   transform: translateX(-50%);
-  border-left: 3px solid transparent;
-  border-right: 3px solid transparent;
-  border-top: 5px solid var(--playhead);
+  background: currentColor;
+  border-radius: 2px 2px 0 0;
+  clip-path: polygon(0 0, 100% 0, 100% 35%, 50% 100%, 0 35%);
 }
-.playhead.next-playhead::before { border-top-color: var(--selection-boundary, var(--accent)); }
+.playhead.next-playhead {
+  background: repeating-linear-gradient(to bottom, currentColor 0 4px, transparent 4px 7px);
+}
 .amplitude-axis {
   color: var(--muted);
   padding-left: 7px;
@@ -947,12 +955,6 @@
 .boundary-audition { width: 240px; }
 .boundary-audition p { color: var(--muted); margin: 0 0 12px; }
 .boundary-audition label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-
-/* The queued start stays distinct from the solid, moving playback cursor. */
-.playhead.next-playhead {
-  background: transparent;
-  border-left: 1px dashed var(--selection-boundary, var(--accent));
-}
 
 /* Both grips cover the playback cursors; later floating actions remain above them. */
 .annotation-bounds { position: absolute; inset: 0; pointer-events: none; z-index: 6; }

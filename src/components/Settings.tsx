@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   Palette,
   AudioLines,
+  Navigation,
   Keyboard,
   FileJson2,
   FileText,
@@ -59,6 +60,7 @@ const pages: { id: SettingsPage; icon: typeof Palette }[] = [
   { id: "general", icon: SlidersHorizontal },
   { id: "appearance", icon: Palette },
   { id: "audio", icon: AudioLines },
+  { id: "navigation", icon: Navigation },
   { id: "annotation", icon: FileText },
   { id: "shortcuts", icon: Keyboard },
   { id: "advanced", icon: FileJson2 },

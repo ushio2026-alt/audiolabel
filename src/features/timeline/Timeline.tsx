@@ -1,3 +1,4 @@
+import { TimeSelection, timeStrokeLeft } from "./TimeSelection";
 import { bindViewportGestures, defaultViewportPreferences, followPlayheadView, focusView, revealAnnotationView, type ViewportPreferences } from "./viewport-navigation";
 import { SelectionActions } from "./SelectionActions";
 import { AnnotationBounds } from "./AnnotationBounds";
@@ -265,7 +266,7 @@ export const Timeline = memo(function Timeline({
   const {
     position,
     nextPosition,
-    explicitlyPositioned,
+    showIdlePlayhead,
     playing,
     starting,
     meter,
@@ -574,7 +575,7 @@ export const Timeline = memo(function Timeline({
     );
   const spectrum =
     presentedAnalysis?.spectrum ?? presentedAnalysis?.channelAnalyses?.[0]?.spectrum;
-  const showPlayhead = !hideSelectionPlayhead || explicitlyPositioned || playing || starting || currentSelection[0] === currentSelection[1];
+  const showPlayhead = !hideSelectionPlayhead || showIdlePlayhead || playing || starting || currentSelection[0] === currentSelection[1];
   const cursorX = fractionAt(playing || starting ? position : selectionPreview?.[0] ?? position, view);
   const nextCursorX = nextPosition === null ? null : fractionAt(nextPosition, view);
   return (
@@ -694,11 +695,7 @@ export const Timeline = memo(function Timeline({
           }}
         >
           {rulerSelection && channelSelection.length > 0 && endX > startX && (
-            <i
-              className="time-selection ruler-selection"
-              aria-hidden="true"
-              style={{ left: `${startX * 100}%`, width: `${(endX - startX) * 100}%` }}
-            />
+            <TimeSelection start={startX} end={endX} ruler />
           )}
           {ticks.map((t) => (
             <span
@@ -984,10 +981,10 @@ export const Timeline = memo(function Timeline({
             )}
             {timingActions && <SelectionActions range={currentSelection} view={view}>{timingActions(currentSelection)}</SelectionActions>}
             {showPlayhead && nextCursorX !== null && nextCursorX >= 0 && nextCursorX <= 1 && (
-              <div className="playhead next-playhead" aria-label={t("下次播放起点")} style={{ left: nextCursorX === 1 ? "calc(100% - 1px)" : `${nextCursorX * 100}%` }} />
+              <div className="playhead next-playhead" aria-label={t("下次播放起点")} style={{ left: timeStrokeLeft(nextCursorX) }} />
             )}
             {showPlayhead && cursorX >= 0 && cursorX <= 1 && (
-              <div className="playhead" style={{ left: cursorX === 1 ? "calc(100% - 1px)" : `${cursorX * 100}%` }} />
+              <div className="playhead" style={{ left: timeStrokeLeft(cursorX) }} />
             )}
           </div>
         </div>

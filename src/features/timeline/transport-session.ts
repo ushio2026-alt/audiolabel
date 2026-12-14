@@ -9,7 +9,7 @@ const emptyMeter = { channels: 0, peaks: [0, 0], levels: [0, 0] };
 export class TransportSession {
   private state = {
     position: 0,
-    explicitlyPositioned: false,
+    showIdlePlayhead: false,
     nextPosition: null as number | null,
     playing: false,
     starting: false,
@@ -91,7 +91,7 @@ export class TransportSession {
     const channels = this.nextPlayback ? this.nextPlayback.channels : this.channels;
     this.stage(range, position, channels, true);
   }
-  private stage(range: Range, position: number, channels: number[] | undefined, explicitlyPositioned: boolean) {
+  private stage(range: Range, position: number, channels: number[] | undefined, showIdlePlayhead: boolean) {
     if (this.disposed || !Number.isFinite(position) || !range.every(Number.isFinite)) return;
     const clamp = (value: number) => Math.max(0, Math.min(this.duration, value));
     const bounded: Range = [clamp(Math.min(...range)), clamp(Math.max(...range))];
@@ -99,12 +99,12 @@ export class TransportSession {
     const active = this.state.playing || this.state.starting;
     this.nextPlayback = { range: bounded, position, channels: channels ? [...channels] : undefined };
     if (active && !this.pauseOnSelectionChange) {
-      this.publish({ nextPosition: position, explicitlyPositioned });
+      this.publish({ nextPosition: position, showIdlePlayhead });
       return;
     }
     if (active) void this.stop(false);
     this.origin = position;
-    this.publish({ position, nextPosition: null, explicitlyPositioned });
+    this.publish({ position, nextPosition: null, showIdlePlayhead });
   }
   beginSelection() {
     if (this.pauseOnSelectionChange && (this.state.playing || this.state.starting))
@@ -155,7 +155,7 @@ export class TransportSession {
     const end = ranged ? selection[1] : this.duration;
     this.origin = start;
     const version = this.invalidate();
-    this.publish({ starting: true, explicitlyPositioned: false, position: start, nextPosition: null, error: "", meter: emptyMeter });
+    this.publish({ starting: true, showIdlePlayhead: false, position: start, nextPosition: null, error: "", meter: emptyMeter });
     try {
       this.stopping = undefined;
       await this.command(async () => {
@@ -171,7 +171,7 @@ export class TransportSession {
           const status: Playback = await this.client.playback();
           if (version !== this.generation || this.disposed) return;
           this.publish({
-            position: status.position,
+            position: Math.max(ranged ? selection[0] : start, Math.min(end, status.position)),
             meter: {
               channels: status.outputChannels ?? 0,
               peaks: status.channelPeaks ?? [0, 0],
@@ -198,7 +198,12 @@ export class TransportSession {
               if (version !== this.generation || this.disposed) return;
             } else {
               // A short clip may finish before the first poll. Keep its final meter frame visible.
-              this.publish({ playing: false, position: this.nextPlayback?.position ?? this.origin, nextPosition: null });
+              this.publish({
+                playing: false,
+                position: this.nextPlayback?.position ?? (ranged ? end : this.origin),
+                showIdlePlayhead: this.nextPlayback ? this.state.showIdlePlayhead : ranged,
+                nextPosition: null,
+              });
               await this.command(() => this.client.stop());
               if (version === this.generation && !this.disposed)
                 this.timer = setTimeout(() => {

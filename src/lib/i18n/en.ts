@@ -485,6 +485,8 @@ export const english: Record<string, string> = {
   "点击绘制区域放置分隔线；Esc 取消": "Click the plot to place a reference line; Esc cancels",
 
   "快捷标注配置超过 1 MiB": "Quick annotation configuration exceeds 1 MiB.",
+  "播放与导航": "Playback and navigation",
+  "文件浏览": "File browsing",
   "音频与绘制": "Audio and display",
   "高级": "Advanced",
   "绘制行为": "Display behavior",
