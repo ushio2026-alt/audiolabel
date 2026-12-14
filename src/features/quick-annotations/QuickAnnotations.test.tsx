@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import type { Outcome } from "../session/annotation-session";
 import { QuickAnnotations } from "./QuickAnnotations";
 import { TooltipProvider } from "../../components/ui/controls";
 import config from "../../../config/defaults.json";
@@ -75,5 +76,66 @@ it.each(["save", "discard"])("prepares removed and reused fields as a valid draf
       expect(save).not.toHaveBeenCalled();
     }
     expect(obsolete).toEqual(original);
+  } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});
+
+it("returns to the edited row with its draft, retries a failed save and keeps other presets intact", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const presets = Array.from({ length: 25 }, (_, index) => ({
+    id: String(index), name: `Preset ${index}`, binding: "", templateId: template.id, values: {},
+  }));
+  const save = vi.fn(async (_config: AppConfig): Promise<Outcome> => ({ ok: true }))
+    .mockResolvedValueOnce({ ok: false, error: { code: "Conflict", message: "Save conflict" } });
+  const button = (name: string) => [...host.querySelectorAll("button")]
+    .find(b => b.getAttribute("aria-label") === name || b.textContent === name)!;
+  const nameInput = () => host.querySelector<HTMLInputElement>('[aria-label="快捷标注名称"]')!;
+  try {
+    act(() => root.render(<TooltipProvider><QuickAnnotations config={{ ...config as AppConfig, quickAnnotations: presets }}
+      template={template} onSave={save} onUse={() => {}} canUse onClose={() => {}} /></TooltipProvider>));
+    act(() => button("编辑快捷标注 Preset 22").click());
+    expect(host.querySelectorAll("article")).toHaveLength(0);
+    expect(document.activeElement).toBe(nameInput());
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(nameInput(), "Renamed");
+      nameInput().dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    act(() => button("返回快捷标注列表").click());
+    expect(save).not.toHaveBeenCalled();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Renamed");
+    expect(button("使用").disabled).toBe(true);
+    act(() => button("编辑快捷标注 Renamed").click());
+    await act(async () => button("保存快捷标注").click());
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("Save conflict");
+    expect(nameInput().value).toBe("Renamed");
+    await act(async () => button("保存快捷标注").click());
+    expect(save.mock.calls[1][0].quickAnnotations?.[22].name).toBe("Renamed");
+    expect(save.mock.calls[1][0].quickAnnotations?.[23]).toEqual(presets[23]);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Renamed");
+    expect(presets[22].name).toBe("Preset 22");
+  } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});
+
+it("cancels only the active shortcut capture and keeps the original shortcut", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const preset = { id: "p", name: "Example", binding: "KeyQ KeyW", templateId: template.id, values: {} };
+  const close = vi.fn();
+  try {
+    act(() => root.render(<TooltipProvider><QuickAnnotations config={{ ...config as AppConfig, quickAnnotations: [preset] }}
+      template={template} onSave={vi.fn()} onUse={() => {}} canUse onClose={close} /></TooltipProvider>));
+    act(() => host.querySelector<HTMLButtonElement>('[aria-label="编辑快捷标注 Example"]')!.click());
+    const recorder = host.querySelector<HTMLButtonElement>("[data-shortcut-recorder]")!;
+    act(() => recorder.click());
+    for (const code of ["KeyJ", "KeyK", "Escape"]) act(() => {
+      recorder.dispatchEvent(new KeyboardEvent("keydown", { code, key: code, bubbles: true, cancelable: true }));
+    });
+    expect([...recorder.querySelectorAll("kbd")].map(k => k.textContent)).toEqual(["Q", "W"]);
+    expect(close).not.toHaveBeenCalled();
+    expect(host.querySelector("fieldset")).not.toBeNull();
   } finally { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
 });

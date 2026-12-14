@@ -269,6 +269,7 @@ pre,
 .file-drop-overlay small { font-size: var(--font-size-caption); line-height: var(--line-caption); }
 
 /* Template authoring shares interface tiers; JSON uses the code face. */
+.quick-annotations h2, .quick-preset-editor h3,
 .template-group h3, .template-field-properties h3 { font-size: var(--font-size-heading); font-weight: 600; }
 .template-property-hint, .template-option-head { font-size: var(--font-size-dense); line-height: var(--line-dense); }
 .template-json { font-family: var(--font-mono, monospace); }
