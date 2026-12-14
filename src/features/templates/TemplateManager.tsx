@@ -18,13 +18,9 @@ import {
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "../../components/ui/tabs";
 import { Button } from "../../components/ui/button";
 import {
-  Checkbox,
   Dialog,
   IconButton,
-  Input,
   Select,
-  RadioGroup,
-  Textarea,
   Tooltip,
 } from "../../components/ui/controls";
 import {
@@ -38,13 +34,10 @@ import type {
   Row,
   Template,
   TemplateRef,
-  Widget,
 } from "../../lib/contracts";
 import { defaults } from "../../lib/annotation";
 import {
-  fieldSuggestions,
   removeTemplateGroup,
-  defaultWidget,
   groups,
   parseTemplate,
   orderedFields,
@@ -52,11 +45,10 @@ import {
   templateCaption,
   templateKey,
   templateRef,
-  widgets,
 } from "./template-model";
 import { TemplateSettingsEditor } from "./TemplateSettingsEditor";
 import { TemplatePreviewPanel } from "./TemplatePreviewPanel";
-import { TemplateFields } from "./TemplateFields";
+import { FieldSettingsEditor } from "./FieldSettingsEditor";
 import { TemplateMigrationSession, type MigrationAdapter } from "./template-migration-session";
 import { TemplateMigrationDialog } from "./TemplateMigrationDialog";
 import { GroupLayoutEditor } from "./GroupLayoutEditor";
@@ -64,25 +56,6 @@ import { errorText } from "../../lib/desktop";
 import { exportTemplate } from "./template-files";
 import { notify } from "../notifications/notifications";
 import { reconcileTemplatePreview } from "./template-preview";
-const kindNames: Record<Field["kind"], string> = {
-  text: "文本",
-  select: "单选",
-  multiselect: "多选",
-  boolean: "是 / 否",
-  tristate: "是 / 否（兼容空值）",
-};
-const widgetNames: Record<Widget, string> = {
-  input: "输入框",
-  textarea: "多行文本",
-  combobox: "可搜索组合框",
-  select: "下拉框",
-  radio: "单选按钮组",
-  checkbox: "独立复选框",
-  switch: "开关",
-  tristate: "三态复选框",
-  checkboxGroup: "复选框组",
-  multiSelect: "可搜索多选框",
-};
 const freshField = (n: number): Field => ({
   key: `field_${n}`,
   identity: crypto.randomUUID(),
@@ -91,15 +64,6 @@ const freshField = (n: number): Field => ({
   required: false,
   default: "",
 });
-function SuggestionLines({ field, onChange }: { field: Field; onChange: (lines: string[]) => void }) {
-  const [editing, setEditing] = useState<string>();
-  return <Textarea rows={3} value={editing ?? fieldSuggestions(field).join("\n")}
-    onBlur={() => setEditing(undefined)}
-    onChange={event => {
-      setEditing(event.target.value);
-      onChange(event.target.value.split("\n").filter(Boolean));
-    }} />;
-}
 export function TemplateManager({
   active,
   templateBound = true,
@@ -213,11 +177,6 @@ export function TemplateManager({
   const group = draft.ui?.groups.find((g) =>
     g.items.some((i) => i.field === field),
   );
-  const updateField = (patch: Partial<Field>) =>
-    change((t) => {
-      const f = t.fields.find((f) => f.key === field)!;
-      Object.assign(f, patch);
-    });
   const move = (key: string, targetGroup: string, before?: string) =>
     change((t) => {
       const all = t.ui!.groups;
@@ -630,8 +589,9 @@ export function TemplateManager({
                 </div>
               </div>
               <div className="template-properties-and-preview">
-                <div className="template-field-properties">
-                  {!field && !selectedGroup && <TemplateSettingsEditor template={draft} row={preview}
+                <div className="template-field-properties"
+                  key={selected ? `group:${selected.id}` : f ? `field:${f.identity ?? f.key}` : "template"}>
+                  {!f && !selectedGroup && <TemplateSettingsEditor template={draft} row={preview}
                     saved={library.some(item => item.id === base.id)} onChange={change} />}
                   {selected && (
                     <GroupLayoutEditor
@@ -646,364 +606,29 @@ export function TemplateManager({
                       }
                     />
                   )}
-                  {f && item && (
+                  {f && item && group && (
                     <>
-                      <section className="template-property-section">
-                        <h4>{t("标签与提示")}</h4>
-                        <div className="template-property-pair">
-                          <label className="template-property-label">
-                            <span>{t("显示名称")}</span>
-                            <Input
-                              value={f.label}
-                              onChange={(e) =>
-                                updateField({ label: e.target.value })
-                              }
-                            />
-                          </label>
-                          <label className="template-property-label">
-                            <span>{t("字段 key")}</span>
-                            <Input
-                              value={f.key}
-                              maxLength={64}
-                              onChange={(e) => {
-                                const value = e.target.value;
-                                if (
-                                  draft.fields.some(
-                                    (f) => f.key === value && f.key !== field,
-                                  )
-                                ) {
-                                  reportError("字段 key 不能重复");
-                                  return;
-                                }
-                                change((t) => {
-                                  const target=t.fields.find((v)=>v.key===field)!;
-                                  target.identity ??= target.key;
-                                  target.key=value;
-                                  for (const g of t.ui!.groups)
-                                    for (const i of g.items)
-                                      if (i.field === field) i.field = value;
-                                  if (t.presentation?.primaryField === field)
-                                    t.presentation.primaryField = value;
-                                });
-                                setField(value);
-                              }}
-                            />
-                          </label>
-                        </div>
-                        <Checkbox
-                          label={t("显示标签")}
-                          checked={item.showLabel !== false}
-                          onChange={(showLabel) =>
-                            change((next) => {
-                              next
-                                .ui!.groups.flatMap((g) => g.items)
-                                .find((i) => i.field === field)!.showLabel =
-                                showLabel;
-                            })
+                      <FieldSettingsEditor
+                        template={draft} field={f} item={item} group={group}
+                        onChange={change} onMove={id => move(field, id)}
+                        onRename={value => {
+                          if (draft.fields.some(other => other.key === value && other.key !== field)) {
+                            reportError("字段 key 不能重复");
+                            return;
                           }
-                        />
-                        <Checkbox
-                          label={t(f.kind === "boolean" ? "必填（布尔值“否”也属于已填写）" : "必填")}
-                          checked={f.required}
-                          onChange={(required) => updateField({ required })}
-                        />
-                        <label className="template-property-label">
-                          <span>{t("填写说明")}</span>
-                          <Input
-                            value={f.description ?? ""}
-                            onChange={(e) =>
-                              updateField({ description: e.target.value })
-                            }
-                          />
-                        </label>
-                      </section>
-                      <section className="template-property-section">
-                        <h4>{t("控件与数据")}</h4>
-                        <div className="template-property-pair">
-                          <label className="template-property-label">
-                            <span>{t("数据类型")}</span>
-                            <Select
-                              label={t("字段数据类型")}
-                              value={f.kind}
-                              options={Object.entries(kindNames).map(
-                                ([value, label]) => ({
-                                  value,
-                                  label: t(label),
-                                }),
-                              )}
-                              onChange={(value) =>
-                                change((t) => {
-                                  const kind = value as Field["kind"];
-                                  const current = t.fields.find(
-                                    (f) => f.key === field,
-                                  )!;
-                                  Object.assign(current, {
-                                    kind,
-                                    default:
-                                      kind === "boolean"
-                                        ? "no"
-                                        : kind === "multiselect"
-                                          ? "[]"
-                                          : "",
-                                    options: ["select", "multiselect"].includes(
-                                      kind,
-                                    )
-                                      ? [{ value: "option_1", label: "选项 1" }]
-                                      : undefined,
-                                    minItems: undefined,
-                                    multiline: undefined,
-                                  });
-                                  t
-                                    .ui!.groups.flatMap((g) => g.items)
-                                    .find((i) => i.field === field)!.widget =
-                                    defaultWidget(current);
-                                  if (
-                                    t.presentation?.primaryField === field &&
-                                    !["text", "select"].includes(kind)
-                                  )
-                                    t.presentation.primaryField = "";
-                                })
-                              }
-                            />
-                          </label>
-                          <label className="template-property-label">
-                            <span>{t("显示控件")}</span>
-                            <Select
-                              label={t("字段显示控件")}
-                              value={item.widget}
-                              options={widgets[f.kind].map((value) => ({
-                                value,
-                                label: t(widgetNames[value]),
-                              }))}
-                              onChange={(v) =>
-                                change((t) => {
-                                  const target = t.ui!.groups.flatMap((g) => g.items).find((i) => i.field === field)!;
-                                  target.widget = v as Widget;
-                                  target.labelPlacement ??= v === "textarea" ? "top" : "left";
-                                })
-                              }
-                            />
-                          </label>
-                        </div>
-                        {["select", "multiselect"].includes(f.kind) && (
-                          <div className="template-options">
-                            <h4>{t("选项 · 左侧保存值，右侧显示名")}</h4>
-                            {f.options?.map((o, index) => (
-                              <div key={index}>
-                                <Input
-                                  aria-label={`选项 ${index + 1} 保存值`}
-                                  value={o.value}
-                                  onChange={(e) =>
-                                    updateField({
-                                      options: f.options!.map((o, i) =>
-                                        i === index
-                                          ? { ...o, value: e.target.value }
-                                          : o,
-                                      ),
-                                    })
-                                  }
-                                />
-                                <Input
-                                  aria-label={`选项 ${index + 1} 显示名`}
-                                  value={o.label}
-                                  onChange={(e) =>
-                                    updateField({
-                                      options: f.options!.map((o, i) =>
-                                        i === index
-                                          ? { ...o, label: e.target.value }
-                                          : o,
-                                      ),
-                                    })
-                                  }
-                                />
-                                <IconButton
-                                  label={`删除选项 ${index + 1}`}
-                                  onClick={() =>
-                                    updateField({
-                                      options: f.options!.filter(
-                                        (_, i) => i !== index,
-                                      ),
-                                    })
-                                  }
-                                >
-                                  <Trash2 size={14} />
-                                </IconButton>
-                              </div>
-                            ))}
-                            <Button
-                              variant="outline"
-                              disabled={(f.options?.length ?? 0) >= 200}
-                              onClick={() =>
-                                updateField({
-                                  options: [
-                                    ...(f.options ?? []),
-                                    {
-                                      value: `option_${(f.options?.length ?? 0) + 1}`,
-                                      label: "新选项",
-                                    },
-                                  ],
-                                })
-                              }
-                            >
-                              {t("添加选项")}
-                            </Button>
-                          </div>
-                        )}
-                        <div className="template-default">
-                          <h4>{t("新增标注默认值")}</h4>
-                          <TemplateFields
-                            template={{
-                              ...draft,
-                              fields: [{ ...f, required: false, description: undefined }],
-                              ui: {
-                                groups: [
-                                  {
-                                    id: "default",
-                                    label: "",
-                                    items: [
-                                      { field: f.key, widget: item.widget, showLabel: false },
-                                    ],
-                                  },
-                                ],
-                              },
-                            }}
-                            row={{ [f.key]: f.default }}
-                            onChange={(_, value) =>
-                              updateField({ default: value })
-                            }
-                          />
-                        </div>
-                        {f.kind === "multiselect" && (
-                          <label className="template-property-label">
-                            <span>{t("最少选择数")}</span>
-                            <Input
-                              type="number"
-                              min={0}
-                              max={200}
-                              value={f.minItems ?? 0}
-                              onChange={(e) =>
-                                updateField({
-                                  minItems: e.target.valueAsNumber || 0,
-                                })
-                              }
-                            />
-                          </label>
-                        )}
-                        {f.kind === "text" && item.widget === "combobox" && (
-                          <label className="template-property-label">
-                            <span>{t("建议词（每行一个，仍允许自由输入）")}</span>
-                            <SuggestionLines key={f.identity ?? f.key} field={f}
-                              onChange={suggestions => updateField({ suggestions })} />
-                          </label>
-                        )}
-                      </section>
-                      <section className="template-property-section">
-                        <h4>{t("位置")}</h4>
-                        <div className="template-property-pair">
-                          <label className="template-property-label">
-                            <span>{t("所在分组")}</span>
-                            <Select
-                              label={t("字段所在分组")}
-                              value={group?.id ?? ""}
-                              options={groups(draft).map((g) => ({
-                                value: g.id,
-                                label: g.label || t("未命名分组"),
-                              }))}
-                              onChange={(v) => move(field, v)}
-                            />
-                          </label>
-                          <div className="template-property-label">
-                            <span>{t("占用空间")}</span>
-                            <RadioGroup
-                              label={t("字段占用空间")}
-                              disabled={group?.layout?.mode === "single"}
-                              value={item.span ?? "auto"}
-                              options={[
-                                { value: "full", label: t("独占一行") },
-                                {
-                                  value: "auto",
-                                  label: t("自动"),
-                                },
-                              ]}
-                              onChange={(v) =>
-                                change((t) => {
-                                  t
-                                    .ui!.groups.flatMap((g) => g.items)
-                                    .find((i) => i.field === field)!.span =
-                                    v as "full" | "auto";
-                                })
-                              }
-                            />
-                          </div>
-                        </div>
-                        {group?.layout?.mode === "single" && <p className="muted">{t("纵向列表中，字段始终独占一行；占用空间设置在网格或流式布局中生效。")}</p>}
-                        <div className="template-property-label">
-                          <span>{t("字段标签布局")}</span>
-                          <RadioGroup
-                            label={t("字段标签布局")}
-                            value={item.labelPlacement ?? "left"}
-                            disabled={item.showLabel === false}
-                            options={[
-                              {
-                                value: "left",
-                                label: t("左侧"),
-                              },
-                              { value: "top", label: t("上方") },
-                            ]}
-                            onChange={(value) =>
-                              change((next) => {
-                                const item = next
-                                  .ui!.groups.flatMap((g) => g.items)
-                                  .find((i) => i.field === field)!;
-                                item.labelPlacement = value as "left" | "top";
-                              })
-                            }
-                          />
-                        </div>
-                        <div className="template-property-pair">
-                          <label className="template-property-label"><span>{t("标签宽度")}</span><Select label={t("字段标签宽度")} disabled={item.showLabel === false || item.labelPlacement === "top"}
-                            value={item.labelWidth === "auto" ? "auto" : typeof item.labelWidth === "number" ? "custom" : "default"}
-                            options={[{ value: "default", label: t("控件默认") }, { value: "auto", label: t("按文字自动") }, { value: "custom", label: t("自定义") }]}
-                            onChange={value => change(next => {
-                              const target = next.ui!.groups.flatMap(g => g.items).find(i => i.field === field)!;
-                              if (value === "default") delete target.labelWidth;
-                              else target.labelWidth = value === "auto" ? "auto" : 104;
-                            })} /></label>
-                          {typeof item.labelWidth === "number" && <label className="template-property-label"><span>{t("宽度（px）")}</span><Input aria-label={t("字段标签宽度（px）")} type="number" min={32} max={320} step={1} value={item.labelWidth} disabled={item.showLabel === false || item.labelPlacement === "top"}
-                            onChange={event => { const value = event.currentTarget.valueAsNumber; if (Number.isFinite(value)) change(next => { next.ui!.groups.flatMap(g => g.items).find(i => i.field === field)!.labelWidth = value; }); }} /></label>}
-                        </div>
-                        <p className="muted">{item.labelPlacement === "top" ? t("上方标签使用整行；宽度设置保留，切回左侧标签后生效。") : t("仅影响字段名称的显示宽度，不改变标注数据。自定义范围为 32–320 px，窄区域会限制宽度。")}</p>
-                        {[
-                          "checkbox",
-                          "tristate",
-                          "switch",
-                          "radio",
-                          "checkboxGroup",
-                        ].includes(item.widget) && (
-                          <label className="template-property-label">
-                            <span>{t("内容对齐")}</span>
-                            <Select
-                              label={t("内容对齐")}
-                              value={item.contentAlign ?? "left"}
-                              options={[
-                                { value: "left", label: t("左对齐") },
-                                { value: "center", label: t("居中") },
-                                { value: "right", label: t("右对齐") },
-                              ]}
-                              onChange={(value) =>
-                                change((next) => {
-                                  next
-                                    .ui!.groups.flatMap((g) => g.items)
-                                    .find(
-                                      (i) => i.field === field,
-                                    )!.contentAlign = value as
-                                    "left" | "center" | "right";
-                                })
-                              }
-                            />
-                          </label>
-                        )}
-                      </section>
+                          change(next => {
+                            const target = next.fields.find(v => v.key === field)!;
+                            target.identity ??= target.key;
+                            target.key = value;
+                            for (const g of next.ui!.groups)
+                              for (const i of g.items)
+                                if (i.field === field) i.field = value;
+                            if (next.presentation?.primaryField === field)
+                              next.presentation.primaryField = value;
+                          });
+                          setField(value);
+                        }}
+                      />
                       <Button
                         variant="outline"
                         disabled={draft.fields.length <= 1}

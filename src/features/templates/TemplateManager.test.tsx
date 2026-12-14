@@ -10,6 +10,11 @@ import { parseTemplate } from "./template-model";
 import { notify } from "../notifications/notifications";
 vi.mock("../notifications/notifications", async (original) => ({ ...await original<object>(), notify: vi.fn(), useNotice: (message: string) => { if (message) notify("error", message, "template-migration-error"); } }));
 beforeEach(() => vi.clearAllMocks());
+const radio = (name: string) => [...document.querySelectorAll<HTMLLabelElement>(".template-field-properties label")]
+  .find(label => label.textContent === name)?.querySelector<HTMLButtonElement>('[role="radio"]')!;
+const toggle = (name: string) => document.querySelector<HTMLButtonElement>(
+  `.template-field-properties [role="switch"][aria-label="${name}"]`,
+)!;
 const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.endsWith(name))!;
 
 it("saves edited layout before applying the persisted revision and reuses it after an apply failure", async () => {
@@ -21,7 +26,7 @@ it("saves edited layout before applying the persisted revision and reuses it aft
   const adapter = { ...client, listTemplates: async () => [active], saveTemplate: save };
   try {
     await act(async () => root.render(<TooltipProvider><TemplateManager active={active} client={adapter} workspace="fixture" onApply={apply} onClose={() => {}} /></TooltipProvider>));
-    await act(async () => document.querySelector<HTMLButtonElement>(".template-property-section .checkbox")!.click());
+    await act(async () => toggle("显示标签").click());
     await act(async () => button("应用到工作区").click());
     expect(save).toHaveBeenCalledTimes(1);
     expect(save.mock.calls[0][0].ui!.groups[0].items[0].showLabel).toBe(false);
@@ -40,11 +45,11 @@ it("retains the layout draft and does not apply when saving fails", async () => 
   const save = vi.fn(async () => { throw new Error("Fixture save conflict"); });
   try {
     await act(async () => root.render(<TooltipProvider><TemplateManager active={active} client={{ ...client, listTemplates: async () => [active], saveTemplate: save }} workspace="fixture" onApply={apply} onClose={() => {}} /></TooltipProvider>));
-    await act(async () => document.querySelector<HTMLButtonElement>(".template-property-section .checkbox")!.click());
+    await act(async () => toggle("显示标签").click());
     await act(async () => button("应用到工作区").click());
     expect(notify).toHaveBeenCalledWith("error", "Fixture save conflict", "template-manager-error");
     expect(document.querySelector(".template-manager [role=alert]")).toBeNull();
-    expect(document.querySelector(".template-property-section .checkbox")?.getAttribute("aria-checked")).toBe("false");
+    expect(toggle("显示标签").getAttribute("aria-checked")).toBe("false");
     expect(apply).not.toHaveBeenCalled();
   } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
 });
@@ -59,7 +64,7 @@ it("creates a new revision from an older selection while checking the observed l
   });
   try {
     await act(async () => root.render(<TooltipProvider><TemplateManager active={active} client={{ ...client, listTemplates: async () => [active, latest], saveTemplate: save }} workspace="fixture" onApply={apply} onClose={() => {}} /></TooltipProvider>));
-    await act(async () => document.querySelector<HTMLButtonElement>(".template-property-section .checkbox")!.click());
+    await act(async () => toggle("显示标签").click());
     await act(async () => button("应用到工作区").click());
     expect(save).toHaveBeenCalledTimes(1);
     expect(apply).toHaveBeenCalledWith({ id: active.id, revision: 6 });
@@ -155,7 +160,7 @@ it("keeps the next empty suggestion line editable and saves the completed sugges
     await act(async () => root.render(<TooltipProvider><TemplateManager active={active} workspace="fixture"
       client={{ ...client, listTemplates: async () => [active], saveTemplate: save }}
       onApply={async () => true} onClose={() => {}} /></TooltipProvider>));
-    const input = document.querySelector<HTMLTextAreaElement>(".template-property-label textarea[rows='3']")!;
+    const input = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="建议词"]')!;
     const type = async (value: string) => act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, value);
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -165,5 +170,60 @@ it("keeps the next empty suggestion line editable and saves the completed sugges
     await type("甲\n乙\n");
     await act(async () => button("保存新修订").click());
     expect(save.mock.calls[0][0].fields[0].suggestions).toEqual(["甲", "乙"]);
+  } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});
+
+it("preserves the custom width when the label is hidden or moved above the field", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const active = parseTemplate(raw);
+  active.ui!.groups[0].items[0].labelWidth = 152;
+  const width = () => document.querySelector<HTMLInputElement>('[aria-label="字段标签宽度（px）"]');
+  const placement = () => document.querySelector('[aria-label="字段标签布局"]');
+  try {
+    await act(async () => root.render(<TooltipProvider><TemplateManager active={active} workspace="fixture"
+      client={{ ...client, listTemplates: async () => [active] }}
+      onApply={async () => true} onClose={() => {}} /></TooltipProvider>));
+    expect(width()?.value).toBe("152");
+    expect(document.querySelector('[aria-label="字段占用空间"]')).toBeNull();
+    await act(async () => toggle("显示标签").click());
+    expect(placement()).toBeNull();
+    expect(width()).toBeNull();
+    expect(document.querySelector('.template-live-preview [data-selected="true"] .template-field-label')).toBeNull();
+    await act(async () => toggle("显示标签").click());
+    await act(async () => radio("上方").click());
+    expect(width()).toBeNull();
+    await act(async () => radio("左侧").click());
+    expect(width()?.value).toBe("152");
+  } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});
+
+it("keeps the form checkbox while editing its default and group visibility in the inspector", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const active = parseTemplate(raw);
+  const save = vi.fn(async (template: typeof active) => ({ ...template, revision: 2 }));
+  try {
+    await act(async () => root.render(<TooltipProvider><TemplateManager active={active} workspace="fixture"
+      client={{ ...client, listTemplates: async () => [active], saveTemplate: save }}
+      onApply={async () => true} onClose={() => {}} /></TooltipProvider>));
+    await act(async () => button("声音特征").click());
+    await act(async () => toggle("显示分组标题").click());
+    expect(document.querySelector(".template-live-preview h3")?.textContent).toBe("声音特征");
+    await act(async () => button("包含其他人声").click());
+    expect(document.querySelector('[aria-label="字段占用空间"]')).toBeTruthy();
+    await act(async () => toggle("必填").click());
+    await act(async () => radio("是").click());
+    const control = document.querySelector('.template-live-preview [role="checkbox"][aria-label="包含其他人声"]');
+    expect(control?.getAttribute("aria-checked")).toBe("true");
+    await act(async () => button("保存新修订").click());
+    const saved = save.mock.calls[0][0];
+    expect(saved.ui!.groups[1].showHeading).toBe(true);
+    expect(saved.ui!.groups[1].items[0].widget).toBe("checkbox");
+    expect(saved.fields.find(f => f.key === "mixed_voice")).toMatchObject({ required: true, default: "yes" });
   } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
 });

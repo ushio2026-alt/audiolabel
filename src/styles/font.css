@@ -270,7 +270,7 @@ pre,
 
 /* Template authoring shares interface tiers; JSON uses the code face. */
 .template-group h3, .template-field-properties h3 { font-size: var(--font-size-heading); font-weight: 600; }
-.template-field-properties h4 { font-size: inherit; font-weight: 500; }
+.template-property-hint, .template-option-head { font-size: var(--font-size-dense); line-height: var(--line-dense); }
 .template-json { font-family: var(--font-mono, monospace); }
 
 /* Template editor uses the same hierarchy as the actual form. */

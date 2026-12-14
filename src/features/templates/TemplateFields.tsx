@@ -46,7 +46,7 @@ function useToggleLabelGap(enabled: boolean, text: string, required: boolean) {
   }, [enabled, text, required]);
   return ref;
 }
-function FieldControl({
+export function FieldControl({
   field: f,
   widget,
   labelPlacement = "left",
