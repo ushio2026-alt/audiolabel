@@ -195,7 +195,8 @@
   pointer-events: none;
 }
 .time-selection.inactive-selection {
-  background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--muted) 26%, transparent) 4px 5px);
+  background-color: transparent;
+  background-image: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in srgb, var(--muted) 26%, transparent) 4px 5px);
 }
 .time-boundary,
 .playhead {
@@ -209,7 +210,8 @@
   border-left: 1px solid var(--selection-boundary, var(--accent));
 }
 .time-boundary[data-inactive] {
-  border-left: 1px dashed var(--muted);
+  border-left-style: dashed;
+  border-left-color: var(--muted);
 }
 .playhead {
   color: var(--playhead);

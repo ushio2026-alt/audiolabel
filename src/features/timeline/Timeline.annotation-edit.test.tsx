@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { assert, expect, it, vi } from "vitest";
 import App from "../../App";
+import { readFileSync } from "node:fs";
 import { client } from "../../lib/desktop";
 import { defaults, makeRow } from "../../lib/annotation";
 
@@ -84,6 +85,7 @@ it.each(["annotation-cycle", "edit", "multichannel-edit", "channel-toggle", "rep
       await act(async () => full.click());
       expect(full.getAttribute("aria-pressed")).toBe("false");
       expect(host.querySelector(".ruler-selection")).toBeNull();
+      expect(host.querySelector(".track-selection-layer")).toBeNull();
       return;
     }
     if (mode === "channel-toggle") {
@@ -130,8 +132,29 @@ it.each(["annotation-cycle", "edit", "multichannel-edit", "channel-toggle", "rep
       expect(play.mock.calls.at(-1)?.slice(1)).toEqual([3, 5, [1]]);
       expect(host.querySelector(".playhead")).toBeTruthy();
       await act(async () => channel(2).click());
-      expect(host.querySelector(".ruler-selection")).toBeNull();
-      expect(host.querySelector(".track-selection-layer")).toBeNull();
+      const style = document.createElement("style");
+      style.textContent = readFileSync("src/features/timeline/timeline.css", "utf8");
+      host.append(style);
+      const expectPlaceholders = (left: string, width: string) => {
+        expect(host.querySelector(".ruler-selection")).toBeNull();
+        for (const lane of lanes) {
+          const fill = lane.querySelector<HTMLElement>(".time-selection.inactive-selection");
+          assert.isNotNull(fill);
+          expect(fill.style.left).toBe(left);
+          expect(fill.style.width).toBe(width);
+          expect(getComputedStyle(fill).backgroundImage).toContain("repeating-linear-gradient");
+          const edges = lane.querySelectorAll(".time-boundary");
+          expect(edges).toHaveLength(2);
+          for (const edge of edges) expect(getComputedStyle(edge).borderLeftStyle).toBe("dashed");
+          expect(lane.querySelector(".time-selection:not(.inactive-selection)")).toBeNull();
+        }
+      };
+      expectPlaceholders("37.5%", "25%");
+      await act(async () => all().click());
+      expect(host.querySelectorAll(".time-selection.inactive-selection")).toHaveLength(0);
+      expect(host.querySelector(".ruler-selection")).toBeTruthy();
+      await act(async () => all().click());
+      expectPlaceholders("37.5%", "25%");
       await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="定位标注 1"]')!.click());
       expect(selected()).toEqual([true, true, true, true]);
       expect(host.querySelector<HTMLInputElement>('[aria-label="选区起点"]')!.value).toBe("1.000");
@@ -143,12 +166,7 @@ it.each(["annotation-cycle", "edit", "multichannel-edit", "channel-toggle", "rep
       expect(selected()).toEqual([false, false, false, false]);
       expect(host.querySelector(".marker-label")!.getAttribute("aria-pressed")).toBe("true");
       expect(host.querySelector('[aria-label="拖动标注起点"]')).toBeTruthy();
-      expect(host.querySelector(".ruler-selection")).toBeNull();
-      for (const lane of lanes) {
-        const placeholder = lane.querySelector<HTMLElement>(".inactive-selection");
-        expect(placeholder?.style.left).toBe("12.5%");
-        expect(placeholder?.style.width).toBe("12.5%");
-      }
+      expectPlaceholders("12.5%", "12.5%");
       await act(async () => channel(2).click());
       expect(host.querySelectorAll(".inactive-selection")).toHaveLength(3);
       expect(host.querySelector(".ruler-selection")).toBeTruthy();

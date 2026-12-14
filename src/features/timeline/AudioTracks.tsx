@@ -149,7 +149,7 @@ export const AudioTracks = memo(function AudioTracks({
   channelOrder,
   channelModes,
   selectedChannels,
-  indicateInactive = selectedChannels.length > 0,
+  indicateInactive = true,
   selection,
   controls,
   viewportHeight,
