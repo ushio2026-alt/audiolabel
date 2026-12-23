@@ -32,7 +32,7 @@ it.each(["play", "stop"])("gates preview playback on the matching mix and native
     play: vi.fn(async () => {}), stop: vi.fn(async () => {}), playback: vi.fn(),
   };
   const mix = new ListeningSession(client, () => {});
-  const transport = new TransportSession(client, "audio", 8, mix.preparePlayback);
+  const transport = new TransportSession(client, "audio", 8, mix);
   mix.update({ selectionOnly: true, selectionGeneration: 4, selection: [1, 2], fullScale: true });
   apply();
   await vi.waitFor(() => expect(mix.getSnapshot().pending).toBe(false));
@@ -66,4 +66,41 @@ it("retries failed peak measurement and skips it for unprotected manual gain", a
   expect(mix.getSnapshot().value.selection).toEqual([2, 3]);
   expect(measureSelectionPeak).toHaveBeenCalledTimes(2);
   mix.dispose();
+});
+
+it("holds the gain selection across loops and releases it on completion or failed start", async () => {
+  vi.useFakeTimers();
+  const client = {
+    configurePlayback: vi.fn(async () => {}),
+    measureSelectionPeak: vi.fn(async () => 0.25),
+    play: vi.fn(async () => {}),
+    stop: vi.fn(async () => {}),
+    playback: vi.fn(async () => ({ playing: false, position: 3, error: null })),
+  };
+  const mix = new ListeningSession(client, () => {});
+  const transport = new TransportSession(client, "audio", 8, mix);
+  try {
+    mix.update({ selectionOnly: true, selectionGeneration: 1, fullScale: true });
+    transport.loop = true;
+    await transport.play([1, 3]);
+    transport.select([4, 6]);
+    await vi.advanceTimersByTimeAsync(60);
+    expect(client.play).toHaveBeenCalledTimes(2);
+    expect(mix.getSnapshot().playbackRange).toEqual([1, 3]);
+    transport.loop = false;
+    await vi.advanceTimersByTimeAsync(60);
+    expect(mix.getSnapshot().playbackRange).toBeNull();
+    client.play.mockRejectedValueOnce(new Error("device unavailable"));
+    await transport.play([4, 6]);
+    expect(transport.getSnapshot().error).toContain("device unavailable");
+    expect(mix.getSnapshot().playbackRange).toBeNull();
+    await transport.play([4, 6]);
+    expect(mix.getSnapshot().playbackRange).toEqual([4, 6]);
+    await transport.stop();
+    expect(mix.getSnapshot().playbackRange).toBeNull();
+  } finally {
+    transport.dispose();
+    mix.dispose();
+    vi.useRealTimers();
+  }
 });

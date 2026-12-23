@@ -16,7 +16,7 @@ export const defaultMix: PlaybackMix = {
 };
 /** Owns requested/applied values and rollback; views never advertise failed output settings. */
 export class ListeningSession {
-  private state = { value: defaultMix, pending: false, error: "" };
+  private state = { value: defaultMix, pending: false, error: "", playbackRange: null as Range | null };
   private applied = defaultMix;
   private disposed = false;
   private listeners = new Set<() => void>();
@@ -52,7 +52,7 @@ export class ListeningSession {
     this.disposed = true;
     this.queue.cancel();
     this.peak = undefined;
-    if (this.state.pending) this.publish({ pending: false });
+    if (this.state.pending || this.state.playbackRange) this.publish({ pending: false, playbackRange: null });
   }
   syncSelection(generation: number, range: Range) {
     const { value } = this.state;
@@ -82,9 +82,16 @@ export class ListeningSession {
     });
   }
 
+  finishPlayback() {
+    if (this.state.playbackRange) this.publish({ playbackRange: null });
+  }
+
   // Start with the exact drawn selection, even if pointer-up never arrives.
   // A protected mix needs the native peak before the first output buffer.
   preparePlayback = async (range: Range) => {
+    // The native mixer has one peak slot. Keep it paired with this stream,
+    // including while playback is starting and between loop iterations.
+    this.publish({ playbackRange: range });
     const { value } = this.state;
     if (!value.selectionOnly) return;
     const generation = value.selectionGeneration ?? 0;

@@ -1,6 +1,7 @@
 import type { DesktopClient, Playback } from "../../lib/contracts";
 import { errorText } from "../../lib/desktop";
 import { t } from "../../lib/i18n";
+import type { ListeningSession } from "./listening-session";
 import type { Range } from "./model";
 
 const deviceCommands = new WeakMap<object, Promise<unknown>>();
@@ -30,7 +31,7 @@ export class TransportSession {
     private client: Pick<DesktopClient, "play" | "stop" | "playback">,
     private fileId: string,
     private duration: number,
-    private preparePlayback?: (range: Range) => Promise<void>,
+    private listening?: Pick<ListeningSession, "preparePlayback" | "finishPlayback">,
   ) {}
   activate() {
     this.disposed = false;
@@ -62,6 +63,7 @@ export class TransportSession {
   }
   async stop(rewind = true) {
     const version = this.invalidate();
+    this.listening?.finishPlayback();
     this.publish({
       playing: false,
       starting: false,
@@ -100,7 +102,9 @@ export class TransportSession {
     const active = this.state.playing || this.state.starting;
     this.nextPlayback = { range: bounded, position, channels: channels ? [...channels] : undefined };
     if (active && !this.pauseOnSelectionChange) {
-      this.publish({ nextPosition: position, showIdlePlayhead });
+      // Extending the far edge only changes nextPlayback, not the running cursor.
+      if (this.state.nextPosition !== position || this.state.showIdlePlayhead !== showIdlePlayhead)
+        this.publish({ nextPosition: position, showIdlePlayhead });
       return;
     }
     if (active) void this.stop(false);
@@ -160,7 +164,7 @@ export class TransportSession {
     try {
       this.stopping = undefined;
       // A boundary audition has extra padding. Apply gain only inside the original selection.
-      if (this.preparePlayback) await this.preparePlayback(gainSelection ?? selection);
+      if (this.listening) await this.listening.preparePlayback(gainSelection ?? selection);
       if (version !== this.generation || this.disposed) return;
       await this.command(async () => {
         if (version === this.generation && !this.disposed)
@@ -201,6 +205,7 @@ export class TransportSession {
               );
               if (version !== this.generation || this.disposed) return;
             } else {
+              this.listening?.finishPlayback();
               // A short clip may finish before the first poll. Keep its final meter frame visible.
               this.publish({
                 playing: false,
@@ -228,6 +233,7 @@ export class TransportSession {
       this.timer = setTimeout(poll, 60);
     } catch (e) {
       if (version === this.generation) {
+        this.listening?.finishPlayback();
         this.nextPlayback ??= pending;
         this.publish({
           error: errorText(e),

@@ -45,7 +45,7 @@ export function MonitoringControls({
   const audioSettings = useRef<AudioSettingsHandle>(null);
   const [gainOpen, setGainOpen] = useState(false);
   const [speedOpen, setSpeedOpen] = useState(false);
-  const { value, error, pending } = useSyncExternalStore(
+  const { value, error, pending, playbackRange } = useSyncExternalStore(
     session.subscribe,
     session.getSnapshot,
   );
@@ -55,14 +55,14 @@ export function MonitoringControls({
   }, [session]);
   // A closed panel only needs the start and end of a gesture, not each frame.
   const dragging = useSelectionPreviewActive();
-  const preview = useSelectionPreview(gainOpen);
-  const [start, end] = preview ?? selection;
+  const preview = useSelectionPreview(gainOpen && !playbackRange);
+  const [start, end] = playbackRange ?? preview ?? selection;
   const generation = fileLevel?.generation ?? 0;
   useEffect(() => {
     // Transport applies an unfinished range on demand. Restore the committed
     // selection on cancellation, without configuring the device per frame.
-    if (!dragging && value.selectionOnly) session.syncSelection(generation, [start, end]);
-  }, [session, value.selectionOnly, generation, start, end, dragging]);
+    if (!playbackRange && !dragging && value.selectionOnly) session.syncSelection(generation, [start, end]);
+  }, [session, value.selectionOnly, generation, start, end, dragging, playbackRange]);
   const measured = useSelectionPeak(session, fileLevel?.generation, start, end, gainOpen || (!!value.selectionOnly && !dragging));
   const peak = value.selectionOnly ? measured.peak : fileLevel?.peak;
   const headroom = peak && peak > 0 ? -20 * Math.log10(peak) : undefined;
