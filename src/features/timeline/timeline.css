@@ -161,7 +161,8 @@
   min-width: 0;
   min-height: 0;
   background: var(--canvas);
-  overflow: hidden;
+  /* Allow half of the centered 16px grip into the meter gutter. */
+  clip-path: inset(0 0 0 -8px);
   touch-action: none;
   cursor: crosshair;
 }
@@ -250,7 +251,7 @@
   --meter-width: 9px;
   --meter-gap: 3px;
   position: relative;
-  padding-right: 8px;
+  margin-right: 8px;
   display: flex;
   flex-direction: column;
   color: var(--muted);

@@ -122,7 +122,6 @@ export const Timeline = memo(function Timeline({
   channelControlsHost,
   onChannelsChange,
   committedChannels,
-  wholeTracks,
   annotationChannel = 1,
   referenceSettings = defaultReferences,
   template,
@@ -169,7 +168,6 @@ export const Timeline = memo(function Timeline({
   openingSpectrum?: OpeningSpectrum;
   channelControlsHost?: HTMLElement | null;
   committedChannels: number[];
-  wholeTracks: boolean;
   onChannelsChange: (channels: number[], fileId: string, wholeTracks?: boolean) => void;
   annotationChannel?: number;
   template: Template;
@@ -310,12 +308,6 @@ export const Timeline = memo(function Timeline({
     void transport.stop(false);
     onChannelsChange(committedChannels.length === audio.channels ? [] : Array.from({ length: audio.channels }, (_, i) => i), fileId);
   }, [transport, onChannelsChange, committedChannels, audio.channels, fileId]);
-  const toggleWholeTrack = (index: number) => {
-    void transport.stop(false);
-    const previous = wholeTracks ? committedChannels : [];
-    const next = previous.includes(index) ? previous.filter(channel => channel !== index) : [...previous, index];
-    onChannelsChange(next, fileId, true);
-  };
   const toggleChannel = (
     index: number,
     field: "mutedChannels" | "soloChannels",
@@ -365,6 +357,15 @@ export const Timeline = memo(function Timeline({
   // The rendered range is also the playback snapshot; unfinished input stays in the gesture.
   const [boundaryPreview, setBoundaryPreview] = useState<Range | null>(null);
   const currentSelection = boundaryPreview ?? selectionPreview ?? selection;
+  // The button follows the drawn file range, independent of how it was selected or zoomed.
+  const fullRange = (!selecting || !!selectionPreview) && audio.duration > 0 &&
+    currentSelection[0] === 0 && currentSelection[1] === audio.duration;
+  const toggleWholeTrack = (index: number) => {
+    void transport.stop(false);
+    const previous = fullRange ? channelSelection : [];
+    const next = previous.includes(index) ? previous.filter(channel => channel !== index) : [...previous, index];
+    onChannelsChange(next, fileId, true);
+  };
   const gesture = useMemo(
     () =>
       new SelectionGesture(
@@ -559,7 +560,13 @@ export const Timeline = memo(function Timeline({
   );
   const pointerTime = (x: number, selection = false) => {
     const bounds = plot.current!.getBoundingClientRect();
-    const time = timeAt((x - bounds.left) / size.width, view);
+    const offset = x - bounds.left;
+    // A fractional plot origin can put the file edge between addressable pointer pixels.
+    if (selection && size.width > 2) {
+      if (view[0] === 0 && offset < 1) return 0;
+      if (view[1] === audio.duration && offset >= size.width - 1) return audio.duration;
+    }
+    const time = timeAt(offset / size.width, view);
     return snapSelectionTime(time, view, size.width, audio.sampleRate, {
       rows: snap ? rows : [],
       references: selection && snapReferences ? referenceState.lines : [],
@@ -839,7 +846,7 @@ export const Timeline = memo(function Timeline({
               analysisError={!!analysisError}
               selection={[startX, endX]}
               controls={(index) => {
-                const full = wholeTracks && !selecting && channelSelection.includes(index);
+                const full = fullRange && channelSelection.includes(index);
                 return (
                   <div
                     className="channel-label"

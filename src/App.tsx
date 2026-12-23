@@ -1559,7 +1559,6 @@ export default function App() {
                             channelControlsHost={channelControlsHost}
                             onChannelsChange={selectChannels}
                             committedChannels={state.selectionChannels}
-                            wholeTracks={state.wholeTracks}
                             annotationChannel={boot.config.annotation?.selectionChannel ?? 1}
                             listening={listening}
                             referenceSettings={editorDefaults(boot.config).references}

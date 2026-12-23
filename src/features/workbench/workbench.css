@@ -218,12 +218,8 @@
 .editor-heading > button {
   flex-shrink: 0;
 }
-.editor-heading.has-channel-controls h1 {
-  flex: 1 1 0;
-  margin-right: 0;
-}
 .channel-controls-host {
-  flex: 0 1 auto;
+  flex: none;
   max-width: 55%;
   min-width: 0;
 }

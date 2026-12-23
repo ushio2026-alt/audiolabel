@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { client } from "../../lib/desktop";
 import { defaults, makeRow } from "../../lib/annotation";
 
-it.each(["selection-arrows", "seek-arrows", "annotation-arrows", "annotation-cycle", "edit", "multichannel-edit", "channel-toggle", "repeat-click-enabled", "mono-toggle", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
+it.each(["manual-full", "selection-arrows", "seek-arrows", "annotation-arrows", "annotation-cycle", "edit", "multichannel-edit", "channel-toggle", "repeat-click-enabled", "mono-toggle", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 300));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -57,7 +57,7 @@ it.each(["selection-arrows", "seek-arrows", "annotation-arrows", "annotation-cyc
   if (mode === "annotation-cycle") savedRows = [4, 1, 1].map(start => makeRow(boot.template, defaults(boot.template), start, start + 1, 8, 16000));
   vi.spyOn(client, "openAudio").mockImplementation(async id => {
     const opened = await baseOpen(id);
-    return {...opened, audio: {...opened.audio, ...(["multichannel-edit", "channel-toggle"].includes(mode) ? {channels: 4, channelPeaks: Array.from({length: 4}, () => opened.audio.peaks)} : {})}, document:{...opened.document!,rows:structuredClone(savedRows)}};
+    return {...opened, audio: {...opened.audio, ...(["multichannel-edit", "channel-toggle", "manual-full"].includes(mode) ? {channels: 4, channelPeaks: Array.from({length: 4}, () => opened.audio.peaks)} : {})}, document:{...opened.document!,rows:structuredClone(savedRows)}};
   });
   const save = vi.spyOn(client, "saveLabels").mockImplementation(async (_id, _revision, rows) => {
     savedRows = structuredClone(rows);
@@ -120,6 +120,39 @@ it.each(["selection-arrows", "seek-arrows", "annotation-arrows", "annotation-cyc
       await step("ArrowDown", 0);
       await step("ArrowDown", 1);
       await step("ArrowUp", 0);
+      return;
+    }
+    if (mode === "manual-full") {
+      const lanes = host.querySelectorAll<HTMLElement>("[data-audio-channel]");
+      lanes.forEach((lane, i) => vi.spyOn(lane, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 75 * i, 800, 75)));
+      const plot = host.querySelector(".plot-overlays")!;
+      const buttons = Array.from(host.querySelectorAll<HTMLButtonElement>(".channel-select-all"));
+      const full = () => buttons.map(button => button.getAttribute("aria-pressed") === "true");
+      const none = [false, false, false, false], second = [false, true, false, false];
+      expect(full()).toEqual(none);
+      await act(async () => { pointer(plot, "pointerdown", 0); pointer(plot, "pointermove", 800); draw(); });
+      expect(full()).toEqual(second);
+      await act(async () => pointer(plot, "pointerup", 800));
+      expect(full()).toEqual(second);
+      expect(buttons[1].textContent).toBe("取消全选");
+      await act(async () => buttons[2].click());
+      expect(full()).toEqual([false, true, true, false]);
+      await act(async () => buttons[2].click());
+      expect(full()).toEqual(second);
+      const edge = host.querySelector('[aria-label="调整选区终点"]')!;
+      await act(async () => { pointer(edge, "pointerdown", 800); pointer(edge, "pointermove", 650); draw(); });
+      expect(full()).toEqual(none);
+      await act(async () => pointer(edge, "pointercancel", 650));
+      expect(full()).toEqual(second);
+      await act(async () => { pointer(edge, "pointerdown", 800); pointer(edge, "pointerup", 650); });
+      expect(full()).toEqual(none);
+      expect(buttons[1].textContent).toBe("全选");
+      await act(async () => edge.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })));
+      expect(full()).toEqual(second);
+      await act(async () => buttons[1].click());
+      expect(host.querySelector(".track-selection-layer")).toBeNull();
+      await act(async () => { pointer(plot, "pointerdown", 800); pointer(plot, "pointerup", 0); });
+      expect(full()).toEqual(second);
       return;
     }
     if (mode === "mono-toggle") {
