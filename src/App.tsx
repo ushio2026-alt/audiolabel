@@ -1158,6 +1158,9 @@ export default function App() {
     <ShortcutProvider bindings={bindings}>
       <KeyboardActions
         items={menus.flatMap((m) => menuLeaves(m.items)).filter(item => !timelineLocked || item.id === "play")}
+        onSelectionArrow={!timelineLocked && editor?.selectionArrowKeys
+          ? (edge, direction) => timeline.current?.nudgeBoundary(edge, direction) ?? false
+          : undefined}
         blocked={(timelineLocked && !fileShortcutTarget) || shortcutModal}
       />
       <TooltipProvider delayDuration={300}>

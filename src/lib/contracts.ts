@@ -111,6 +111,7 @@ export type AppConfig = {
     markers?: boolean;
     rulerSelection?: boolean;
     hideSelectionPlayhead?: boolean;
+    selectionArrowKeys?: boolean;
     boundaryStepMs?: number;
     showOffscreenAnnotations?: boolean;
     markerStyle?: Partial<import("../features/timeline/marker-layout").MarkerStyle>;

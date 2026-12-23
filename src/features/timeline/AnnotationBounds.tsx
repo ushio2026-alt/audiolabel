@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Tooltip } from "../../components/ui/controls";
 import { t } from "../../lib/i18n";
 import { fractionAt, type Range } from "./model";
 import { moveAnnotationBoundary } from "./annotation-boundary";
 
+export type NudgeBoundary = (edge: 0 | 1, direction: -1 | 1) => boolean;
 type Drag = { pointer: number; edge: 0 | 1; x: number; left: number; width: number; range: Range; view: Range; moved: boolean; latest: Range; target: HTMLDivElement };
 /** Only previews render on animation frames; the annotation session receives a finished gesture. */
-export function AnnotationBounds({ range, view, duration, sampleRate, minimumMs, stepMs, annotation, stacked, disabled, onPreview, onChange, onStart, onCancel }: {
+export function AnnotationBounds({ ref, onReveal, range, view, duration, sampleRate, minimumMs, stepMs, annotation, stacked, disabled, onPreview, onChange, onStart, onCancel }: {
+  ref?: Ref<NudgeBoundary>; onReveal: (position: number) => void;
   range: Range; view: Range; duration: number; sampleRate: number; minimumMs: number; stepMs: number; annotation: boolean; stacked: boolean; disabled: boolean;
   onPreview: (range: Range | null) => void; onChange: (range: Range) => void; onStart: () => void; onCancel: () => void;
 }) {
@@ -30,12 +32,26 @@ export function AnnotationBounds({ range, view, duration, sampleRate, minimumMs,
     d.latest = moveAnnotationBoundary(d.range, d.edge, time, duration, sampleRate, minimumMs);
     if (frame.current === undefined) frame.current = requestAnimationFrame(() => { frame.current = undefined; if (drag.current) callbacks.current.onPreview(drag.current.latest); });
   };
+  const step = Math.max(1, Math.round(stepMs * sampleRate / 1000)) / sampleRate;
+  const adjust = (edge: 0 | 1, time: number) => {
+    if (disabled || range[1] <= range[0]) return false;
+    if (drag.current) return true;
+    const next = moveAnnotationBoundary(range, edge, time, duration, sampleRate, minimumMs);
+    if (next[edge] !== range[edge]) {
+      onStart();
+      onChange(next);
+      onReveal(next[edge]);
+    }
+    // A clamped step at the file or minimum-duration limit must not seek.
+    return true;
+  };
+  useImperativeHandle(ref, () => (edge, direction) => adjust(edge, range[edge] + direction * step));
   return <div className="annotation-bounds" ref={root} data-stacked={stacked || undefined}>
     {([0, 1] as const).map(edge => {
       const fraction = fractionAt(range[edge], view);
       if (fraction < 0 || fraction > 1) return null;
       const label = annotation ? t(edge === 0 ? "拖动标注起点" : "拖动标注终点") : t(edge === 0 ? "调整选区起点" : "调整选区终点");
-      return <Tooltip key={edge} side={edge === 0 ? "left" : "right"} content={t(annotation ? "拖动或按左右键调整标注，每步 {0} 毫秒。Shift 加速 10 倍，修改后可试听、保存或取消。" : "拖动或按左右键调整选区，每步 {0} 毫秒。Shift 加速 10 倍。", [stepMs])}
+      return <Tooltip key={edge} side={edge === 0 ? "left" : "right"} content={t(annotation ? "拖动或聚焦抓手后按左右键调整标注，每步 {0} 毫秒。Shift 加速 10 倍，修改后可试听、保存或取消。" : "拖动或聚焦抓手后按左右键调整选区，每步 {0} 毫秒。Shift 加速 10 倍。", [stepMs])}
         open={!disabled && tipEdge === edge}
         onOpenChange={open => {
           if (open && !drag.current) setTipEdge(edge);
@@ -65,9 +81,8 @@ export function AnnotationBounds({ range, view, duration, sampleRate, minimumMs,
           if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); if (drag.current) clear(); else onCancel(); return; }
           if (disabled || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
           e.stopPropagation(); e.preventDefault();
-          const time = e.key === "Home" ? 0 : e.key === "End" ? duration : range[edge] + (e.key === "ArrowLeft" ? -1 : 1) * Math.max(1, Math.round(stepMs * sampleRate / 1000)) / sampleRate * (e.shiftKey ? 10 : 1);
-          const next = moveAnnotationBoundary(range, edge, time, duration, sampleRate, minimumMs);
-          if (next[0] !== range[0] || next[1] !== range[1]) { callbacks.current.onStart(); callbacks.current.onChange(next); }
+          const delta = (e.key === "ArrowLeft" ? -1 : 1) * step * (e.shiftKey ? 10 : 1);
+          adjust(edge, e.key === "Home" ? 0 : e.key === "End" ? duration : range[edge] + delta);
         }}><span aria-hidden="true" /></div>
       </Tooltip>;
     })}

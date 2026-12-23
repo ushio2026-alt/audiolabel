@@ -1,7 +1,7 @@
 import { TimeSelection, timeStrokeLeft } from "./TimeSelection";
 import { bindViewportGestures, defaultViewportPreferences, followPlayheadView, focusView, revealAnnotationView, type ViewportPreferences } from "./viewport-navigation";
 import { SelectionActions } from "./SelectionActions";
-import { AnnotationBounds } from "./AnnotationBounds";
+import { AnnotationBounds, type NudgeBoundary } from "./AnnotationBounds";
 import { ChannelLayout } from "./channel-layout";
 import { Dropdown } from "../../components/ui/Dropdown";
 import { ChevronDown, AudioWaveform, ChartNoAxesColumn, Rows2 } from "lucide-react";
@@ -111,6 +111,7 @@ export type TimelineHandle = {
   revealAnnotation: (range: Range) => void;
   focusView: () => void;
   seek: (position: number) => void;
+  nudgeBoundary: NudgeBoundary;
   seekRelative: (direction: number) => void;
   zoom: (factor: number) => void;
   zoomAmplitude: (factor: number) => void;
@@ -519,6 +520,7 @@ export const Timeline = memo(function Timeline({
       behavior: "instant",
     });
   }, [cancelInteraction, channelLayout, setView]);
+  const nudgeBoundary = useRef<NudgeBoundary>(null);
   useImperativeHandle(
     ref,
     () => ({
@@ -546,6 +548,7 @@ export const Timeline = memo(function Timeline({
       focusView: focusCurrentView,
       seek,
       seekRelative,
+      nudgeBoundary: (edge, direction) => nudgeBoundary.current?.(edge, direction) ?? false,
       zoom: (factor) => setView((v) => zoomView(v, factor, audio.duration)),
       zoomAmplitude: (factor) => {
         if (hasWaveform)
@@ -971,7 +974,9 @@ export const Timeline = memo(function Timeline({
               />
             )}
             {!selecting && !referenceState.armed && (activeAnnotation !== null ? !!onTimingChange : selection[1] > selection[0]) && (
-              <AnnotationBounds key={activeAnnotation ?? "selection"} annotation={activeAnnotation !== null} stepMs={boundaryStepMs}
+              <AnnotationBounds ref={nudgeBoundary}
+                onReveal={time => setView(current => revealAnnotationView(current, [time, time], audio.duration))}
+                key={activeAnnotation ?? "selection"} annotation={activeAnnotation !== null} stepMs={boundaryStepMs}
                 stacked={(endX - startX) * size.width < 16 && currentSelection[0] >= view[0] && currentSelection[1] <= view[1]} range={currentSelection} view={view} duration={audio.duration}
                 sampleRate={audio.sampleRate} minimumMs={activeAnnotation === null ? 0 : template.minimumDurationMs} disabled={disabled}
                 onStart={() => transport.beginSelection()}

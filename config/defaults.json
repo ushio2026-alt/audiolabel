@@ -57,6 +57,7 @@
   "editor": {
     "rulerSelection": true,
     "hideSelectionPlayhead": true,
+    "selectionArrowKeys": true,
     "boundaryStepMs": 1,
     "showOffscreenAnnotations": true,
     "markerStyle": { "opacity": 100, "radius": 5, "maxWidth": 220 },

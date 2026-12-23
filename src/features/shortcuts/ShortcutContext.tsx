@@ -31,15 +31,21 @@ export function useShortcut(id?: ActionId | `quick:${string}`, label?: string) {
 export function KeyboardActions({
   items,
   blocked,
+  onSelectionArrow,
   scope,
 }: {
   items: MenuAction[];
   blocked: boolean;
   scope?: string;
+  onSelectionArrow?: (edge: 0 | 1, direction: -1 | 1) => boolean;
 }) {
   const bindings = useContext(Context);
   // Renders replace menu callbacks even when the user is partway through a sequence.
   const bindingKey = JSON.stringify(bindings);
+  // Explicit shortcuts and sequence prefixes take priority over contextual arrows.
+  const reserved = useMemo(() => new Set(Object.entries(bindings)
+    .filter(([id, value]) => !(id === "rewind" && value === "ArrowLeft") && !(id === "forward" && value === "ArrowRight"))
+    .map(([, value]) => value?.split(" ")[0])), [bindings]);
   const sequence = useMemo(() => new ShortcutSequence(), [bindingKey, scope, blocked]);
   useEffect(() => {
     const reset = () => sequence.reset();
@@ -76,6 +82,13 @@ export function KeyboardActions({
         return;
       const binding = captureBinding(e);
       if (!binding) return;
+      if (onSelectionArrow && !editing && !e.altKey && !e.ctrlKey && !e.metaKey &&
+          (e.code === "ArrowLeft" || e.code === "ArrowRight") &&
+          !reserved.has(binding) && !sequence.isPending(performance.now()) &&
+          onSelectionArrow(e.shiftKey ? 1 : 0, e.code === "ArrowLeft" ? -1 : 1)) {
+        e.preventDefault();
+        return;
+      }
       if (e.repeat) {
         if (
           items.some(
@@ -116,6 +129,6 @@ export function KeyboardActions({
       window.removeEventListener("pointerdown", reset);
       window.removeEventListener("focusin", reset);
     };
-  }, [items, blocked, bindings, scope, sequence]);
+  }, [items, blocked, bindings, scope, sequence, reserved, onSelectionArrow]);
   return null;
 }

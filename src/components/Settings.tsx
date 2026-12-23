@@ -477,6 +477,8 @@ export function Settings({
     ),
     hideSelectionPlayhead: <Switch label={t("创建选区时隐藏播放头")} checked={editor.hideSelectionPlayhead}
       onChange={hideSelectionPlayhead => changeEditor({ hideSelectionPlayhead })} />,
+    selectionArrowKeys: <Switch label={t("有选区时用方向键调整边界")} checked={editor.selectionArrowKeys}
+      onChange={selectionArrowKeys => changeEditor({ selectionArrowKeys })} />,
     boundaryStepMs: number("边界微调步长 / 毫秒", editor.boundaryStepMs, 1, 1000, boundaryStepMs => changeEditor({ boundaryStepMs })),
     showOffscreenAnnotations: (
       <Switch label={t("在标注标签内显示左右条数")} checked={editor.showOffscreenAnnotations}
@@ -852,6 +854,7 @@ export function Settings({
                         {id !== "bindings" && id !== "theme" && id !== "appInfo" && (
                           <div className="settings-field-label">
                             {t(label)}
+                            {id === "selectionArrowKeys" && <p className="setting-hint">{t("← / → 调整起点，Shift + ← / → 调整终点。无选区或关闭时，左右键移动播放头。聚焦抓手后，Shift 加速 10 倍。")}</p>}
                             {id === "wheelZoom" && <p className="setting-hint">{t("以鼠标所在时间为中心缩放；触摸板捏合缩放，横向滑动平移，纵向滑动浏览通道。Shift + 滚轮平移。")}</p>}
                             {id === "analysisThreads" && <p className="setting-hint">{t("0 为自动（本机 {0}）；1 为单线程。最多 16 且不超过本机逻辑核心数。增加线程可加速首次 FFT，同时增加 CPU、内存及磁盘占用；保存后下次分析生效。", [Math.max(1, Math.min(4, capabilities.logicalProcessors - 2))])}</p>}
                             {id === "analysisDelayMs" && <p className="setting-hint">{t("停止移动后等待的时间，0 为立即分析；不包含音频计算和绘制耗时。")}</p>}

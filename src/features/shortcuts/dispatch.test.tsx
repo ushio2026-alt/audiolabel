@@ -29,6 +29,24 @@ function mount(bindings: Bindings, options: { blocked?: boolean; disabled?: bool
   act(() => root.render(<ShortcutProvider bindings={bindings}><KeyboardActions items={items} blocked={options.blocked ?? false} scope={options.scope}/></ShortcutProvider>));
   return called;
 }
+it("keeps custom arrow bindings, sequences, IME and editable controls ahead of selection nudging", () => {
+  const nudge = vi.fn(() => true), command = vi.fn();
+  const bindings = { ...macos.bindings, play: "Shift+ArrowLeft", stop: "KeyG ArrowRight", rewind: "ArrowLeft KeyW" };
+  act(() => root.render(<ShortcutProvider bindings={bindings}><KeyboardActions blocked={false} onSelectionArrow={nudge}
+    items={[{ id: "play", label: "Play", action: command }, { id: "stop", label: "Stop", action: command },
+      { id: "rewind", label: "Rewind", action: command }]} /></ShortcutProvider>));
+  key("Shift+ArrowLeft");
+  key("KeyG"); key("ArrowRight");
+  key("ArrowLeft"); key("KeyW");
+  expect(command).toHaveBeenCalledTimes(3);
+  const input = document.createElement("input"); host.append(input);
+  key("ArrowRight", input);
+  key("ArrowRight", document.body, { isComposing: true });
+  key("Alt+ArrowRight");
+  expect(nudge).not.toHaveBeenCalled();
+  key("Shift+ArrowRight");
+  expect(nudge).toHaveBeenCalledWith(1, 1);
+});
 for (const [platform, defaults] of Object.entries({ macos, windows, linux })) {
   describe(`${platform}: all configured actions through the real keyboard listener`, () => {
     it("has one explicit default for every action and no collisions", () => {

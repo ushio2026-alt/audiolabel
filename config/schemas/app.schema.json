@@ -520,6 +520,7 @@
           }
         },
         "hideSelectionPlayhead": { "type": "boolean" },
+        "selectionArrowKeys": { "type": "boolean" },
         "boundaryStepMs": { "type": "integer", "minimum": 1, "maximum": 1000 },
         "showOffscreenAnnotations": { "type": "boolean" },
         "markerStyle": {

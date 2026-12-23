@@ -33,8 +33,8 @@ export const actions = [
   { id: "forwardVisit", label: "前进", category: "导航", description: "重新打开访问历史中的下一项。" },
   { id: "start", label: "回到文件起点", category: "导航", description: "将播放位置移到音频开头。" },
   { id: "end", label: "跳到文件末尾", category: "导航", description: "将播放位置移到音频结尾。" },
-  { id: "rewind", label: "快退（视窗十分之一）", category: "导航", description: "向前移动当前可视时长的十分之一。" },
-  { id: "forward", label: "快进（视窗十分之一）", category: "导航", description: "向后移动当前可视时长的十分之一。" },
+  { id: "rewind", label: "快退（视窗十分之一）", category: "导航", description: "快退当前可视时长的十分之一。有选区时，默认方向键优先调整边界。" },
+  { id: "forward", label: "快进（视窗十分之一）", category: "导航", description: "快进当前可视时长的十分之一。有选区时，默认方向键优先调整边界。" },
   { id: "selectionStart", label: "跳到选区起点", category: "导航", description: "将播放位置移到当前选区左边界。" },
   { id: "selectionEnd", label: "跳到选区终点", category: "导航", description: "将播放位置移到当前选区右边界。" },
 

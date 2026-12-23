@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { client } from "../../lib/desktop";
 import { defaults, makeRow } from "../../lib/annotation";
 
-it.each(["annotation-cycle", "edit", "multichannel-edit", "channel-toggle", "repeat-click-enabled", "mono-toggle", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
+it.each(["selection-arrows", "seek-arrows", "annotation-arrows", "annotation-cycle", "edit", "multichannel-edit", "channel-toggle", "repeat-click-enabled", "mono-toggle", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 300));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -40,6 +40,11 @@ it.each(["annotation-cycle", "edit", "multichannel-edit", "channel-toggle", "rep
     Object.defineProperty(e, "pointerId", { value:1 }); target.dispatchEvent(e);
   };
   const boot = await client.bootstrap();
+  if (mode === "seek-arrows" || mode === "selection-arrows") {
+    vi.spyOn(client, "bootstrap").mockResolvedValue({
+      ...boot, config: { ...boot.config, editor: { ...boot.config.editor, selectionArrowKeys: mode === "selection-arrows", boundaryStepMs: 5 } },
+    });
+  }
   if (mode === "repeat-click-enabled") {
     vi.spyOn(client, "bootstrap").mockResolvedValue({
       ...boot, config: { ...boot.config, annotation: { timePrecision: "milliseconds", ...boot.config.annotation, deselectOnRepeatClick: true } },
@@ -61,6 +66,47 @@ it.each(["annotation-cycle", "edit", "multichannel-edit", "channel-toggle", "rep
   try {
     await act(async () => root.render(<App />)); await settle();
     await act(async () => Array.from(host.querySelectorAll("button")).find(b => b.textContent === "加载演示工作区")!.click()); await settle();
+    if (mode.endsWith("-arrows")) {
+      const press = async (key: string, shiftKey = false, repeat = false) => {
+        const event = new KeyboardEvent("keydown", { key, code: key, shiftKey, repeat, bubbles: true, cancelable: true });
+        await act(async () => { document.body.dispatchEvent(event); });
+        expect(event.defaultPrevented).toBe(true);
+      };
+      const times = () => [...host.querySelectorAll("[data-annotation-boundary]")].map(el => Number(el.getAttribute("aria-valuenow")));
+      const cursor = () => Number(host.querySelector(".time-ruler")!.getAttribute("aria-valuenow"));
+      if (mode === "annotation-arrows") {
+        await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="定位标注 1"]')!.click());
+        await press("ArrowLeft");
+        await press("ArrowRight", true);
+        expect(times()).toEqual([0.999, 2.001]);
+        expect(host.querySelector('[aria-label="调整标注时间"]')).toBeTruthy();
+        expect(save).not.toHaveBeenCalled();
+        await act(async () => host.querySelector('[data-annotation-boundary]')!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+        expect(times()).toEqual([1, 2]);
+        return;
+      }
+      await press("ArrowRight");
+      expect(cursor()).toBeCloseTo(0.8);
+      const plot = host.querySelector(".plot-overlays")!;
+      await act(async () => { pointer(plot, "pointerdown", 0); pointer(plot, "pointerup", 500); });
+      expect(times()).toEqual([0, 5]);
+      const initial = cursor();
+      if (mode === "seek-arrows") {
+        await press("ArrowRight");
+        expect(times()).toEqual([0, 5]);
+        expect(cursor()).toBeCloseTo(initial + 0.8);
+        return;
+      }
+      await press("ArrowLeft");
+      expect(cursor()).toBe(initial);
+      expect(host.querySelector(".playhead")).toBeNull();
+      await press("ArrowRight");
+      await press("ArrowRight", false, true);
+      await press("ArrowLeft", true);
+      expect(times()).toEqual([0.01, 4.995]);
+      expect(save).not.toHaveBeenCalled();
+      return;
+    }
     if (mode === "annotation-cycle") {
       const selectedRow = () => [...host.querySelectorAll(".annotation-dock tbody tr")].findIndex(row => row.getAttribute("data-selected") === "true");
       const step = async (code: "ArrowUp" | "ArrowDown", expected: number) => {
