@@ -31,6 +31,7 @@ fn main() {
             "clear_native_menu",
             "list_templates",
             "template_usage",
+            "template_workspace_details",
             "export_template",
             "save_template",
             "delete_template",

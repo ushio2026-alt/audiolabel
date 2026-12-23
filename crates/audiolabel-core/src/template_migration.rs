@@ -566,11 +566,7 @@ pub fn plan(
     }
     // Compare the exact observed config payload at apply time, even if no preset needs rewriting.
     metadata.insert(settings, serde_json::to_vec_pretty(&config)?);
-    let binding = templates::workspace_identity(&request.workspace);
-    if !next.bindings.contains_key(&binding) && next.bindings.len() >= 1000 {
-        return Err(err("工作区绑定超过上限"));
-    }
-    next.bindings.insert(binding, TemplateRef::from(&template));
+    next.set_binding(&request.workspace, TemplateRef::from(&template))?;
     metadata.insert(library_path, serde_json::to_vec_pretty(&next)?);
     for (path, new) in &metadata {
         staged_bytes += new.len() as u64;

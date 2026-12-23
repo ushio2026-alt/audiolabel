@@ -58,6 +58,9 @@ export type TemplateGroup = {
   layout?: TemplateGroupLayout;
   items: TemplateItem[];
 };
+export type TemplateWorkspaceDetail = TemplateRef & {
+  paths: string[]; total: number; open: boolean; current: boolean;
+};
 export type TemplateUsage = { protected: TemplateRef[]; bindings: TemplateRef[]; token: string };
 export type TemplateRef = { id: string; revision: number };
 export type Template = {
@@ -279,6 +282,7 @@ export interface DesktopClient {
   previewLabels(fileId: string): Promise<LabelFilePreview>;
   listTemplates?(): Promise<Template[]>;
   templateUsage?(): Promise<TemplateUsage>;
+  templateWorkspaceDetails?(token: string): Promise<TemplateWorkspaceDetail[]>;
   deleteTemplate?(references: TemplateRef | TemplateRef[], confirmation?: string): Promise<Template[]>;
   saveTemplate?(value: Template, expectedRevision: number): Promise<Template>;
   activateTemplate?(

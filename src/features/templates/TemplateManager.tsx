@@ -689,7 +689,7 @@ export function TemplateManager({
       </Dialog>
       {deletion && <RevisionDeletionDialog
         library={library} base={base} applied={workspace && templateBound ? active : undefined}
-        usage={deletion} dirty={dirty} busy={busy} onClose={() => setDeletion(null)}
+        usage={deletion} workspaceDetails={client.templateWorkspaceDetails} dirty={dirty} busy={busy} onClose={() => setDeletion(null)}
         onDelete={(refs, token) => void removeRevisions(refs, token)}
       />}
       <AlertDialog

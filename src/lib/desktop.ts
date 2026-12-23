@@ -66,6 +66,7 @@ const nativeClient: DesktopClient = {
   previewLabels: (fileId) => invoke("preview_labels", { fileId }),
   listTemplates: () => invoke("list_templates"),
   templateUsage: () => invoke("template_usage"),
+  templateWorkspaceDetails: token => invoke("template_workspace_details", { token }),
   deleteTemplate: (references, confirmation) => invoke("delete_template", {
     references: Array.isArray(references) ? references : [references],
     confirmation: confirmation ?? null,
@@ -271,6 +272,18 @@ const demo: DesktopClient = {
     return structuredClone(saved);
   },
   templateUsage: async () => previewTemplateUsage(),
+  templateWorkspaceDetails: async token => {
+    if (token !== previewTemplateUsage().token) throw new Error("模板绑定已变化，请重新确认");
+    return [...previewBindings].map(([key, item]) => {
+      let paths: string[] = [];
+      try {
+        const value = JSON.parse(key);
+        if (Array.isArray(value) && value.every(path => typeof path === "string")) paths = value;
+      } catch { /* Legacy workspaces may have no recorded paths. */ }
+      return { ...templateRef(item), paths: paths.slice(0, 8), total: paths.length,
+        open: openWorkspaces.has(key), current: key === activeTemplateWorkspace };
+    });
+  },
   deleteTemplate: async (references, confirmation) => {
     const targets = Array.isArray(references) ? references : [references];
     const keys = new Set(targets.map(templateKey));

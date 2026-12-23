@@ -4,6 +4,8 @@ use crate::{
     AppError, Result,
 };
 use crate::file_lock::FileLock;
+mod workspace_details;
+pub use workspace_details::WorkspaceDetail;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
@@ -34,6 +36,8 @@ pub struct Library {
     pub bindings: BTreeMap<String, TemplateRef>,
     #[serde(default)]
     pub revision_high_water: BTreeMap<String, u32>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    workspace_sources: BTreeMap<String, workspace_details::Sources>,
 }
 /// Read-only index for ordinary writes. Historical bodies are opaque until selected;
 /// this type deliberately cannot be persisted or used to mutate the template library.
@@ -142,6 +146,7 @@ impl Library {
                 templates: vec![fallback.clone()],
                 bindings: BTreeMap::new(),
                 revision_high_water: BTreeMap::new(),
+                workspace_sources: BTreeMap::new(),
             });
         }
         if std::fs::metadata(path)?.len() > 16 * 1024 * 1024 {
@@ -310,6 +315,7 @@ impl Library {
         }
         next.bindings
             .retain(|_, r| !keys.contains(&(r.id.as_str(), r.revision)));
+        next.workspace_sources.retain(|key, _| next.bindings.contains_key(key));
         next.templates
             .retain(|t| !keys.contains(&(t.id.as_str(), t.revision)));
         persist_library(path, &next)?;
@@ -319,14 +325,8 @@ impl Library {
         let _lock = library_lock(path)?;
         let latest = Self::load(path, &self.templates[0])?;
         latest.resolve(&reference)?;
-        let key = workspace_identity(workspace);
-        if workspace.len() > 32 * 1024 * 1024
-            || (!latest.bindings.contains_key(&key) && latest.bindings.len() >= 1000)
-        {
-            return Err(AppError::new("TemplateLimit", "工作区模板绑定超过容量"));
-        }
         let mut next = latest;
-        next.bindings.insert(key, reference);
+        next.set_binding(workspace, reference)?;
         persist_library(path, &next)?;
         Ok(next)
     }
@@ -375,7 +375,7 @@ pub fn compatible(a: &Template, b: &Template) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn template() -> Template {
+    pub(super) fn template() -> Template {
         config::parse_template(&serde_json::from_str(config::DEFAULT_TEMPLATE).unwrap()).unwrap()
     }
     #[test]

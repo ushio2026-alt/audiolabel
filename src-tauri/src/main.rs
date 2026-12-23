@@ -255,6 +255,30 @@ async fn template_usage(
 }
 
 #[tauri::command]
+async fn template_workspace_details(
+    state: tauri::State<'_, State>,
+    app: tauri::AppHandle,
+    token: String,
+) -> Result<Vec<audiolabel_core::templates::WorkspaceDetail>> {
+    let (library, open, active) = job(&state, "template_workspace_details", |r| {
+        let library = audiolabel_core::templates::Library::load(
+            &r.config_dir.join("templates.json"),
+            &r.default_template,
+        )?;
+        let open = r.template_workspaces.iter()
+            .map(|(key, (template, _))| (key.clone(), template.into()))
+            .collect();
+        Ok((library, open, r.active_template_workspace.clone()))
+    }).await?;
+    let database = app.path().app_data_dir()
+        .map_err(|e| AppError::new("Database", e.to_string()))?.join("index.sqlite3");
+    // Historical path lookup must not hold the audio runtime lock.
+    tauri::async_runtime::spawn_blocking(move || {
+        library.workspace_details(&token, &open, active.as_deref(), &database)
+    }).await.map_err(|e| AppError::new("TemplateDetails", e.to_string()))?
+}
+
+#[tauri::command]
 async fn delete_template(
     state: tauri::State<'_, State>,
     references: Vec<audiolabel_core::templates::TemplateRef>,
@@ -1324,6 +1348,7 @@ fn main() {
             bootstrap,
             list_templates,
             template_usage,
+            template_workspace_details,
             export_template,
             save_template,
             delete_template,

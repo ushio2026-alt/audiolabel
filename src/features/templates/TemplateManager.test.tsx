@@ -248,6 +248,12 @@ it("can delete old revisions while the newest revision is applied", async () => 
     await act(async () => remove!.click());
     const available = document.querySelectorAll<HTMLButtonElement>('.revision-row [role="checkbox"]:not(:disabled)');
     expect(available).toHaveLength(2);
+    expect(button("清空选择").disabled).toBe(true);
+    await act(async () => available[0].click());
+    expect(button("清空选择").disabled).toBe(false);
+    await act(async () => button("清空选择").click());
+    expect(button("清空选择").disabled).toBe(true);
+    expect(button("删除所选（0）").disabled).toBe(true);
     await act(async () => button("全选旧修订").click());
     expect(button("删除所选（2）").disabled).toBe(true);
     const confirm = () => document.querySelector<HTMLButtonElement>('.revision-deletion .dialog-body > label [role="checkbox"]')!;

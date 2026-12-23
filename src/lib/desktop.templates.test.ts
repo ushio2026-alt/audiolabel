@@ -42,3 +42,21 @@ it("confirms closed bindings as a batch, blocks open workspaces and reopens unbo
   expect(await client.activateTemplate!("archive", [])).toMatchObject({ bound: false });
   expect(await client.activateTemplate!("live", [])).toMatchObject({ bound: true, template: current });
 });
+
+it("reports the source paths of each workspace and rejects stale detail requests", async () => {
+  vi.resetModules();
+  const { client } = await import("./desktop");
+  const original = (await client.listTemplates!())[0];
+  const ref = { id: original.id, revision: original.revision ?? 1 };
+  const active = JSON.stringify(["/audio"]);
+  await client.activateTemplate!(JSON.stringify(["/file.wav", "/file2.wav"]), [], ref);
+  await client.activateTemplate!(active, [], ref);
+  const before = await client.templateUsage!();
+  await client.retainLocal!([], [active]);
+  await expect(client.templateWorkspaceDetails!(before.token)).rejects.toThrow("重新确认");
+  const details = await client.templateWorkspaceDetails!((await client.templateUsage!()).token);
+  expect(details).toEqual([
+    { ...ref, paths: ["/file.wav", "/file2.wav"], total: 2, open: false, current: false },
+    { ...ref, paths: ["/audio"], total: 1, open: true, current: true },
+  ]);
+});
