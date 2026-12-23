@@ -73,6 +73,50 @@ it("validates at the interface and preserves a draft on failed writes", async ()
   expect(f.session.getSnapshot().canUndo).toBe(false);
   expect(f.saved().rows).toHaveLength(0);
 });
+it("compares all fields and both times with the values at opening, including preset overrides", async () => {
+  const { session, adapter } = await fixture();
+  session.setSelection([1, 2]);
+  session.beginEdit(null, { wake_word: "预填" });
+  session.updateDraft({ field: "wake_word", value: "预填 " });
+  expect(session.getSnapshot().draft?.changed).toBe(true);
+  session.updateDraft({ start: 1.2, end: 2.2 });
+  session.updateDraft({ field: "wake_word", value: "预填" });
+  expect(session.getSnapshot().draft?.changed).toBe(true);
+  session.updateDraft({ end: 2 });
+  expect(session.getSnapshot().draft?.changed).toBe(true);
+  session.updateDraft({ start: 1 });
+  expect(session.getSnapshot().draft?.changed).toBe(false);
+  session.updateDraft({ field: "speaker_type", value: "成年女" });
+  session.updateDraft({ field: "wake_word", value: "预填" });
+  expect(session.getSnapshot().draft?.changed).toBe(true);
+  session.updateDraft({ field: "speaker_type", value: "成年男" });
+  expect(session.getSnapshot().draft?.changed).toBe(false);
+  expect(adapter.saveLabels).not.toHaveBeenCalled();
+});
+
+it("compares multiselect choices as sets without treating similar text as an option list", async () => {
+  const { session, adapter } = await fixture();
+  const template = structuredClone(session.getSnapshot().boot!.template);
+  template.fields.push({
+    key: "tags", label: "标签", kind: "multiselect", required: false, default: "",
+    options: ["A", "B"].map(value => ({ value, label: value })),
+  });
+  adapter.activateTemplate = async () => ({ template, bound: true });
+  await session.useTemplate("work", ["a"]);
+  session.setSelection([1, 2]);
+  session.beginEdit();
+  session.updateDraft({ field: "tags", value: '["A"]' });
+  expect(session.getSnapshot().draft?.changed).toBe(true);
+  session.updateDraft({ field: "tags", value: "[]" });
+  expect(session.getSnapshot().draft?.changed).toBe(false);
+  session.cancelDraft();
+  session.beginEdit(null, { tags: '["A","B"]', wake_word: '["A","B"]' });
+  session.updateDraft({ field: "tags", value: '["B","A"]' });
+  expect(session.getSnapshot().draft?.changed).toBe(false);
+  session.updateDraft({ field: "wake_word", value: '["B","A"]' });
+  expect(session.getSnapshot().draft?.changed).toBe(true);
+});
+
 it("commits undo/redo through revisions; failures never advance history", async () => {
   const f = await fixture();
   f.session.setSelection([1, 2]);

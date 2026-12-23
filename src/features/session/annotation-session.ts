@@ -4,7 +4,7 @@ import { RepairBatchError, type RepairBatchControl, type RepairEntry } from "../
 import { errorText } from "../../lib/errors";
 import { t } from "../../lib/i18n";
 import { quickAnnotationError, resolveQuickAnnotation } from "../quick-annotations/quick-annotations";
-import { parseTemplate, templateRef } from "../templates/template-model";
+import { canonicalMultiValue, parseTemplate, templateRef } from "../templates/template-model";
 import { shortcutError } from "../shortcuts/shortcuts";
 import { defaults, makeRow } from "../../lib/annotation";
 import type {
@@ -35,6 +35,7 @@ export type Failure = { code: string; message: string };
 export type Outcome = { ok: true } | { ok: false; error: Failure };
 export type Draft = {
   mode?: "timing";
+  initial: { row: Readonly<Row>; start: number; end: number };
   index: number | null;
   row: Row;
   start: number;
@@ -599,7 +600,9 @@ export class AnnotationSession {
       index === null
         ? this.state.selection
         : [Number(row.start_sec), Number(row.end_sec)];
-    return { index, row: { ...row }, start, end, changed: false };
+    // Draft updates replace the row, so the opening values can share its initial reference.
+    const initial = { row: { ...row }, start, end };
+    return { index, initial, ...initial, changed: false };
   }
   updateDraft(
     change: Partial<Pick<Draft, "start" | "end">> & {
@@ -609,17 +612,20 @@ export class AnnotationSession {
   ) {
     const draft = this.state.draft;
     if (!draft || this.state.phase !== "idle") return;
-    this.patch({
-      draft: {
-        ...draft,
-        ...(change.start !== undefined ? { start: change.start } : {}),
-        ...(change.end !== undefined ? { end: change.end } : {}),
-        row: change.field
-          ? { ...draft.row, [change.field]: change.value ?? "" }
-          : draft.row,
-        changed: true,
-      },
+    const { initial } = draft;
+    const start = change.start ?? draft.start;
+    const end = change.end ?? draft.end;
+    const row = change.field ? { ...draft.row, [change.field]: change.value ?? "" } : draft.row;
+    const changed = start !== initial.start || end !== initial.end || Object.keys(row).some(key => {
+      const before = initial.row[key] ?? "";
+      const after = row[key];
+      if (before === after) return false;
+      // The same options can be reselected in another order. Compare without rewriting the row.
+      if (this.state.boot?.template.fields.find(field => field.key === key)?.kind === "multiselect")
+        return canonicalMultiValue(before || "[]") !== canonicalMultiValue(after || "[]");
+      return true;
     });
+    this.patch({ draft: { ...draft, start, end, row, changed } });
   }
   cancelDraft() {
     if (this.state.phase === "idle")
