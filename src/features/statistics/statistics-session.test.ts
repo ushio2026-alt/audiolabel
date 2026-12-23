@@ -2,6 +2,9 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   StatisticsSession,
   matchesStatistics,
+  matchAfterSave,
+  resolveStatisticsMatch,
+  type StatisticsMatch,
   type JobSnapshot,
   type StatisticsAdapter,
   type StatisticsChannel,
@@ -411,4 +414,35 @@ it("filters saved documents by date before field grouping without inventing date
   await channel.start(2, [...documents.keys()], query, false);
   expect((await channel.status(2)).report?.files).toBe(4);
   await channel.close();
+});
+
+it("keeps a file while any saved row satisfies the whole group within the original file and date scope", () => {
+  const match: StatisticsMatch = {
+    workspaceId: "one", pageId: "chart", queryKey: "speaker", scopedFileId: "a",
+    dateRange: { startMs: 10, endMs: 20 }, values: ["Alice"], fileIds: ["a"],
+    conditions: [{ field: "speaker", value: "Alice" }, { field: "room", value: "quiet" }],
+  };
+  const hit = { speaker: "Alice", room: "quiet" };
+  const others = [{ ...hit, room: "noisy" }, { ...hit, speaker: "Bob" }];
+  expect(matchAfterSave(match, "a", [hit, hit], 10).fileIds).toEqual(["a"]);
+  expect(matchAfterSave(match, "a", [...others, hit], 10).fileIds).toEqual(["a"]);
+  const empty = matchAfterSave(match, "a", others, 10);
+  expect(empty.fileIds).toEqual([]);
+  expect(matchAfterSave(empty, "b", [hit], 10).fileIds).toEqual([]);
+  expect(matchAfterSave(empty, "a", [hit], 19).fileIds).toEqual(["a"]);
+  expect(matchAfterSave(match, "a", [hit], 20).fileIds).toEqual([]);
+  expect(matchAfterSave(match, "a", [], undefined)).toBe(match);
+});
+
+it("follows the exact raw grouping values when groups disappear or change order", () => {
+  const match: StatisticsMatch = {
+    workspaceId: "one", pageId: "chart", queryKey: "speaker", values: [null, ""],
+    fileIds: ["a"], conditions: [{ field: "speaker", value: null }, { field: "room", value: "" }],
+  };
+  const other = { values: ["", null], rows: 1, fileIds: ["b"] };
+  const { match: empty, group } = resolveStatisticsMatch(match, { ...report, groups: [other] });
+  expect(group).toBeUndefined();
+  expect(empty.fileIds).toEqual([]);
+  const hit = { values: [null, ""], rows: 1, fileIds: ["c"] };
+  expect(resolveStatisticsMatch(empty, { ...report, groups: [other, hit] }).match.fileIds).toEqual(["c"]);
 });

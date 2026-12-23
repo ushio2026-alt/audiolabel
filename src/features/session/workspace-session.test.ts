@@ -920,13 +920,14 @@ it("keeps the latest saved annotation date across overlapping workspaces and ign
   const file = f.workspace.getSnapshot().tabs[1].files[0];
   const pending: ((items: FileItem[]) => void)[] = [];
   f.adapter.readFileSummaries = vi.fn(() => new Promise<FileItem[]>(resolve => pending.push(resolve)));
-  f.workspace.recordAnnotation("a");
-  f.workspace.recordAnnotation("a");
+  const first = f.workspace.recordAnnotation("a");
+  const latest = f.workspace.recordAnnotation("a");
   const response = (timestamp: number): FileItem[] => [{ ...file, summary: { rows: 99, duration: 8, error: null, annotationModifiedMs: timestamp } }];
   pending[1](response(2000));
+  expect(await latest).toBe(2000);
   await vi.waitFor(() => expect(f.workspace.getSnapshot().tabs[0].files[0].summary?.annotationModifiedMs).toBe(2000));
   pending[0](response(1000));
-  await Promise.resolve();
+  expect(await first).toBeUndefined();
   for (const tab of f.workspace.getSnapshot().tabs) {
     expect(tab.files.find(item => item.id === "a")?.summary).toMatchObject({ annotationModifiedMs: 2000, rows: 0 });
   }

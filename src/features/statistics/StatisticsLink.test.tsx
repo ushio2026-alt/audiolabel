@@ -3,9 +3,11 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import App from "../../App";
+import { defaults } from "../../lib/annotation";
+import { workspaceKey } from "../session/workspace-session";
 import { client, statisticsAdapter } from "../../lib/desktop";
 
-it.each([0, 250])("keeps the statistics file match through layout changes, navigation and refresh until cleared (response delay %i ms)", async delay => {
+it.each([0, 250])("syncs the linked file list with committed changes and refreshes until cleared (response delay %i ms)", async delay => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -17,9 +19,18 @@ it.each([0, 250])("keeps the statistics file match through layout changes, navig
 
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   const importLocal = client.importLocal;
+  const saved: { id: string; revision: string }[] = [];
+  const row = { start_sec: "0", end_sec: "1", duration_sec: "1", wake_word: "Match" };
   vi.spyOn(client, "importLocal").mockImplementation(async (...args) => {
     const files = await importLocal(...args);
-    for (const file of files.slice(0, 2)) await client.saveLabels(file.id, "preview-0", [{ start_sec: "0", end_sec: "1", duration_sec: "1", wake_word: "Match" }]);
+    const [template] = await client.listTemplates!();
+    await client.activateTemplate!(workspaceKey({ sourcePaths: args[0] }), files.map(file => file.id), {
+      id: template.id, revision: template.revision ?? 1,
+    });
+    for (const file of files.slice(0, 2)) {
+      const result = await client.saveLabels(file.id, "preview-0", [{ ...defaults(template), ...row }]);
+      saved.push({ id: file.id, revision: result.document.revision });
+    }
     return files;
   });
   const openStatistics = statisticsAdapter.open;
@@ -41,6 +52,7 @@ it.each([0, 250])("keeps the statistics file match through layout changes, navig
     } while (Date.now() < deadline);
     expect(host.querySelector<HTMLButtonElement>(".statistics-legend-item")?.disabled).toBe(false);
   };
+  const highlighted = () => host.querySelector('.statistics-legend-item[aria-pressed="true"] .statistics-legend-name')?.textContent;
   const match = () => host.querySelector(".statistics-filter")?.textContent ?? "";
   try {
     await act(async () => root.render(<App />));
@@ -63,6 +75,54 @@ it.each([0, 250])("keeps the statistics file match through layout changes, navig
     await act(async () => button("刷新统计").click());
     await settle();
     expect.soft(match()).toContain("2 个文件");
+    await act(async () => host.querySelector<HTMLElement>(".annotations-panel tbody tr")!.click());
+    await act(async () => button("编辑选中标注").click());
+    const word = Array.from(document.querySelectorAll<HTMLInputElement>(".annotation-dialog input")).find(input => input.value === "Match")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(word, "Changed");
+      word.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(match()).toContain("2 个文件");
+    await act(async () => button("保存标注").click());
+    await settle();
+    expect(host.querySelector(".statistics-chart-legend")?.textContent).toContain("Changed");
+    expect(highlighted()).toBe("Match");
+    expect(match()).toContain("1 个文件");
+    expect(host.querySelectorAll(".file-row")).toHaveLength(1);
+    await act(async () => button("撤销").click());
+    await settle();
+    expect(match()).toContain("2 个文件");
+    await act(async () => host.querySelector<HTMLElement>(".annotations-panel tbody tr")!.click());
+    await act(async () => button("删除选中标注").click());
+    await act(async () => button("删除并保存").click());
+    await settle();
+    expect(host.querySelector(".statistics-summary")?.textContent).toContain("1 条标注 · 1 个文件");
+    expect.soft(match()).toContain("1 个文件");
+    expect.soft(host.querySelectorAll(".file-row")).toHaveLength(1);
+    await act(async () => button("撤销").click());
+    await settle();
+    expect(host.querySelector(".statistics-summary")?.textContent).toContain("2 条标注 · 2 个文件");
+    expect(match()).toContain("2 个文件");
+    // An external edit moves one file to another group without changing the total.
+    await client.saveLabels(saved[0].id, saved[0].revision, [{ ...row, wake_word: "Other" }]);
+    await act(async () => button("刷新统计").click());
+    await settle();
+    expect(highlighted()).toBe("Match");
+    expect(match()).toContain("1 个文件");
+    expect(host.querySelectorAll(".file-row")).toHaveLength(1);
+    // A hidden chart still updates membership. An absent group stays selected with zero files.
+    await act(async () => button("收起右侧栏").click());
+    await act(async () => button("重做").click());
+    expect(match()).toContain("0 个文件");
+    expect(host.querySelectorAll(".file-row")).toHaveLength(0);
+    await act(async () => button("展开右侧栏").click());
+    await settle();
+    expect(host.querySelector(".statistics-legend-item")?.textContent).toContain("Other");
+    expect(match()).toContain("0 个文件");
+    expect(highlighted()).toBeUndefined();
+    await act(async () => button("撤销").click());
+    await settle();
+    expect(match()).toContain("1 个文件");
     // A newly imported workspace has its own filter; returning restores the old match.
     const oldTab = host.querySelector<HTMLElement>('[role="tablist"][aria-label="文件工作区"] [role="tab"]')!;
     await act(async () => button("打开新工作区").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
@@ -71,9 +131,12 @@ it.each([0, 250])("keeps the statistics file match through layout changes, navig
     expect(match()).toBe("");
     await act(async () => oldTab.dispatchEvent(new MouseEvent("mousedown", {button:0,bubbles:true})));
     await settle();
-    expect(match()).toContain("2 个文件");
-    await act(async () => host.querySelector<HTMLButtonElement>(".statistics-filter button")?.click());
+    expect(match()).toContain("1 个文件");
+    await act(async () => button("刷新统计").click());
+    await act(async () => host.querySelector<HTMLButtonElement>(".statistics-filter button")!.click());
+    await settle();
     expect(host.querySelector(".statistics-filter")).toBeNull();
+    expect(highlighted()).toBeUndefined();
   } finally {
     await act(async () => root.unmount()); host.remove(); Object.defineProperty(styleProto, "left", left);
     vi.restoreAllMocks(); vi.unstubAllGlobals();

@@ -600,7 +600,7 @@ export class WorkspaceSession {
         item.id === tab.id ? { ...item, lastAnnotatedId: fileId, deletedRecent: undefined } : item,
       ),
     });
-    void this.refreshAnnotationDate(tab, fileId);
+    return this.refreshAnnotationDate(tab, fileId);
   }
   private async refreshAnnotationDate(tab: WorkspaceTab, fileId: string) {
     if (!this.client.readFileSummaries) return;
@@ -613,6 +613,7 @@ export class WorkspaceSession {
       this.patch({ tabs: this.state.tabs.map(current => ({ ...current, files: current.files.map(file => file.id === fileId ? {
         ...file, summary: { rows: file.summary?.rows ?? 0, duration: file.summary?.duration ?? null, error: file.summary?.error ?? null, annotationModifiedMs: item.summary?.annotationModifiedMs ?? null },
       } : file) })) });
+      return item.summary?.annotationModifiedMs ?? null;
     } catch {
       if (!this.disposed && this.dateReads.get(fileId) === request) this.patch({ warning: "标注已保存，但日期读取失败；请刷新工作区后重试日期筛选。" });
     } finally { if (this.dateReads.get(fileId) === request) this.dateReads.delete(fileId); }

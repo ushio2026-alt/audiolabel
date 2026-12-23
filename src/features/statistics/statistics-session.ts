@@ -255,9 +255,41 @@ export class StatisticsSession {
 
 export type StatisticsMatch = {
   workspaceId: string;
+  pageId: string;
+  queryKey: string;
+  values: StatisticsGroup["values"];
+  scopedFileId?: string;
+  dateRange?: StatisticsQuery["dateRange"];
   fileIds: string[];
   conditions: Condition[];
 };
+
+// A hidden statistics tab polls metadata only. Keep its filter live on local
+// commits without retaining the full report or rescanning the workspace.
+export function matchAfterSave(
+  match: StatisticsMatch, fileId: string, rows: readonly Row[], modifiedMs?: number | null,
+): StatisticsMatch {
+  if (match.scopedFileId && fileId !== match.scopedFileId) return match;
+  const range = match.dateRange;
+  if (range && modifiedMs === undefined) return match;
+  const inRange = !range || (modifiedMs != null && modifiedMs >= range.startMs && modifiedMs < range.endMs);
+  const included = inRange && rows.some(row => matchesStatistics(row, match.conditions));
+  if (included === match.fileIds.includes(fileId)) return match;
+  return {
+    ...match,
+    fileIds: included ? [...match.fileIds, fileId] : match.fileIds.filter(id => id !== fileId),
+  };
+}
+
+export function resolveStatisticsMatch(match: StatisticsMatch, report: StatisticsReport) {
+  const group = report.groups.find(({ values }) =>
+    values.length === match.values.length && values.every((value, i) => value === match.values[i]),
+  );
+  const fileIds = group?.fileIds ?? [];
+  const unchanged = fileIds.length === match.fileIds.length && fileIds.every((id, i) => id === match.fileIds[i]);
+  return { group, match: unchanged ? match : { ...match, fileIds } };
+}
+
 export function matchesStatistics(row: Row, conditions: Condition[]) {
   return conditions.every((c) => {
     if (!c.operator) return (row[c.field] ?? null) === c.value;

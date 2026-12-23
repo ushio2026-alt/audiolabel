@@ -26,6 +26,11 @@ import type {
 } from "../../lib/contracts";
 import validateConfig from "../../lib/generated/config-validator.js";
 
+type SaveListener = (
+  event: { fileId: string; added: number; edited?: number; deleted?: number },
+  rows?: readonly Row[],
+) => void;
+
 export type Failure = { code: string; message: string };
 export type Outcome = { ok: true } | { ok: false; error: Failure };
 export type Draft = {
@@ -99,10 +104,8 @@ export class AnnotationSession {
     audioVersion: 0,
   };
   private listeners = new Set<() => void>();
-  private savedListeners = new Set<
-    (event: { fileId: string; added: number; edited?: number; deleted?: number }) => void
-  >();
-  onSaved = (fn: (event: { fileId: string; added: number; edited?: number; deleted?: number }) => void) => {
+  private savedListeners = new Set<SaveListener>();
+  onSaved = (fn: SaveListener) => {
     this.savedListeners.add(fn);
     return () => {
       this.savedListeners.delete(fn);
@@ -764,7 +767,7 @@ export class AnnotationSession {
       };
       for (const listener of this.savedListeners) {
         try {
-          listener(savedEvent);
+          listener(savedEvent, after);
         } catch {
           /* Observers cannot turn a successful label write into failure. */
         }

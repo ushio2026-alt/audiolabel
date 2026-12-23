@@ -1,6 +1,6 @@
 import { DateRangeFilter, dateWindow } from "../../components/ui/date-range";
 import { ChoicePicker } from "../../components/ui/choice-picker";
-import { displayField, multiValues, orderedFields } from "../templates/template-model";
+import { displayField, multiValues, orderedFields, templateKey } from "../templates/template-model";
 import {
   useId,
   useRef,
@@ -35,6 +35,7 @@ import type { WorkspaceTab } from "../session/workspace-session";
 import { statisticsAdapter, errorText } from "../../lib/desktop";
 import {
   StatisticsSession,
+  resolveStatisticsMatch,
   type StatisticsGroup,
   type StatisticsMatch,
   type StatisticsQuery,
@@ -59,6 +60,9 @@ export function StatisticsPane({
   maxFiles,
   maxGroupFields,
   dirty,
+  pageId,
+  linkedMatch,
+  onSyncMatch,
   onMatch,
 }: {
   enabled: boolean;
@@ -71,6 +75,9 @@ export function StatisticsPane({
   maxFiles: number;
   maxGroupFields: number;
   dirty: boolean;
+  pageId: string;
+  linkedMatch?: StatisticsMatch;
+  onSyncMatch: (previous: StatisticsMatch, next: StatisticsMatch) => void;
   onMatch: (value: StatisticsMatch) => void;
 }) {
   useLocale();
@@ -123,7 +130,6 @@ export function StatisticsPane({
   const [localError, setLocalError] = useState(""),
     [saveOpen, setSaveOpen] = useState(false),
     [name, setName] = useState("");
-  const [selectedGroup, setSelectedGroup] = useState<StatisticsGroup>();
   const [discovered, setDiscovered] = useState<string[]>([]);
   const [fieldValues, setFieldValues] = useState<Record<string, string[]>>({});
   const [draftCondition, setDraftCondition] = useState({
@@ -147,7 +153,7 @@ export function StatisticsPane({
     const keys=new Map(template.fields.map(f=>[f.identity??f.key,f.key]));
     const resolve=(key:string)=>keys.get(previous.fields.find(f=>f.key===key)?.identity??key)??templateFields[0]?.key??key;
     setDraftCondition(current=>({...current,field:resolve(current.field)}));
-    setSelectedGroup(undefined);setDiscovered([]);setFieldValues({});
+    setDiscovered([]);setFieldValues({});
   }, [template]);
   const fileScope = tab?.files.map(file => file.id).join("\0");
   useEffect(() => () => session.dispose(), [session]);
@@ -157,7 +163,6 @@ export function StatisticsPane({
   useEffect(() => {
     if (!tab || paused || queryUnavailable) {
       session.stop();
-      setSelectedGroup(undefined);
       setDiscovered([]);
       setFieldValues({});
       return;
@@ -178,7 +183,6 @@ export function StatisticsPane({
       query,
       refresh,
     );
-    setSelectedGroup(undefined);
     return () => session.stop();
     // IDs, committed-document version and query are the only computation inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -204,9 +208,22 @@ export function StatisticsPane({
     } else if (!enabled) {
       setFieldValues({});
       setDiscovered([]);
-      setSelectedGroup(undefined);
     }
   }, [state.report, enabled]);
+  const scopedFileId = scope === "file" ? activeId : undefined;
+  const queryKey = useMemo(() => JSON.stringify([templateKey(template), scope, scopedFileId, query]),
+    [template, scope, scopedFileId, query]);
+  const linked = useMemo(() => {
+    if (!linkedMatch || linkedMatch.queryKey !== queryKey || !enabled || paused || queryUnavailable) return;
+    if (state.phase === "ready" && !state.stale && state.report)
+      return resolveStatisticsMatch(linkedMatch, state.report);
+  }, [linkedMatch, queryKey, enabled, paused, queryUnavailable, state]);
+  const selectedGroup = linked?.group;
+  useEffect(() => {
+    // A request effect above may have started a new generation in this render.
+    if (linkedMatch && linked && linked.match !== linkedMatch && session.getSnapshot() === state)
+      onSyncMatch(linkedMatch, linked.match);
+  }, [linkedMatch, linked, session, state, onSyncMatch]);
   if (!enabled) return null;
   if (!tab)
     return <div className="empty-state">{t("打开工作区后查看统计")}</div>;
@@ -244,9 +261,13 @@ export function StatisticsPane({
   const groupName = (group: StatisticsGroup) =>
     query.fields.map((f, i) => valueName(f, group.values[i])).join(" / ");
   const chooseGroup = (group: StatisticsGroup) => {
-    setSelectedGroup(group);
     onMatch({
       workspaceId: tab.id,
+      pageId,
+      queryKey,
+      values: group.values,
+      scopedFileId,
+      dateRange: query.dateRange,
       fileIds: group.fileIds,
       conditions: [
         ...query.conditions,
@@ -282,7 +303,6 @@ export function StatisticsPane({
     }
   }
   const refresh = () => {
-    setSelectedGroup(undefined);
     if (!queryUnavailable) session.refresh();
   };
   const report = queryUnavailable ? undefined : state.report;

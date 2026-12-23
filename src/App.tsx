@@ -19,7 +19,7 @@ import { useTheme } from "./features/settings/use-theme";
 import { LivePreferences } from "./features/settings/live-preferences";
 import { defaultPlaybackPreferences } from "./features/timeline/playback-preferences";
 import { editorDefaults } from "./features/settings/settings-model";
-import { type StatisticsMatch } from "./features/statistics/statistics-session";
+import { matchAfterSave, type StatisticsMatch } from "./features/statistics/statistics-session";
 import { invoke } from "@tauri-apps/api/core";
 import { resolveBindings } from "./features/shortcuts/shortcuts";
 import {
@@ -42,6 +42,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useEffectEvent,
   useInsertionEffect,
   useMemo,
   useRef,
@@ -154,13 +155,30 @@ export default function App() {
     return typeof directory === "string" ? directory : null;
   }, key => workspace.getSnapshot().tabs.some(tab => workspaceKey(tab) === key)), [workspace]);
   const exportingAnnotations = useSyncExternalStore(annotationExport.subscribe, annotationExport.getSnapshot);
+  const [statisticsMatches, setStatisticsMatches] = useState<Record<string, StatisticsMatch>>({});
+  const syncSavedMatch = useEffectEvent((id: string, fileId: string, rows: readonly Row[], date: ReturnType<WorkspaceSession["recordAnnotation"]>) => {
+    const selected = statisticsMatches[id];
+    if (!selected) return;
+    const update = (modifiedMs?: number | null) => {
+      setStatisticsMatches(matches => {
+        const match = matches[id];
+        if (match?.conditions !== selected.conditions) return matches;
+        const next = matchAfterSave(match, fileId, rows, modifiedMs);
+        return next === match ? matches : { ...matches, [id]: next };
+      });
+    };
+    // Reuse the workspace's ordered mtime read only for date-filtered matches.
+    if (selected.dateRange) void date?.then(update);
+    else update();
+  });
   const pomodoro = useMemo(() => new PomodoroCollection(focusStorage, focusNotice, (id, message) => notify("error",message,`pomodoro-storage-${id}`)), []);
   useEffect(() => {
     void pomodoro.initialize().catch(() => notify("error",t("专注记录读取失败，请重试"),"pomodoro-load"));
     const timer = window.setInterval(pomodoro.tick, 1000);
-    const unsubscribe = session.onSaved(event => {
-      workspace.recordAnnotation(event.fileId);
+    const unsubscribe = session.onSaved((event, rows) => {
+      const date = workspace.recordAnnotation(event.fileId);
       const current = workspace.getSnapshot();
+      if (current.activeId && rows) syncSavedMatch(current.activeId, event.fileId, rows, date);
       pomodoro.recordSave(current.tabs.find(tab => tab.id === current.activeId), event.fileId, event.added, event.edited, event.deleted);
     });
     return () => { clearInterval(timer); unsubscribe(); };
@@ -246,7 +264,6 @@ export default function App() {
       void finishClosingRightPages(ids);
     }
   };
-  const [statisticsMatches, setStatisticsMatches] = useState<Record<string, StatisticsMatch>>({});
   const statisticsMatch = tab ? statisticsMatches[tab.id] : undefined;
   const clearStatisticsMatch = useCallback(
     () => {
@@ -259,6 +276,12 @@ export default function App() {
     },
     [tab?.id],
   );
+  const syncStatisticsMatch = useCallback((previous: StatisticsMatch, next: StatisticsMatch) => {
+    // A late report must not restore a cleared or superseded selection.
+    setStatisticsMatches(current => current[previous.workspaceId] === previous
+      ? { ...current, [previous.workspaceId]: next }
+      : current);
+  }, []);
   const applyStatisticsMatch = useCallback((value: StatisticsMatch) => {
     setStatisticsMatches(current => ({ ...current, [value.workspaceId]: value }));
     setSection("files");
@@ -1783,6 +1806,9 @@ export default function App() {
                             maxFiles={boot.config.statistics?.maxFiles ?? 50000}
                             version={state.documentVersion}
                             dirty={!!draft?.changed} paused={state.phase === "saving" || !!boot.migrationRecovery}
+                            pageId={page.id}
+                            linkedMatch={statisticsMatch?.pageId === page.id ? statisticsMatch : undefined}
+                            onSyncMatch={syncStatisticsMatch}
                             onMatch={applyStatisticsMatch}
                           />}
                         </Suspense>
