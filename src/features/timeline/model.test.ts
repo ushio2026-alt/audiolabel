@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   constrainView,
+  fileEdgeAt,
   fractionAt,
   LatestRequest,
   timeAt,
@@ -14,6 +15,13 @@ describe("viewport contract", () => {
     const view = zoomView([3000, 4000], 0.5, 7200);
     expect(view).toEqual([3250, 3750]);
     expect(timeAt(fractionAt(3500, view), view)).toBe(3500);
+  });
+  it("snaps the outermost pixel only when the viewport reaches the corresponding file edge", () => {
+    expect(fileEdgeAt(0.5, 800, [0, 8], 8)).toBe(0);
+    expect(fileEdgeAt(799, 800, [0, 8], 8)).toBe(8);
+    expect(fileEdgeAt(798.99, 800, [0, 8], 8)).toBeUndefined();
+    expect(fileEdgeAt(799, 800, [0, 4], 8)).toBeUndefined();
+    expect(fileEdgeAt(0, 800, [4, 8], 8)).toBeUndefined();
   });
   it("only runs one operation at a time and publishes the latest result", async () => {
     const finishes: ((value: number) => void)[] = [];

@@ -169,6 +169,11 @@ it.each(["dialog-focus", "manual-full", "selection-arrows", "seek-arrows", "anno
       await act(async () => { pointer(edge, "pointerdown", 800); pointer(edge, "pointerup", 650); });
       expect(full()).toEqual(none);
       expect(buttons[1].textContent).toBe("全选");
+      await act(async () => { pointer(edge, "pointerdown", 650); pointer(edge, "pointerup", 799); });
+      expect(full()).toEqual(second);
+      expect(host.querySelector<HTMLInputElement>('input[aria-label="选区终点"]')!.value).toBe("8.000");
+      await act(async () => { pointer(edge, "pointerdown", 799); pointer(edge, "pointerup", 788); });
+      expect(full()).toEqual(none);
       await act(async () => edge.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })));
       expect(full()).toEqual(second);
       await act(async () => buttons[1].click());

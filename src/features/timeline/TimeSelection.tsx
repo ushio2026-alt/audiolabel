@@ -1,6 +1,10 @@
 /** Center one CSS-pixel stroke on the time coordinate, including both viewport limits. */
+export function timeStrokeCenter(fraction: number) {
+  return `clamp(0.5px, ${fraction * 100}%, calc(100% - 0.5px))`;
+}
+
 export function timeStrokeLeft(fraction: number) {
-  return `clamp(0px, calc(${fraction * 100}% - 0.5px), calc(100% - 1px))`;
+  return `calc(${timeStrokeCenter(fraction)} - 0.5px)`;
 }
 
 export function TimeSelection({ start, end, inactive = false, ruler = false }: {

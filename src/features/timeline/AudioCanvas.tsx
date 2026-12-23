@@ -151,17 +151,23 @@ export const AudioCanvas = memo(function AudioCanvas({
       ctx.lineTo(x2, y2);
       ctx.stroke();
     };
+    // Match the ruler's 1px stroke center even at the first and last column.
+    const timeGrid = (top: number, bottom: number) => {
+      for (const tick of ticks) {
+        if (!tick.major) continue;
+        const x = Math.max(0.5, Math.min(width - 0.5, tick.fraction * width));
+        line(x, top, x, bottom);
+      }
+    };
     if (mode !== "spectrum" && display.waveGrid) {
       ctx.strokeStyle =
         display.waveGridColor ?? token(canvasColorTokens.waveGridColor);
-      for (const tick of ticks.filter((t) => t.major))
-        line(tick.fraction * width, 0, tick.fraction * width, waveHeight);
+      timeGrid(0, waveHeight);
     }
     if (mode !== "waveform" && display.spectrumGrid) {
       ctx.strokeStyle =
         display.spectrumGridColor ?? token(canvasColorTokens.spectrumGridColor);
-      for (const tick of ticks.filter((t) => t.major))
-        line(tick.fraction * width, spectralTop, tick.fraction * width, height);
+      timeGrid(spectralTop, height);
     }
     if (mode !== "spectrum") {
       ctx.strokeStyle =

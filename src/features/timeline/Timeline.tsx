@@ -78,6 +78,7 @@ import type { ViewMode } from "./AudioCanvas";
 import { AudioTracks, channelAtPosition } from "./AudioTracks";
 import {
   constrainView,
+  fileEdgeAt,
   fractionAt,
   timeAt,
   timeTicks,
@@ -561,11 +562,8 @@ export const Timeline = memo(function Timeline({
   const pointerTime = (x: number, selection = false) => {
     const bounds = plot.current!.getBoundingClientRect();
     const offset = x - bounds.left;
-    // A fractional plot origin can put the file edge between addressable pointer pixels.
-    if (selection && size.width > 2) {
-      if (view[0] === 0 && offset < 1) return 0;
-      if (view[1] === audio.duration && offset >= size.width - 1) return audio.duration;
-    }
+    const edge = selection ? fileEdgeAt(offset, size.width, view, audio.duration) : undefined;
+    if (edge !== undefined) return edge;
     const time = timeAt(offset / size.width, view);
     return snapSelectionTime(time, view, size.width, audio.sampleRate, {
       rows: snap ? rows : [],
@@ -711,7 +709,7 @@ export const Timeline = memo(function Timeline({
             <span
               key={t.time}
               className={t.major ? "major" : "minor"}
-              style={{ left: `${t.fraction * 100}%` }}
+              style={{ left: timeStrokeLeft(t.fraction) }}
             >
               {rulerLabels.has(t.time) && (
                 <b

@@ -130,6 +130,9 @@
   cursor: crosshair;
   color: var(--muted);
 }
+.time-ruler .time-boundary {
+  z-index: 1;
+}
 .time-ruler > span {
   position: absolute;
   bottom: 0;

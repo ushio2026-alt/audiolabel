@@ -23,6 +23,13 @@ export function zoomView(view: Range, factor: number, duration: number): Range {
 export function timeAt(fraction: number, view: Range): number {
   return view[0] + Math.max(0, Math.min(1, fraction)) * (view[1] - view[0]);
 }
+// A one-pixel boundary occupies the last addressable column, not the pixel beyond it.
+// Only snap to an actual file limit, never to a cropped viewport edge.
+export function fileEdgeAt(offset: number, width: number, view: Range, duration: number) {
+  if (width <= 2) return;
+  if (view[0] === 0 && offset < 1) return 0;
+  if (view[1] === duration && offset >= width - 1) return duration;
+}
 export function fractionAt(time: number, view: Range): number {
   return (time - view[0]) / (view[1] - view[0]);
 }

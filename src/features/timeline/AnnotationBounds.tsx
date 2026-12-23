@@ -1,7 +1,8 @@
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { Tooltip } from "../../components/ui/controls";
 import { t } from "../../lib/i18n";
-import { fractionAt, type Range } from "./model";
+import { timeStrokeCenter } from "./TimeSelection";
+import { fileEdgeAt, fractionAt, type Range } from "./model";
 import { moveAnnotationBoundary } from "./annotation-boundary";
 
 export type NudgeBoundary = (edge: 0 | 1, direction: -1 | 1) => boolean;
@@ -28,7 +29,9 @@ export function AnnotationBounds({ ref, onReveal, range, view, duration, sampleR
     const d = drag.current; if (!d) return;
     if (!d.moved && Math.abs(x - d.x) < 4) return;
     if (!d.moved) { d.moved = true; callbacks.current.onStart(); }
-    const time = d.view[0] + (x - d.left) / d.width * (d.view[1] - d.view[0]);
+    const offset = x - d.left;
+    const time = fileEdgeAt(offset, d.width, d.view, duration) ??
+      (d.view[0] + offset / d.width * (d.view[1] - d.view[0]));
     d.latest = moveAnnotationBoundary(d.range, d.edge, time, duration, sampleRate, minimumMs);
     if (frame.current === undefined) frame.current = requestAnimationFrame(() => { frame.current = undefined; if (drag.current) callbacks.current.onPreview(drag.current.latest); });
   };
@@ -60,7 +63,7 @@ export function AnnotationBounds({ ref, onReveal, range, view, duration, sampleR
         <div role="slider" data-annotation-boundary="true" tabIndex={disabled ? -1 : 0} aria-disabled={disabled} aria-label={label}
         aria-valuenow={range[edge]} aria-valuemin={edge === 0 ? 0 : range[0] + minimumMs / 1000}
         aria-valuemax={edge === 0 ? range[1] - minimumMs / 1000 : duration} aria-valuetext={`${range[edge].toFixed(3)} s`}
-        className="annotation-boundary-handle" data-edge={edge} style={{ left: `${fraction * 100}%` }}
+        className="annotation-boundary-handle" data-edge={edge} style={{ left: timeStrokeCenter(fraction) }}
         onPointerDown={e => {
           e.stopPropagation(); if (disabled || e.button !== 0) return; e.preventDefault(); clear();
           e.currentTarget.focus({ preventScroll: true });
