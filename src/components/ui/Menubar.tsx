@@ -7,6 +7,7 @@ import { Check, ChevronRight } from "lucide-react";
 export type MenuAction = {
   id?: ActionId | `quick:${string}`;
   children?: MenuAction[];
+  wideSubmenu?: boolean;
   separatorBefore?: boolean;
   label: string;
   action: () => void;
@@ -63,6 +64,7 @@ function MenuItems({ items }: { items: MenuAction[] }) {
               <Primitive.Portal>
                 <Primitive.SubContent
                   className="menu-content menu-sub-content"
+                  data-wide={item.wideSubmenu || undefined}
                   sideOffset={4}
                   collisionPadding={8}
                 >

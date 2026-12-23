@@ -835,7 +835,6 @@ export const Timeline = memo(function Timeline({
               view={view}
               sampleRate={audio.sampleRate}
               display={display}
-              indicateInactive={!wholeTracks || selecting}
               selectedChannels={channelSelection}
               analysisError={!!analysisError}
               selection={[startX, endX]}

@@ -927,6 +927,10 @@
   max-height: min(500px, var(--radix-menubar-content-available-height, 70vh));
   overflow-wrap: anywhere;
 }
+.menu-sub-content[data-wide] {
+  width: max-content;
+  max-width: min(960px, var(--radix-menubar-content-available-width, calc(100vw - 24px)));
+}
 
 .search-input {
   position: relative;

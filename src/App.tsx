@@ -627,6 +627,7 @@ export default function App() {
         },
         {
           label: t("打开最近访问"),
+          wideSubmenu: boot.platform === "windows",
           action: () => {},
           disabled: locked,
           children: [
