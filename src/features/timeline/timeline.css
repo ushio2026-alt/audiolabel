@@ -155,6 +155,10 @@
   flex: 1;
   min-height: 45px;
 }
+/* Dialogs can restore focus here. Only the interactive children need a ring. */
+.plot[tabindex="-1"]:focus {
+  outline: none;
+}
 .plot {
   grid-column: 2 / 4;
   position: relative;

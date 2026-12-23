@@ -530,6 +530,10 @@
   }
 }
 /* shadcn Resizable owns sizing and pointer/keyboard interaction. */
+/* Dialogs can restore focus here. Only the interactive children need a ring. */
+.resizable-group[tabindex="-1"]:focus {
+  outline: none;
+}
 .resizable-group {
   display: flex;
   min-width: 0;

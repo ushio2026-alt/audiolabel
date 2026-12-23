@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { client } from "../../lib/desktop";
 import { defaults, makeRow } from "../../lib/annotation";
 
-it.each(["manual-full", "selection-arrows", "seek-arrows", "annotation-arrows", "annotation-cycle", "edit", "multichannel-edit", "channel-toggle", "repeat-click-enabled", "mono-toggle", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
+it.each(["dialog-focus", "manual-full", "selection-arrows", "seek-arrows", "annotation-arrows", "annotation-cycle", "edit", "multichannel-edit", "channel-toggle", "repeat-click-enabled", "mono-toggle", "reselect", "reselect-cancel", "reselect-blur"])("handles annotation time editing and fresh selections: %s", async mode => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 300));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -66,6 +66,28 @@ it.each(["manual-full", "selection-arrows", "seek-arrows", "annotation-arrows", 
   try {
     await act(async () => root.render(<App />)); await settle();
     await act(async () => Array.from(host.querySelectorAll("button")).find(b => b.textContent === "加载演示工作区")!.click()); await settle();
+    if (mode === "dialog-focus") {
+      const style = document.createElement("style");
+      style.textContent = ["styles/base", "features/workbench/workbench", "features/timeline/timeline"]
+        .map(path => readFileSync(`src/${path}.css`, "utf8")).join("\n");
+      host.append(style);
+      document.documentElement.dataset.focusOrigin = "keyboard";
+      try {
+        for (const selector of ["#editor-panels", ".plot", "#workspace-panels"]) {
+          const target = host.querySelector<HTMLElement>(selector)!;
+          target.focus();
+          expect(document.activeElement).toBe(target);
+          expect(getComputedStyle(target).outline, selector).not.toContain("solid");
+        }
+        const edit = host.querySelector<HTMLButtonElement>('.annotations-panel tbody button')!;
+        await act(async () => edit.focus());
+        expect(document.activeElement).toBe(edit);
+        expect(getComputedStyle(edit).outline).toContain("2px");
+      } finally {
+        delete document.documentElement.dataset.focusOrigin;
+      }
+      return;
+    }
     if (mode.endsWith("-arrows")) {
       const press = async (key: string, shiftKey = false, repeat = false) => {
         const event = new KeyboardEvent("keydown", { key, code: key, shiftKey, repeat, bubbles: true, cancelable: true });
