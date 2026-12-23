@@ -4,8 +4,9 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import App from "../../App";
 import { client } from "../../lib/desktop";
+import { ListeningSession } from "./listening-session";
 
-it.each(["seek-start", "seek-end", "free-boundary", "missing-up", "late-up", "playing-next", "blur-cancel", "stale-capture", "down-space-move-up", "not-yet-drawn", "released"])("orders real timeline selection and playback: %s", async mode => {
+it.each(["gain-preview", "gain-cancel", "seek-start", "seek-end", "free-boundary", "missing-up", "late-up", "playing-next", "blur-cancel", "stale-capture", "down-space-move-up", "not-yet-drawn", "released"])("orders real timeline selection and playback: %s", async mode => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 300));
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -28,6 +29,9 @@ it.each(["seek-start", "seek-end", "free-boundary", "missing-up", "late-up", "pl
   const left = Object.getOwnPropertyDescriptor(styleProto, "left")!;
   Object.defineProperty(styleProto, "left", { configurable: true, get: left.get, set(value) { try { left.set!.call(this, value); } catch { /* jsdom CSS calc limitation */ } } });
   let status = { playing: false, position: 0, error: null };
+  const monitor = vi.spyOn(ListeningSession.prototype, "start");
+  const configure = vi.spyOn(client, "configurePlayback");
+  const measure = vi.spyOn(client, "measureSelectionPeak");
   const play = vi.spyOn(client, "play").mockImplementation(async (_id, start) => { status = { ...status, playing: true, position: start }; });
   vi.spyOn(client, "stop").mockImplementation(async () => { status = { ...status, playing: false }; });
   vi.spyOn(client, "playback").mockImplementation(async () => ({ ...status }));
@@ -42,6 +46,31 @@ it.each(["seek-start", "seek-end", "free-boundary", "missing-up", "late-up", "pl
   try {
     await act(async () => root.render(<App />)); await settle();
     await act(async () => Array.from(host.querySelectorAll("button")).find(b => b.textContent === "加载演示工作区")!.click()); await settle();
+    if (mode.startsWith("gain-")) {
+      const listening = monitor.mock.contexts.at(-1) as ListeningSession;
+      await act(async () => listening.update({ selectionOnly: true, gainDb: 12 }));
+      await act(async () => { pointer("pointerdown", 50); pointer("pointermove", 100); pointer("pointerup", 100); });
+      await settle();
+      expect(configure.mock.calls.at(-1)?.[0].selection).toEqual([0.5, 1]);
+      await act(async () => { pointer("pointerdown", 200); pointer("pointermove", 400); draw(); });
+      expect(captures.size).toBe(1);
+      await act(async () => { key(); });
+      expect(play.mock.calls.at(-1)?.slice(1, 3)).toEqual([2, 4]);
+      expect(configure.mock.calls.at(-1)?.[0]).toMatchObject({ selectionOnly: true, selection: [2, 4], gainDb: 12 });
+      expect(measure.mock.calls.at(-1)).toEqual([0, [2, 4]]);
+      expect(measure.mock.invocationCallOrder.at(-1)).toBeLessThan(play.mock.invocationCallOrder.at(-1)!);
+      await act(async () => { key(); });
+      await act(async () => {
+        if (mode === "gain-cancel") window.dispatchEvent(new Event("blur"));
+        else pointer("pointerup", 400);
+      });
+      await settle();
+      const expected = mode === "gain-cancel" ? [0.5, 1] : [2, 4];
+      expect(configure.mock.calls.at(-1)?.[0].selection).toEqual(expected);
+      expect(measure.mock.calls.at(-1)?.[1]).toEqual(expected);
+      expect(measure.mock.calls.filter(([, range]) => range[0] === 2)).toHaveLength(1);
+      return;
+    }
     await act(async () => { pointer("pointerdown", 50); pointer("pointermove", 700); pointer("pointerup", 700); });
     if (mode === "seek-start" || mode === "seek-end") {
       const side = mode === "seek-start" ? "起点" : "终点";

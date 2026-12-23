@@ -17,7 +17,7 @@ afterEach(() => { act(() => root.unmount()); host.remove(); vi.useRealTimers(); 
 function setup() {
   let finish!: () => void;
   const configurePlayback = vi.fn(() => new Promise<void>(resolve => { finish = resolve; }));
-  const session = new ListeningSession({ configurePlayback }, () => {});
+  const session = new ListeningSession({ configurePlayback, measureSelectionPeak: vi.fn() }, () => {});
   act(() => root.render(<TooltipProvider><MonitoringControls selection={[0, 1]} fileLevel={{generation: 1, peak: 0.5}} session={session} /></TooltipProvider>));
   return { configurePlayback, finish: () => finish(), session };
 }

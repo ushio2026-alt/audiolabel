@@ -30,6 +30,7 @@ export class TransportSession {
     private client: Pick<DesktopClient, "play" | "stop" | "playback">,
     private fileId: string,
     private duration: number,
+    private preparePlayback?: (range: Range) => Promise<void>,
   ) {}
   activate() {
     this.disposed = false;
@@ -127,9 +128,9 @@ export class TransportSession {
     if (this.disposed || version !== this.generation) return;
     this.nextPlayback = undefined;
     this.publish({ position: range[0], nextPosition: null });
-    await this.play(range, channels);
+    await this.play(range, channels, selection);
   }
-  async play(selection: Range, channels?: number[]) {
+  async play(selection: Range, channels?: number[], gainSelection?: Range) {
     if (this.disposed || this.state.playing || this.state.starting) return;
     const pending = this.nextPlayback;
     if (pending) {
@@ -158,6 +159,9 @@ export class TransportSession {
     this.publish({ starting: true, showIdlePlayhead: false, position: start, nextPosition: null, error: "", meter: emptyMeter });
     try {
       this.stopping = undefined;
+      // A boundary audition has extra padding. Apply gain only inside the original selection.
+      if (this.preparePlayback) await this.preparePlayback(gainSelection ?? selection);
+      if (version !== this.generation || this.disposed) return;
       await this.command(async () => {
         if (version === this.generation && !this.disposed)
           await (channels

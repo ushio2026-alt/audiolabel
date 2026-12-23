@@ -7,14 +7,13 @@ export function updateSelectionPreview(value: Range | null) {
   preview = value;
   listeners.forEach((fn) => fn());
 }
-export function useSelectionPreview() {
-  return useSyncExternalStore(
-    (fn) => {
-      listeners.add(fn);
-      return () => {
-        listeners.delete(fn);
-      };
-    },
-    () => preview,
-  );
+function subscribe(fn: () => void) {
+  listeners.add(fn);
+  return () => { listeners.delete(fn); };
+}
+export function useSelectionPreview(enabled = true) {
+  return useSyncExternalStore(subscribe, () => enabled ? preview : null);
+}
+export function useSelectionPreviewActive() {
+  return useSyncExternalStore(subscribe, () => preview !== null);
 }

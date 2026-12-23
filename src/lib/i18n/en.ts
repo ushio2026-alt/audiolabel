@@ -101,6 +101,7 @@ export const english: Record<string, string> = {
   "静音选区": "Silent selection",
   "未框选": "No selection",
   "测量中…": "Measuring…",
+  "选区已变化，请重新播放。": "The selection changed. Start playback again.",
   "测量失败": "Measurement failed",
   "无采样帧": "No samples",
   "文件列表底部预留行数": "File list look-ahead rows",

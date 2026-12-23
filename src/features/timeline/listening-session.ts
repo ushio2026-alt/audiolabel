@@ -1,5 +1,9 @@
 import type { DesktopClient, PlaybackMix } from "../../lib/contracts";
-import { LatestRequest } from "./model";
+import { LatestRequest, type Range } from "./model";
+import { t } from "../../lib/i18n";
+function sameRange(a: Range | undefined, b: Range) {
+  return a?.[0] === b[0] && a[1] === b[1];
+}
 export const maxGainDb = 60;
 export const defaultMix: PlaybackMix = {
   gainDb: 0,
@@ -17,8 +21,9 @@ export class ListeningSession {
   private disposed = false;
   private listeners = new Set<() => void>();
   private queue: LatestRequest<PlaybackMix, PlaybackMix>;
+  private peak?: { generation: number; range: Range; result: Promise<number | null> };
   constructor(
-    client: Pick<DesktopClient, "configurePlayback">,
+    private client: Pick<DesktopClient, "configurePlayback" | "measureSelectionPeak">,
     onApplied: (value: PlaybackMix) => void,
   ) {
     this.queue = new LatestRequest(async (value) => {
@@ -46,7 +51,52 @@ export class ListeningSession {
   dispose() {
     this.disposed = true;
     this.queue.cancel();
+    this.peak = undefined;
+    if (this.state.pending) this.publish({ pending: false });
   }
+  syncSelection(generation: number, range: Range) {
+    const { value } = this.state;
+    if (value.selectionOnly && (value.selectionGeneration !== generation || !sameRange(value.selection, range)))
+      this.update({ selectionGeneration: generation, selection: range });
+  }
+
+  // The native mixer retains just one measured range. Share it with the gain
+  // panel, including an in-flight measurement, and retry after failures.
+  measurePeak(generation: number, range: Range) {
+    if (this.peak?.generation === generation && sameRange(this.peak.range, range)) return this.peak.result;
+    const result = this.client.measureSelectionPeak(generation, range);
+    this.peak = { generation, range, result };
+    void result.catch(() => { if (this.peak?.result === result) this.peak = undefined; });
+    return result;
+  }
+
+  private waitForMix() {
+    if (!this.state.pending) return;
+    return new Promise<void>((resolve, reject) => {
+      const unsubscribe = this.subscribe(() => {
+        if (this.state.pending) return;
+        unsubscribe();
+        if (this.state.error) reject(new Error(this.state.error));
+        else resolve();
+      });
+    });
+  }
+
+  // Start with the exact drawn selection, even if pointer-up never arrives.
+  // A protected mix needs the native peak before the first output buffer.
+  preparePlayback = async (range: Range) => {
+    const { value } = this.state;
+    if (!value.selectionOnly) return;
+    const generation = value.selectionGeneration ?? 0;
+    this.syncSelection(generation, range);
+    const needsPeak = range[1] > range[0] && (value.fullScale || value.protectClipping);
+    await Promise.all([this.waitForMix(), needsPeak && this.measurePeak(generation, range)]);
+    if (this.disposed) return;
+    const mix = this.state.value;
+    if (mix.selectionOnly && (mix.selectionGeneration !== generation || !sameRange(mix.selection, range)))
+      throw new Error(t("选区已变化，请重新播放。"));
+  };
+
   update(patch: Partial<PlaybackMix>) {
     const value = { ...this.state.value, ...patch };
     if (

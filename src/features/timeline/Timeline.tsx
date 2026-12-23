@@ -261,8 +261,8 @@ export const Timeline = memo(function Timeline({
     viewportHeight: 300,
   });
   const transport = useMemo(
-    () => new TransportSession(client, fileId, audio.duration),
-    [fileId, audio.duration],
+    () => new TransportSession(client, fileId, audio.duration, listening.preparePlayback),
+    [fileId, audio.duration, listening],
   );
   const {
     position,

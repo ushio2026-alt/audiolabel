@@ -21,7 +21,7 @@ import {
   Slider,
   Tooltip,
 } from "../../components/ui/controls";
-import { client } from "../../lib/desktop";
+import { useSelectionPreview, useSelectionPreviewActive } from "./selection-preview";
 import { ListeningSession, maxGainDb } from "./listening-session";
 import { Switch } from "../../components/ui/switch";
 import type { Opened, PlaybackMix } from "../../lib/contracts";
@@ -53,15 +53,17 @@ export function MonitoringControls({
     session.start();
     return () => session.dispose();
   }, [session]);
-  const [start, end] = selection;
+  // A closed panel only needs the start and end of a gesture, not each frame.
+  const dragging = useSelectionPreviewActive();
+  const preview = useSelectionPreview(gainOpen);
+  const [start, end] = preview ?? selection;
   const generation = fileLevel?.generation ?? 0;
   useEffect(() => {
-    if (!value.selectionOnly) return;
-    const current = session.getSnapshot().value;
-    if (current.selectionGeneration !== generation || current.selection?.[0] !== start || current.selection?.[1] !== end)
-      session.update({ selectionGeneration: generation, selection: [start, end] });
-  }, [session, value.selectionOnly, generation, start, end]);
-  const measured = useSelectionPeak(fileLevel?.generation, start, end, gainOpen || !!value.selectionOnly);
+    // Transport applies an unfinished range on demand. Restore the committed
+    // selection on cancellation, without configuring the device per frame.
+    if (!dragging && value.selectionOnly) session.syncSelection(generation, [start, end]);
+  }, [session, value.selectionOnly, generation, start, end, dragging]);
+  const measured = useSelectionPeak(session, fileLevel?.generation, start, end, gainOpen || (!!value.selectionOnly && !dragging));
   const peak = value.selectionOnly ? measured.peak : fileLevel?.peak;
   const headroom = peak && peak > 0 ? -20 * Math.log10(peak) : undefined;
   const applied = headroom === undefined ? undefined : value.fullScale ? headroom
@@ -178,7 +180,7 @@ function formatDb(value: number) {
 function formatHeadroom(peak: number | null | undefined, unavailable: string, silent: string) {
   return peak == null ? unavailable : peak === 0 ? silent : formatDb(-20 * Math.log10(peak));
 }
-function useSelectionPeak(generation: number | undefined, start: number, end: number, enabled: boolean) {
+function useSelectionPeak(session: ListeningSession, generation: number | undefined, start: number, end: number, enabled: boolean) {
   const [reading, setReading] = useState<{
     generation: number; start: number; end: number; peak?: number | null; failed?: boolean;
   }>();
@@ -186,13 +188,13 @@ function useSelectionPeak(generation: number | undefined, start: number, end: nu
     if (!enabled || generation === undefined || end <= start) return;
     let active = true;
     const timer = setTimeout(() => {
-      void client.measureSelectionPeak(generation, [start, end]).then(
+      void session.measurePeak(generation, [start, end]).then(
         peak => { if (active) setReading({ generation, start, end, peak }); },
         () => { if (active) setReading({ generation, start, end, failed: true }); },
       );
     }, 40);
     return () => { active = false; clearTimeout(timer); };
-  }, [enabled, generation, start, end]);
+  }, [session, enabled, generation, start, end]);
   if (generation === undefined || end <= start) return { label: t("未框选") };
   if (!reading || reading.generation !== generation || reading.start !== start || reading.end !== end)
     return { label: t("测量中…") };
