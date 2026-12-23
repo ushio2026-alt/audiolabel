@@ -6,6 +6,7 @@ import {
   orderedFields,
   templateHeaders,
   templateKey,
+  templateRef,
 } from "../features/templates/template-model";
 import {
   nativeStatistics,
@@ -64,7 +65,11 @@ const nativeClient: DesktopClient = {
   deleteAnnotationFile: (fileId, plan, ordinal) => invoke("delete_annotation_file", { fileId, ordinal, expectedPath: plan.path, expectedRevision: plan.revision }),
   previewLabels: (fileId) => invoke("preview_labels", { fileId }),
   listTemplates: () => invoke("list_templates"),
-  deleteTemplate: (reference) => invoke("delete_template", { reference }),
+  templateUsage: () => invoke("template_usage"),
+  deleteTemplate: (references, confirmation) => invoke("delete_template", {
+    references: Array.isArray(references) ? references : [references],
+    confirmation: confirmation ?? null,
+  }),
   saveTemplate: (value, expectedRevision) =>
     invoke("save_template", { value, expectedRevision }),
   activateTemplate: (workspace, fileIds, template) =>
@@ -168,6 +173,15 @@ let activeTemplateWorkspace: string | undefined;
 const previewTemplates: Template[] = [initialTemplate];
 const templateRevisions = new Map<string, number>();
 const previewBindings = new Map<string, Template>();
+const openWorkspaces = new Set<string>();
+function previewTemplateUsage() {
+  const bound = [...previewBindings];
+  return {
+    protected: bound.filter(([key]) => openWorkspaces.has(key)).map(([, value]) => templateRef(value)),
+    bindings: bound.map(([, value]) => templateRef(value)),
+    token: JSON.stringify(bound.map(([key, value]) => [key, templateKey(value), openWorkspaces.has(key)])),
+  };
+}
 function recordDemoActivity(fileId: string, action: string, rows: number, changes?: import("./contracts").ActivityChanges, ordinal?: number) {
   if (documents.has(fileId)) annotationDates.set(fileId, Date.now()); else annotationDates.delete(fileId);
   const file = demoFiles.find(f => f.id === fileId);
@@ -256,25 +270,30 @@ const demo: DesktopClient = {
     previewTemplates.push(saved);
     return structuredClone(saved);
   },
-  deleteTemplate: async (reference) => {
-    const index = previewTemplates.findIndex(
-      (t) => t.id === reference.id && t.revision === reference.revision,
-    );
-    if (index < 0) throw new Error("模板修订不存在，请重新加载模板库");
-    const target = previewTemplates[index];
-    if (
-      [...previewBindings.values()].some(
-        (t) => templateKey(t) === templateKey(target),
-      ) ||
-      previewTemplates.length <= 1
-    )
+  templateUsage: async () => previewTemplateUsage(),
+  deleteTemplate: async (references, confirmation) => {
+    const targets = Array.isArray(references) ? references : [references];
+    const keys = new Set(targets.map(templateKey));
+    const selected = previewTemplates.filter(item => keys.has(templateKey(item)));
+    const usage = previewTemplateUsage();
+    if (!targets.length || keys.size !== targets.length || selected.length !== targets.length)
+      throw new Error("模板修订已变化，请重新加载模板库");
+    if (usage.protected.some(item => keys.has(templateKey(item))))
       throw new Error("模板修订正在使用，请先为相关工作区选择其他修订");
-    templateRevisions.set(
-      target.id,
-      Math.max(templateRevisions.get(target.id) ?? 0, target.revision ?? 1),
-    );
-    previewTemplates.splice(index, 1);
-    return structuredClone(previewTemplates);
+    if (confirmation === undefined && usage.bindings.some(item => keys.has(templateKey(item))))
+      throw new Error("模板修订正在使用，请先确认解除绑定");
+    if (confirmation !== undefined && confirmation !== usage.token)
+      throw new Error("模板绑定已变化，请重新确认");
+    if (selected.length === previewTemplates.length) throw new Error("至少保留一个模板修订");
+    for (const target of selected) {
+      templateRevisions.set(target.id, Math.max(templateRevisions.get(target.id) ?? 0, target.revision ?? 1));
+    }
+    for (const [workspace, item] of previewBindings) {
+      if (keys.has(templateKey(item))) previewBindings.delete(workspace);
+    }
+    const remaining = previewTemplates.filter(item => !keys.has(templateKey(item)));
+    previewTemplates.splice(0, previewTemplates.length, ...remaining);
+    return structuredClone(remaining);
   },
   activateTemplate: async (workspace, _files, reference) => {
     const next = reference
@@ -283,6 +302,7 @@ const demo: DesktopClient = {
         )
       : (previewBindings.get(workspace) ?? initialTemplate);
     if (!next) throw new Error("模板修订不存在");
+    openWorkspaces.add(workspace);
     if (reference) previewBindings.set(workspace, next);
     activeTemplate = next;
     activeTemplateWorkspace = workspace;
@@ -293,6 +313,7 @@ const demo: DesktopClient = {
     throw new Error("浏览器演示不支持音频设备选择");
   },
   retainLocal: async (_files, workspaces) => {
+    if (workspaces) for (const key of openWorkspaces) if (!workspaces.includes(key)) openWorkspaces.delete(key);
     if (workspaces && activeTemplateWorkspace && !workspaces.includes(activeTemplateWorkspace)) {
       activeTemplateWorkspace = undefined; activeTemplate = initialTemplate;
     }

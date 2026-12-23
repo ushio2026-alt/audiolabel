@@ -227,3 +227,65 @@ it("keeps the form checkbox while editing its default and group visibility in th
     expect(saved.fields.find(f => f.key === "mixed_voice")).toMatchObject({ required: true, default: "yes" });
   } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
 });
+
+it("can delete old revisions while the newest revision is applied", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  const old = { ...parseTemplate(raw), revision: 1 };
+  const newer = { ...old, revision: 2 }, other = { ...old, revision: 3 };
+  const active = { ...old, revision: 4 };
+  const removeBatch = vi.fn(async () => [active, other]);
+  const adapter = { ...client, listTemplates: async () => [old, newer, active, other],
+    templateUsage: async () => ({ protected: [other], bindings: [old, other], token: "confirmed" }),
+    deleteTemplate: removeBatch };
+  try {
+    await act(async () => root.render(<TooltipProvider><TemplateManager active={active} workspace="fixture"
+      client={adapter} onApply={async () => true} onClose={() => {}} /></TooltipProvider>));
+    const remove = document.querySelector<HTMLButtonElement>('.template-manager button[aria-label*="删除"][aria-label*="修订"]');
+    expect(remove).toBeTruthy();
+    expect(remove!.disabled).toBe(false);
+    await act(async () => remove!.click());
+    const available = document.querySelectorAll<HTMLButtonElement>('.revision-row [role="checkbox"]:not(:disabled)');
+    expect(available).toHaveLength(2);
+    await act(async () => button("全选旧修订").click());
+    expect(button("删除所选（2）").disabled).toBe(true);
+    const confirm = () => document.querySelector<HTMLButtonElement>('.revision-deletion .dialog-body > label [role="checkbox"]')!;
+    await act(async () => confirm().click());
+    await act(async () => available[0].click());
+    expect(button("删除所选（1）").disabled).toBe(true);
+    await act(async () => available[0].click());
+    await act(async () => confirm().click());
+    await act(async () => button("删除所选（2）").click());
+    expect(removeBatch).toHaveBeenCalledTimes(1);
+    expect(removeBatch).toHaveBeenCalledWith([{ id: old.id, revision: 2 }, { id: old.id, revision: 1 }], "confirmed");
+    expect(document.querySelector(".revision-deletion")).toBeNull();
+  } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});
+
+it("keeps the selected field and its edits when removing another field from the list and deleting an old revision", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  const old = { ...parseTemplate(raw), revision: 1 };
+  const active = { ...old, revision: 2 };
+  const save = vi.fn(async (template: typeof old) => ({ ...template, revision: 3 }));
+  const adapter = { ...client, listTemplates: async () => [old, active], saveTemplate: save,
+    templateUsage: async () => ({ protected: [active], bindings: [active], token: "fixture" }),
+    deleteTemplate: vi.fn(async () => [active]) };
+  try {
+    await act(async () => root.render(<TooltipProvider><TemplateManager active={active} workspace="fixture"
+      client={adapter} onApply={async () => true} onClose={() => {}} /></TooltipProvider>));
+    await act(async () => toggle("显示标签").click());
+    const row = document.querySelector<HTMLElement>('[data-drop-field="speaker_type"]')!;
+    await act(async () => row.querySelector<HTMLButtonElement>('button[aria-label^="移除字段"]')!.click());
+    expect(document.querySelector('[data-drop-field="speaker_type"]')).toBeNull();
+    await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="删除模板修订"]')!.click());
+    await act(async () => button("全选旧修订").click());
+    await act(async () => button("删除所选（1）").click());
+    expect(adapter.deleteTemplate).toHaveBeenCalledWith([{ id: old.id, revision: 1 }], undefined);
+    expect(toggle("显示标签").getAttribute("aria-checked")).toBe("false");
+    await act(async () => button("保存新修订").click());
+    expect(save.mock.calls[0][0].fields.some(f => f.key === "speaker_type")).toBe(false);
+  } finally { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); }
+});

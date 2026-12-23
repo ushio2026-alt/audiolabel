@@ -14,6 +14,7 @@
     "allow-update-native-menu",
     "allow-clear-native-menu",
     "allow-list-templates",
+    "allow-template-usage",
     "allow-export-template",
     "allow-save-template",
     "allow-delete-template",

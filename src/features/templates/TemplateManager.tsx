@@ -1,3 +1,4 @@
+import { RevisionDeletionDialog } from "./RevisionDeletionDialog";
 import { TemplateJsonEditor } from "./TemplateJsonEditor";
 import { KeyboardActions } from "../shortcuts/ShortcutContext";
 import { useFieldDrag } from "./use-field-drag";
@@ -21,7 +22,6 @@ import {
   Dialog,
   IconButton,
   Select,
-  Tooltip,
 } from "../../components/ui/controls";
 import {
   AlertDialog,
@@ -34,6 +34,7 @@ import type {
   Row,
   Template,
   TemplateRef,
+  TemplateUsage,
 } from "../../lib/contracts";
 import { defaults } from "../../lib/annotation";
 import {
@@ -100,7 +101,7 @@ export function TemplateManager({
   const reportNotice = (message: string) => { if (message) notify("success", message, "template-manager-success"); };
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
   const [expandedPreview, setExpandedPreview] = useState(false);
-  const [deleteRevision, setDeleteRevision] = useState<Template | null>(null);
+  const [deletion, setDeletion] = useState<TemplateUsage | null>(null);
   const adapter = useRef(migration); adapter.current=migration;
   const migrationSession = useMemo(() => new TemplateMigrationSession({
     plan: request => { if (!adapter.current) throw new Error("当前环境不支持模板迁移"); return adapter.current.plan(request); },
@@ -199,6 +200,20 @@ export function TemplateManager({
         g.items[i],
       ];
     });
+  const removeField = (key: string) => {
+    if (draft.fields.length <= 1) return;
+    change(next => {
+      next.fields = next.fields.filter(v => v.key !== key);
+      for (const group of next.ui!.groups)
+        group.items = group.items.filter(item => item.field !== key);
+      if (next.presentation?.primaryField === key) next.presentation.primaryField = "";
+    });
+    if (field === key) {
+      const fields = orderedFields(draft);
+      const index = fields.findIndex(v => v.key === key);
+      setField((fields[index + 1] ?? fields[index - 1]).key);
+    }
+  };
   const persistDraft = async () => {
     const value = parseTemplate(page === "json" ? JSON.parse(json) : draft);
     // Revisions are immutable: editing an older one creates a new head. The
@@ -224,25 +239,39 @@ export function TemplateManager({
       setBusy(false);
     }
   };
-  const removeRevision = async () => {
-    if (!deleteRevision || busy) return;
+  const openDeletion = async () => {
+    if (busy || operating.current) return;
+    operating.current = true;
+    setBusy(true);
+    try {
+      if (!client.templateUsage) throw new Error("模板存储不可用");
+      setDeletion(await client.templateUsage());
+    } catch (error) {
+      reportError(errorText(error));
+    } finally {
+      operating.current = false;
+      setBusy(false);
+    }
+  };
+  const removeRevisions = async (references: TemplateRef[], confirmation?: string) => {
+    if (!deletion || busy || operating.current) return;
+    operating.current = true;
     setBusy(true);
     try {
       if (!client.deleteTemplate) throw new Error("模板存储不可用");
-      const remaining = await client.deleteTemplate(
-        templateRef(deleteRevision),
-      );
+      const remaining = await client.deleteTemplate(references, confirmation);
       setLibrary(remaining);
-      load(
-        remaining.find((t) => templateKey(t) === templateKey(active)) ??
-          remaining[0],
-      );
-      setDeleteRevision(null);
-      reportNotice(t("已删除模板修订，标注文件不受影响。"));
+      if (references.some(ref => templateKey(ref) === templateKey(base))) {
+        load(remaining.find(item => item.id === base.id && templateKey(item) === templateKey(active)) ??
+          remaining.filter(item => item.id === base.id).sort((a, b) => (b.revision ?? 1) - (a.revision ?? 1))[0] ??
+          remaining[0]);
+      }
+      reportNotice(t("已删除 {0} 个模板修订，标注文件不受影响。", [references.length]));
     } catch (error) {
-      setDeleteRevision(null);
       reportError(errorText(error));
     } finally {
+      setDeletion(null);
+      operating.current = false;
       setBusy(false);
     }
   };
@@ -329,7 +358,7 @@ export function TemplateManager({
     .sort((a, b) => a.id.localeCompare(b.id) || (b.revision ?? 1) - (a.revision ?? 1));
   return (
     <>
-      <KeyboardActions scope=".template-manager" blocked={busy || loading || !!discard || !!deleteRevision || expandedPreview}
+      <KeyboardActions scope=".template-manager" blocked={busy || loading || !!discard || !!deletion || expandedPreview}
         items={[
           { id: "saveTemplate", label: t("保存新修订"), action: () => void save() },
           { id: "applyTemplate", label: applyLabel, disabled: !canApply, action: () => void apply() },
@@ -427,7 +456,7 @@ export function TemplateManager({
             <div className="template-library-actions">
               <IconButton label={t("导入模板")} onClick={() => upload.current?.click()}><Upload size={16} /></IconButton>
               <IconButton label={t("导出模板")} onClick={async () => { try { await exportTemplate(parseTemplate(page === "json" ? JSON.parse(json) : draft)); } catch (error) { reportError(errorText(error)); } }}><Download size={16} /></IconButton>
-              <IconButton label={t("删除模板修订")} disabled={!library.some(item => templateKey(item) === templateKey(base))} onClick={() => guard(() => setDeleteRevision(base))}><Trash2 size={16} /></IconButton>
+              <IconButton label={t("删除模板修订")} disabled={!library.some(item => item.id === base.id)} onClick={() => void openDeletion()}><Trash2 size={16} /></IconButton>
               <IconButton label={t("刷新模板库")} disabled={busy || loading} onClick={() => void refreshLibrary()}><RefreshCw size={16} /></IconButton>
             </div>
             <input
@@ -459,13 +488,13 @@ export function TemplateManager({
                     data-drop-end={fieldDrag.destination?.group === g.id && !fieldDrag.destination.before || undefined}
                   >
                     <div className="template-editor-group-heading">
-                      <Tooltip content={g.label || t("未命名分组")}><Button
+                      <Button
                         variant="ghost"
                         aria-pressed={selectedGroup === g.id}
                         onClick={() => setSelectedGroup(g.id)}
                       >
                         <span>{g.label || t("未命名分组")}</span>
-                      </Button></Tooltip>
+                      </Button>
                       <IconButton
                         label={t("分组上移")}
                         disabled={gi === 0}
@@ -521,7 +550,7 @@ export function TemplateManager({
                           onFocus={() => { setSelectedGroup(null); setField(i.field); }}
                           {...fieldDrag.handlers(i.field)}
                         ><GripVertical size={13} /></Button>
-                        <Tooltip content={draft.fields.find(f => f.key === i.field)?.label ?? i.field}><Button
+                        <Button
                           className="template-field-select"
                           variant="ghost"
                           onClick={() => {
@@ -532,9 +561,11 @@ export function TemplateManager({
                           <span>
                             {draft.fields.find((f) => f.key === i.field)?.label}
                           </span>
-                        </Button></Tooltip>
+                        </Button>
                         <IconButton label={t("字段上移")} disabled={index === 0} onClick={() => step(i.field, -1)}><ArrowUp size={13} /></IconButton>
                         <IconButton label={t("字段下移")} disabled={index === g.items.length - 1} onClick={() => step(i.field, 1)}><ArrowDown size={13} /></IconButton>
+                        <IconButton label={t("移除字段（保留历史列）")} disabled={draft.fields.length <= 1}
+                          onClick={() => removeField(i.field)}><Trash2 size={13} /></IconButton>
                       </div>
                     ))}
                     {!g.items.length && (
@@ -607,50 +638,27 @@ export function TemplateManager({
                     />
                   )}
                   {f && item && group && (
-                    <>
-                      <FieldSettingsEditor
-                        template={draft} field={f} item={item} group={group}
-                        onChange={change} onMove={id => move(field, id)}
-                        onRename={value => {
-                          if (draft.fields.some(other => other.key === value && other.key !== field)) {
-                            reportError("字段 key 不能重复");
-                            return;
-                          }
-                          change(next => {
-                            const target = next.fields.find(v => v.key === field)!;
-                            target.identity ??= target.key;
-                            target.key = value;
-                            for (const g of next.ui!.groups)
-                              for (const i of g.items)
-                                if (i.field === field) i.field = value;
-                            if (next.presentation?.primaryField === field)
-                              next.presentation.primaryField = value;
-                          });
-                          setField(value);
-                        }}
-                      />
-                      <Button
-                        variant="outline"
-                        disabled={draft.fields.length <= 1}
-                        onClick={() => {
-                          change((t) => {
-                            t.fields = t.fields.filter((v) => v.key !== field);
-                            for (const g of t.ui!.groups)
-                              g.items = g.items.filter(
-                                (i) => i.field !== field,
-                              );
-                            if (t.presentation?.primaryField === field)
-                              t.presentation.primaryField = "";
-                          });
-                          setField(
-                            orderedFields(draft).find((v) => v.key !== field)?.key ??
-                              "",
-                          );
-                        }}
-                      >
-                        {t("移除字段（保留历史列）")}
-                      </Button>
-                    </>
+                    <FieldSettingsEditor
+                      template={draft} field={f} item={item} group={group}
+                      onChange={change} onMove={id => move(field, id)}
+                      onRename={value => {
+                        if (draft.fields.some(other => other.key === value && other.key !== field)) {
+                          reportError("字段 key 不能重复");
+                          return;
+                        }
+                        change(next => {
+                          const target = next.fields.find(v => v.key === field)!;
+                          target.identity ??= target.key;
+                          target.key = value;
+                          for (const g of next.ui!.groups)
+                            for (const i of g.items)
+                              if (i.field === field) i.field = value;
+                          if (next.presentation?.primaryField === field)
+                            next.presentation.primaryField = value;
+                        });
+                        setField(value);
+                      }}
+                    />
                   )}
                 </div>
                 <TemplatePreviewPanel template={draft} row={preview} field={field} group={selectedGroup ?? undefined}
@@ -679,33 +687,11 @@ export function TemplateManager({
           )}
         </fieldset>
       </Dialog>
-      <AlertDialog
-        open={!!deleteRevision}
-        onClose={() => {
-          if (!busy) setDeleteRevision(null);
-        }}
-        title={t("删除模板修订？")}
-        description={t(
-          "删除 {0} · r{1}，此操作不能撤销。正在使用的修订会受到保护，历史标注文件不受影响。",
-          [deleteRevision?.name ?? "", deleteRevision?.revision ?? 1],
-        )}
-        footer={
-          <>
-            <AlertDialogCancel asChild>
-              <Button variant="outline" disabled={busy}>
-                {t("取消")}
-              </Button>
-            </AlertDialogCancel>
-            <Button
-              variant="destructive"
-              disabled={busy}
-              onClick={() => void removeRevision()}
-            >
-              {t("删除")}
-            </Button>
-          </>
-        }
-      />
+      {deletion && <RevisionDeletionDialog
+        library={library} base={base} applied={workspace && templateBound ? active : undefined}
+        usage={deletion} dirty={dirty} busy={busy} onClose={() => setDeletion(null)}
+        onDelete={(refs, token) => void removeRevisions(refs, token)}
+      />}
       <AlertDialog
         open={!!discard}
         title={t("放弃模板草稿？")}

@@ -20,6 +20,14 @@ impl From<&Template> for TemplateRef {
         }
     }
 }
+/// One entry per binding, without exposing workspace identifiers to the webview.
+#[derive(Serialize)]
+pub struct TemplateUsage {
+    pub protected: Vec<TemplateRef>,
+    pub bindings: Vec<TemplateRef>,
+    pub token: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Library {
     pub templates: Vec<Template>,
@@ -231,27 +239,79 @@ impl Library {
         next.templates.push(t.clone());
         Ok((next, t))
     }
-    /// Delete one unbound revision, preserving identity high-water marks and bindings.
-    pub fn remove(
+    pub fn usage(&self, open: &BTreeMap<String, TemplateRef>) -> Result<TemplateUsage> {
+        let mut protected = Vec::new();
+        for (key, snapshot) in open {
+            if let Some(bound) = self.bindings.get(key) {
+                protected.push(bound.clone());
+                if snapshot != bound {
+                    protected.push(snapshot.clone());
+                }
+            }
+        }
+        // Count alone cannot detect one closed workspace being replaced by another.
+        let digest = Sha256::digest(serde_json::to_vec(&(&self.bindings, open))?);
+        Ok(TemplateUsage {
+            protected,
+            bindings: self.bindings.values().cloned().collect(),
+            token: format!("{digest:x}"),
+        })
+    }
+
+    /// Check all targets under one lock. Only a confirmed, unchanged set of
+    /// closed-workspace bindings may be released, in the same atomic write.
+    pub fn remove_many(
         &self,
         path: &Path,
-        reference: &TemplateRef,
-        protected: &[TemplateRef],
+        references: &[TemplateRef],
+        open: &BTreeMap<String, TemplateRef>,
+        confirmation: Option<&str>,
     ) -> Result<Self> {
         let _lock = library_lock(path)?;
         let mut next = Self::load(path, &self.templates[0])?;
-        next.resolve(reference)?;
-        if protected.contains(reference) || next.bindings.values().any(|r| r == reference) {
+        if references.is_empty() || references.len() > 128 {
+            return Err(AppError::new("InvalidTemplate", "请选择要删除的模板修订"));
+        }
+        let usage = next.usage(open)?;
+        let mut keys = std::collections::HashSet::new();
+        for reference in references {
+            if !keys.insert((reference.id.as_str(), reference.revision))
+                || !next
+                    .templates
+                    .iter()
+                    .any(|t| t.id == reference.id && t.revision == reference.revision)
+            {
+                return Err(AppError::new(
+                    "TemplateConflict",
+                    "模板修订已变化，请重新加载模板库",
+                ));
+            }
+            if usage.protected.contains(reference) {
+                return Err(AppError::new(
+                    "TemplateInUse",
+                    "模板修订正在使用，请先为相关工作区选择其他修订",
+                ));
+            }
+            if usage.bindings.contains(reference) && confirmation.is_none() {
+                return Err(AppError::new(
+                    "TemplateInUse",
+                    "模板修订正在使用，请先确认解除绑定",
+                ));
+            }
+        }
+        if confirmation.is_some_and(|value| value != usage.token) {
             return Err(AppError::new(
-                "TemplateInUse",
-                "模板修订正在使用，请先为相关工作区选择其他修订",
+                "TemplateConflict",
+                "模板绑定已变化，请重新确认",
             ));
         }
-        if next.templates.len() <= 1 {
+        if next.templates.len() <= keys.len() {
             return Err(AppError::new("TemplateInUse", "至少保留一个模板修订"));
         }
+        next.bindings
+            .retain(|_, r| !keys.contains(&(r.id.as_str(), r.revision)));
         next.templates
-            .retain(|t| t.id != reference.id || t.revision != reference.revision);
+            .retain(|t| !keys.contains(&(t.id.as_str(), t.revision)));
         persist_library(path, &next)?;
         Ok(next)
     }
@@ -349,6 +409,93 @@ mod tests {
         assert_eq!(std::fs::read(path).unwrap(), source);
     }
     #[test]
+    fn batch_delete_after_rebinding_validates_the_entire_set_before_writing() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.json");
+        let first = template();
+        let original = TemplateRef::from(&first);
+        let library = Library::load(&path, &first)
+            .unwrap()
+            .bind(&path, "current", original.clone())
+            .unwrap();
+        let (library, second) = library
+            .save(&path, serde_json::to_value(&first).unwrap(), 1)
+            .unwrap();
+        let (library, third) = library
+            .save(&path, serde_json::to_value(&first).unwrap(), 2)
+            .unwrap();
+        let second = TemplateRef::from(&second);
+        let third = TemplateRef::from(&third);
+        let before = std::fs::read(&path).unwrap();
+        let mut missing = original.clone();
+        missing.revision = 99;
+        for invalid in [
+            vec![],
+            vec![second.clone(), missing],
+            vec![second.clone(), original.clone()],
+            vec![second.clone(), second.clone()],
+        ] {
+            assert!(library
+                .remove_many(&path, &invalid, &BTreeMap::new(), None)
+                .is_err());
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
+        library.bind(&path, "current", third.clone()).unwrap();
+        let old = [original, second];
+        let open = BTreeMap::from([(workspace_identity("current"), old[1].clone())]);
+        assert!(library.remove_many(&path, &old, &open, None).is_err());
+        let after = library
+            .remove_many(&path, &old, &BTreeMap::new(), None)
+            .unwrap();
+        assert_eq!(after.templates.len(), 1);
+        let persisted = Library::load(&path, &first).unwrap();
+        assert_eq!(persisted.templates.len(), 1);
+        assert_eq!(
+            TemplateRef::from(&persisted.bound("current", &first).unwrap()),
+            third
+        );
+    }
+
+    #[test]
+    fn releasing_closed_bindings_requires_fresh_confirmation_and_never_detaches_open_workspaces() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.json");
+        let t = template();
+        let targets = [TemplateRef::from(&t)];
+        let library = Library::load(&path, &t)
+            .unwrap()
+            .bind(&path, "archive", targets[0].clone())
+            .unwrap();
+        let (library, two) = library
+            .save(&path, serde_json::to_value(&t).unwrap(), 1)
+            .unwrap();
+        let closed = BTreeMap::new();
+        let token = library.usage(&closed).unwrap().token;
+        let open = BTreeMap::from([(workspace_identity("archive"), targets[0].clone())]);
+        assert!(library
+            .remove_many(&path, &targets, &open, Some(&token))
+            .is_err());
+        let library = library
+            .bind(&path, "archive", TemplateRef::from(&two))
+            .unwrap()
+            .bind(&path, "other", targets[0].clone())
+            .unwrap();
+        let before = std::fs::read(&path).unwrap();
+        assert!(library
+            .remove_many(&path, &targets, &closed, Some(&token))
+            .is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        let confirmed = library.usage(&closed).unwrap();
+        library
+            .remove_many(&path, &targets, &closed, Some(&confirmed.token))
+            .unwrap();
+        let saved = Library::load(&path, &t).unwrap();
+        assert!(!saved.is_bound("other"));
+        assert_eq!(saved.bound("archive", &t).unwrap().revision, 2);
+        assert!(saved.resolve(&targets[0]).is_err());
+    }
+
+    #[test]
     fn delete_preserves_bound_revisions_and_never_reuses_deleted_identity() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("library.json");
@@ -367,7 +514,7 @@ mod tests {
         assert!(!library.is_bound("new-workspace"));
         assert_eq!(
             library
-                .remove(&path, &TemplateRef::from(&two), &[])
+                .remove_many(&path, &[TemplateRef::from(&two)], &BTreeMap::new(), None)
                 .unwrap_err()
                 .code,
             "TemplateInUse"
@@ -377,22 +524,29 @@ mod tests {
             .unwrap();
         assert_eq!(
             library
-                .remove(&path, &TemplateRef::from(&two), &[TemplateRef::from(&two)])
+                .remove_many(
+                    &path,
+                    &[TemplateRef::from(&two)],
+                    &BTreeMap::from([(workspace_identity("workspace"), TemplateRef::from(&two))]),
+                    None
+                )
                 .unwrap_err()
                 .code,
             "TemplateInUse"
         );
         let next = library
-            .remove(&path, &TemplateRef::from(&two), &[])
+            .remove_many(&path, &[TemplateRef::from(&two)], &BTreeMap::new(), None)
             .unwrap();
         assert_eq!(next.templates.len(), 1);
         assert!(Library::load(&path, &t)
             .unwrap()
             .resolve(&TemplateRef::from(&two))
             .is_err());
-        assert!(next.remove(&path, &TemplateRef::from(&t), &[]).is_err());
+        assert!(next
+            .remove_many(&path, &[TemplateRef::from(&t)], &BTreeMap::new(), None)
+            .is_err());
         assert!(library
-            .remove(&path, &TemplateRef::from(&two), &[])
+            .remove_many(&path, &[TemplateRef::from(&two)], &BTreeMap::new(), None)
             .is_err());
         let (_, three) = next
             .save(&path, serde_json::to_value(&t).unwrap(), 1)

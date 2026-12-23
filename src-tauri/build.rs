@@ -30,6 +30,7 @@ fn main() {
             "update_native_menu",
             "clear_native_menu",
             "list_templates",
+            "template_usage",
             "export_template",
             "save_template",
             "delete_template",

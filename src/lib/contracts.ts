@@ -58,6 +58,7 @@ export type TemplateGroup = {
   layout?: TemplateGroupLayout;
   items: TemplateItem[];
 };
+export type TemplateUsage = { protected: TemplateRef[]; bindings: TemplateRef[]; token: string };
 export type TemplateRef = { id: string; revision: number };
 export type Template = {
   revision?: number;
@@ -277,7 +278,8 @@ export interface DesktopClient {
   deleteAnnotationFile?(fileId: string, plan: AnnotationDeletePlan, ordinal?: number): Promise<SavedLabels>;
   previewLabels(fileId: string): Promise<LabelFilePreview>;
   listTemplates?(): Promise<Template[]>;
-  deleteTemplate?(reference: TemplateRef): Promise<Template[]>;
+  templateUsage?(): Promise<TemplateUsage>;
+  deleteTemplate?(references: TemplateRef | TemplateRef[], confirmation?: string): Promise<Template[]>;
   saveTemplate?(value: Template, expectedRevision: number): Promise<Template>;
   activateTemplate?(
     workspace: string,

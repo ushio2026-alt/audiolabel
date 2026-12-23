@@ -228,19 +228,48 @@ async fn save_template(
     })
     .await
 }
+fn open_template_snapshots(
+    r: &Runtime,
+) -> std::collections::BTreeMap<String, audiolabel_core::templates::TemplateRef> {
+    r.template_workspaces
+        .iter()
+        .map(|(workspace, (template, _))| {
+            (
+                audiolabel_core::templates::workspace_identity(workspace),
+                template.into(),
+            )
+        })
+        .collect()
+}
+
+#[tauri::command]
+async fn template_usage(
+    state: tauri::State<'_, State>,
+) -> Result<audiolabel_core::templates::TemplateUsage> {
+    job(&state, "template_usage", |r| {
+        let path = r.config_dir.join("templates.json");
+        let library = audiolabel_core::templates::Library::load(&path, &r.default_template)?;
+        library.usage(&open_template_snapshots(r))
+    })
+    .await
+}
+
 #[tauri::command]
 async fn delete_template(
     state: tauri::State<'_, State>,
-    reference: audiolabel_core::templates::TemplateRef,
+    references: Vec<audiolabel_core::templates::TemplateRef>,
+    confirmation: Option<String>,
 ) -> Result<Vec<Template>> {
     job(&state, "delete_template", move |r| {
         let path = r.config_dir.join("templates.json");
         let library = audiolabel_core::templates::Library::load(&path, &r.default_template)?;
-        // Only explicitly bound workspaces protect their live snapshots. A fallback is not a binding.
-        let protected: Vec<_> = r.template_workspaces.iter()
-            .filter(|(workspace, _)| library.is_bound(workspace))
-            .map(|(_, (template, _))| template.into()).collect();
-        Ok(library.remove(&path, &reference, &protected)?.templates)
+        let next = library.remove_many(
+            &path,
+            &references,
+            &open_template_snapshots(r),
+            confirmation.as_deref(),
+        )?;
+        Ok(next.templates)
     })
     .await
 }
@@ -1294,6 +1323,7 @@ fn main() {
             clear_native_menu,
             bootstrap,
             list_templates,
+            template_usage,
             export_template,
             save_template,
             delete_template,

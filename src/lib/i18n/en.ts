@@ -692,11 +692,18 @@ export const english: Record<string, string> = {
   "上方标签 / 下方控件": "Label above / control below",
   隐藏标签: "Hide label",
   删除模板修订: "Delete template revision",
-  "删除模板修订？": "Delete template revision?",
-  "删除 {0} · r{1}，此操作不能撤销。正在使用的修订会受到保护，历史标注文件不受影响。":
-    "Delete {0} · r{1}? This cannot be undone. Revisions in use are protected. Existing annotation files are unaffected.",
-  "已删除模板修订，标注文件不受影响。":
-    "Template revision deleted. Annotation files are unaffected.",
+  "可选择多个修订。删除后无法恢复，已有标注文件不受影响。": "Select one or more revisions. Deletion is permanent. Existing annotations are unaffected.",
+  "当前工作区已应用": "Applied here",
+  "打开的工作区正在使用": "In use by an open workspace",
+  "至少保留一个模板修订": "Keep at least one revision in the library.",
+  "删除所选（{0}）": "Delete selected ({0})",
+  "全选旧修订": "Select older revisions",
+  "修订 r{0} · {1}": "Revision r{0} · {1}",
+  "{0} 个已关闭工作区": "{0} closed workspace(s)",
+  "同时解除 {0} 个已关闭工作区的绑定，下次打开时重新选择模板。": "Unlink {0} closed workspace(s). Choose a template again when reopening them.",
+  "已删除 {0} 个模板修订，标注文件不受影响。": "Deleted {0} revision(s). Existing annotations are unaffected.",
+  "模板绑定已变化，请重新确认": "Workspace bindings changed. Review your selection again.",
+  "模板修订已变化，请重新加载模板库": "Revisions changed. Reload the template library.",
 
   "番茄钟 {0}": "Pomodoro {0}",
   "结束并关闭番茄钟？": "End and close Pomodoro?",

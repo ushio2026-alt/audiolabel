@@ -21,3 +21,24 @@ it("preserves explicitly bound revisions even after their workspace closes", asy
   await expect(client.deleteTemplate!(reference)).rejects.toThrow("模板修订正在使用");
   expect(await client.activateTemplate!("bound-workspace", [])).toMatchObject({ bound: true, template: next });
 });
+
+it("confirms closed bindings as a batch, blocks open workspaces and reopens unbound", async () => {
+  vi.resetModules();
+  const { client } = await import("./desktop");
+  const original = (await client.listTemplates!())[0];
+  const first = { id: original.id, revision: original.revision ?? 1 };
+  const saved = await client.saveTemplate!({ ...original, name: "Second" }, first.revision);
+  const second = { id: saved.id, revision: saved.revision! };
+  const current = await client.saveTemplate!({ ...original, name: "Third" }, second.revision);
+  await client.activateTemplate!("archive", [], first);
+  await client.activateTemplate!("live", [], second);
+  await client.retainLocal!([], ["live"]);
+  const { token } = await client.templateUsage!();
+  await expect(client.deleteTemplate!([first, second], token)).rejects.toThrow("正在使用");
+  expect(await client.listTemplates!()).toHaveLength(3);
+  await client.activateTemplate!("live", [], { id: current.id, revision: current.revision! });
+  await expect(client.deleteTemplate!([first, second], token)).rejects.toThrow("重新确认");
+  expect(await client.deleteTemplate!([first, second], (await client.templateUsage!()).token)).toEqual([current]);
+  expect(await client.activateTemplate!("archive", [])).toMatchObject({ bound: false });
+  expect(await client.activateTemplate!("live", [])).toMatchObject({ bound: true, template: current });
+});
