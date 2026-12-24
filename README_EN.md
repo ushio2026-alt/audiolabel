@@ -54,9 +54,11 @@ npm run package:windows
 
 Run packaging on the target platform. `npm run dev` is an in-memory browser demo, not proof of native filesystem or audio behavior. The default development port is 1420; avoid starting two servers on it.
 
+See the [local development guide](docs/development.md) for setup and branching. You can [report a bug or request a feature](https://github.com/ushio2026-alt/audiolabel/issues/new/choose). Please read the [contributing guide](CONTRIBUTING.md) before opening a pull request.
+
 ## Documentation
 
-- [Product layout](docs/product/workspace.md) · [Style](STYLE.md) · [Contributing](CONTRIBUTING.md)
+- [Product layout](docs/product/workspace.md) · [Style](STYLE.md)
 - [Templates](docs/design/configurable-annotation-templates.md) · [Statistics](docs/design/annotation-statistics.md) · [Storage](docs/design/storage.md)
 - [Feature scope](docs/design/feature-parity.md) · [Implementation and validation](docs/design/implementation.md)
 - [Build/release rules](packaging/README.md) · [v0.0.14 notes](docs/releases/v0.0.14.md)

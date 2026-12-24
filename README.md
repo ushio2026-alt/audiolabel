@@ -61,7 +61,9 @@ npm run package:windows
 # macOS / Linux：npm run package:macos / npm run package:linux
 ```
 
-在目标平台执行对应打包命令。版本与标签、四个构建目标、草稿 Release 及发布校验遵循[打包规则](packaging/README.md)。贡献代码前阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+在目标平台执行对应打包命令。版本与标签、四个构建目标、草稿 Release 及发布校验遵循[打包规则](packaging/README.md)。
+
+开发环境和分支操作见[本地开发指南](docs/development.md)。欢迎[报告问题或建议功能](https://github.com/ushio2026-alt/audiolabel/issues/new/choose)，提交 PR 前请阅读[贡献指南](CONTRIBUTING.md)。
 
 ## 文档
 
