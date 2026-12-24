@@ -1,0 +1,55 @@
+name: 缺陷报告
+description: 报告崩溃、操作异常、数据读写错误或其他与预期不符的行为。
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先搜索已有 Issue。请用虚构数据复现，不要上传私人录音、真实标注或凭据。截图和日志请遮盖用户名、路径等敏感信息。
+  - type: input
+    id: version
+    attributes:
+      label: AudioLabel 版本
+      description: 使用源码运行时请填写提交号。无法确定时请写「未知」。
+      placeholder: 例如 v0.0.14
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 运行环境
+      description: 请填写操作系统、版本、处理器架构和运行方式。浏览器演示请注明浏览器版本。
+      placeholder: 例如 Windows 11 x64，桌面安装包
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 从打开应用开始描述最少操作。若偶发，请说明发生频率和最近一次出错前的操作。
+      placeholder: |
+        1. 打开一个双声道 WAV 文件
+        2. 框选一段音频并开始播放
+        3. 切换输出设备
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+      description: 完成上述操作后，你期望发生什么？
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 描述看到或听到的现象，以及界面显示的错误信息。若涉及数据丢失，请说明原文件和草稿的状态。
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 补充信息
+      description: 可提供 WAV 采样率、声道数、输出设备、标注格式、模板或保存设置，以及脱敏后的日志片段或截图。
