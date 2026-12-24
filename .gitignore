@@ -14,8 +14,9 @@ test-results/
 *.sqlite3*
 __pycache__/
 *.py[cod]
-# Publish only maintained product, implementation and release documentation.
+# Publish only maintained development, product, implementation and release documentation.
 docs/*
+!docs/development.md
 !docs/product/
 !docs/design/
 !docs/releases/
