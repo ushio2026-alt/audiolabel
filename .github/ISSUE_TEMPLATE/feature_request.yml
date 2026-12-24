@@ -1,0 +1,35 @@
+name: 功能建议
+description: 提议新功能，或改进现有的音频标注流程。
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先搜索已有建议，每次聚焦一个使用场景。请用虚构示例，避免公开私人录音、真实标注、个人路径或凭据。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与困难
+      description: 你想完成什么任务？当前在哪一步遇到困难？
+      placeholder: 例如，每次复核一批多通道录音时，我都要逐个文件重新选择相同的试听通道。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的行为
+      description: 请用一次具体操作说明你希望得到什么结果，以及怎样判断它解决了问题。
+      placeholder: 例如，在当前工作区选择 CH2 后，切换到另一个双声道文件时仍然只试听 CH2。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 现有做法或替代方案
+      description: 你目前如何处理？哪些限制仍然存在？
+  - type: textarea
+    id: context
+    attributes:
+      label: 补充信息
+      description: 可说明适用平台、对已有标注或设置的影响，或附上相关 Issue 和脱敏示意图。
