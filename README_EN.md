@@ -1,73 +1,83 @@
-<p align="center"><img src="src-tauri/icons/icon.png" alt="AudioLabel" width="112" /></p>
+<p align="center"><img src="src-tauri/icons/icon.png" alt="AudioLabel" width="88" /></p>
 <h1 align="center">AudioLabel</h1>
-<p align="center">A local audio workspace for listening, annotation, checks and statistics.</p>
-<p align="center"><a href="https://github.com/ushio2026-alt/audiolabel/releases"><img src="https://img.shields.io/github/v/release/ushio2026-alt/audiolabel?style=flat-square" alt="Release" /></a> <img src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-Tauri%202-24c8db?style=flat-square" alt="Desktop platforms" /></p>
+<p align="center">Select, audition and label WAV clips while keeping your source audio read-only.</p>
+<p align="center">
+  <a href="https://github.com/ushio2026-alt/audiolabel/releases"><img src="https://img.shields.io/github/v/release/ushio2026-alt/audiolabel?style=flat-square" alt="Release" /></a>
+  <img src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-Tauri%202-24c8db?style=flat-square" alt="Desktop platforms" />
+  <a href="https://github.com/ushio2026-alt/audiolabel/stargazers"><img src="https://img.shields.io/github/stars/ushio2026-alt/audiolabel?style=flat-square" alt="Stars" /></a>
+</p>
 <p align="center"><a href="README.md">简体中文</a> · <b>English</b></p>
-<p align="center"><a href="#download">Download</a> · <a href="#features">Features</a> · <a href="#getting-started">Getting started</a> · <a href="#development">Development</a> · <a href="#documentation">Documentation</a></p>
+<p align="center">
+  <a href="https://github.com/ushio2026-alt/audiolabel/releases/latest"><strong>Download</strong></a> ·
+  <a href="#your-first-annotation">Quick start</a> ·
+  <a href="#workspace">Workspace</a> ·
+  <a href="#development-and-contributing">Contribute</a> ·
+  <a href="https://github.com/ushio2026-alt/audiolabel/issues/new/choose">Report an issue</a>
+</p>
 
-Built with React, TypeScript and Rust / Tauri. Audio processing and annotation storage run locally; source audio remains read-only. This README describes the current source. Consult the corresponding release notes for features included in a published installer.
+![Dark workspace with a WAV file list, the selected Hello Atlas segment, two annotation rows and a chart of label counts.](docs/assets/screenshots/workspace-en.png)
+
+AudioLabel is a desktop tool for marking time ranges in speech recordings and wake-word datasets. Replay a phrase, record the speaker and acoustic setting, then select a group in the chart to review the matching files. Audio decoding, analysis and annotation storage all run on your computer.
 
 ## Download
 
-Download published installers from [GitHub Releases](https://github.com/ushio2026-alt/audiolabel/releases). A draft or failed build is not a completed release.
+Open the [latest GitHub release](https://github.com/ushio2026-alt/audiolabel/releases/latest) and choose an installer under **Assets**. For private releases, sign in to GitHub with an account that has repository access.
 
-| Platform | Architecture | Installer |
+| System | File | Installation |
 | --- | --- | --- |
-| Windows | x64 | NSIS `.exe` |
-| macOS | Apple Silicon / Intel | Separate `.dmg` builds |
-| Linux | x64 | `.AppImage` / `.deb` |
+| Windows x64 | `*_x64-setup.exe` | Run the installer. It downloads WebView2 if needed. |
+| macOS Apple Silicon | `*_aarch64.dmg` | Open the disk image and drag AudioLabel into Applications. |
+| macOS Intel | `*_x64.dmg` | Use the Intel build. |
+| Linux x86_64 | `*_amd64.AppImage` or `*_amd64.deb` | Give the AppImage execute permission or install the DEB on Debian or Ubuntu. |
 
-Windows downloads WebView2 if needed. Windows packages are not publisher-signed; macOS uses ad-hoc signing without Developer ID notarization. Linux uses an Ubuntu 22.04 build baseline; AppImages may need `chmod +x`. Save work and close the app before upgrading, retaining user data. See [packaging](packaging/README.md).
+Each target includes a `SHA256SUMS-<target>.txt` file. The Windows installer has no trusted publisher signature. The macOS build uses ad hoc signing and has not been notarized. See the [packaging guide](packaging/README.md).
 
-### App updates
+## Your first annotation
 
-The desktop app checks [GitHub Releases](https://github.com/ushio2026-alt/audiolabel/releases) at startup and every six hours by default. Use **Settings menu → Check for updates** to check manually. Change the schedule and source under **Settings → About AudioLabel → Software update**. Private releases require [GitHub CLI](https://cli.github.com/) signed in with repository access.
+1. **Open a recording.** Choose **File → Open WAV files…** or drop a folder onto the file sidebar.
+2. **Apply a template.** Click **Choose template** above the annotation table. Select the wake-word template and click **Apply to workspace**.
+3. **Listen to a segment.** Drag across the waveform and press <kbd>Space</kbd> to listen. By default, <kbd>←</kbd> and <kbd>→</kbd> adjust the start. Hold <kbd>Shift</kbd> to adjust the end.
+4. **Save the label.** Press <kbd>B</kbd> or click **Add**. Enter the label, speaker and acoustic setting, then click **Save annotation**. Select a saved row and press <kbd>E</kbd> to edit it.
 
-Select the update icon before Search to read the release notes. **Later** keeps the icon available. **Skip this version** suppresses automatic reminders for that release. Manual checks still show skipped versions. Only **Install and restart** downloads and verifies the package. Install the first updater-enabled release manually.
+<p align="center"><img src="docs/assets/screenshots/annotation-en.png" width="440" alt="Light theme annotation form for Hello Atlas from 1.21 to 2.87 seconds" /></p>
 
-## Features
+In the example, **Hello Atlas** runs from **1.210 s** to **2.870 s**, a duration of **1.660 s**. By default the desktop app writes the row to `wakeword_001.txt` beside `wakeword_001.wav` as UTF-8 tab-separated text with a header. The screenshots use sample labels in the browser demo, which keeps changes in memory only.
 
-- [x] **Workspaces**: WAV files, folders and drag-and-drop; isolated tabs; search, status and annotation modification-date filters; recent sources and last-annotated navigation. Filtering preserves original list numbers.
-- [x] **Multichannel views**: waveforms, spectrograms and combined views; channel order and individual view modes; wheel/modifier-wheel/pinch zoom, horizontal panning, vertical trackpad scrolling and selection focus.
-- [x] **Listening**: native playback, output devices, channel selection, Solo/Mute, gain, pan, speed, looping and boundary audition.
-- [x] **Template annotation**: mono/multichannel editing, undo/redo, fields, groups, defaults, live previews, revisions, JSON import/export and quick presets.
-- [x] **Storage**: TXT/TSV, CSV and JSON; ordered read locations with independent depths and a separate save directory with optional parent-folder levels; preservation of unknown columns and historical empty values, conflict checks and atomic writes.
-- [x] **Checks and statistics**: time/template checks, explicit backed-up repair, date and field filtering.
-- [x] **Preferences**: Chinese/English, light/dark themes, fonts, shortcuts, sidebar widths, annotation dock height, operation history, focus timer, analysis budgets and log export.
+## Workspace
 
-## Getting started
+| Task | How to do it |
+| --- | --- |
+| Isolate a phrase | Switch between waveform, spectrogram and combined views. Solo or mute channels and loop the selection. A new multichannel annotation must include the configured channel, CH1 by default. |
+| Label recurring events | Define fields, options and groups in **Annotation templates**. Save common combinations as quick annotations and assign shortcuts. |
+| Find examples to review | Filter by file mark, status or annotation file modification date. Choose **+ → Annotation statistics** in the right sidebar. Group by field and click a chart segment to find matching files. |
+| Check timing and columns | Run **+ → Annotation checks**. Review the changes before converting files. Conversion backs up originals and can remove columns outside the template. |
+| Share a batch | **File → Export** copies new or edited annotations, all annotations, or marked recordings with matching annotations. Statistics filters do not limit the export. |
 
-1. Open WAV files or a folder, or drop them onto the file sidebar.
-2. Select a template and explicitly apply it to the workspace. Browsing and playback work without a binding; annotation changes require one.
-3. Select a time range and audition it. New multichannel annotations require the configured annotation channel in the selection (CH1 by default).
-4. Save the fields. By default, `audio.wav` uses adjacent `audio.txt`: UTF-8 TSV with a header. Annotations remain file-level time segments without an added channel column.
-5. Add a checks/statistics tab. Date filters use the annotation file's last modification date. File → Export copies new or edited annotation files, or all annotation files in the current workspace, without moving or rewriting originals.
+Under **Settings → Annotations**, choose TXT / TSV, CSV or JSON and set separate read and output locations. Ordinary saves preserve unknown columns and historical empty values. AudioLabel reports conflicts if a file changes externally. See [storage and backups](docs/design/storage.md) and [feature coverage](docs/design/feature-parity.md).
 
-Settings → Annotations provides ordered input locations, output and file-export options. Existing saved output takes priority over read locations; ambiguous matches report a conflict. File → Export copies new (previously saved by this app) or all annotation files in the current workspace. Each batch keeps the nearest parent folder by default, with configurable depth and collision checks. A single toast shows actual copy progress and the final result. See [storage](docs/design/storage.md).
+## App updates
 
-## Development
+The current source includes in-app updates. Check the [release notes](https://github.com/ushio2026-alt/audiolabel/releases) for the features in your installer. Older clients require a manual install of the first updater-enabled release.
 
-Install Node.js 22.12+, Rust stable and [Tauri platform prerequisites](https://v2.tauri.app/start/prerequisites/).
+- Choose **Settings menu → Check for updates**. Automatic checks run at startup and every six hours by default. The app downloads and verifies the package only after you select **Install and restart**.
+- Open the icon to the left of Search for release notes. **Later** keeps the icon visible. **Skip this version** silences reminders for that release. A manual check still shows it.
+- In **Settings → About AudioLabel → Software update**, disable checks, change the interval or choose a [custom HTTPS feed](packaging/README.md#应用内更新). The default source is GitHub Releases. Private releases require [GitHub CLI](https://cli.github.com/) signed in with repository access.
+
+## Development and contributing
+
+AudioLabel uses React, TypeScript, Vite and Tauri 2 with Rust. Install Node.js 22.12+, stable Rust, Clippy and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). Run these commands from the repository root.
 
 ```sh
 npm ci
 npm run desktop
-npm run check:common
-npm run check:native
-npm run package:windows
-# On macOS/Linux: npm run package:macos / npm run package:linux
 ```
 
-Run packaging on the target platform. `npm run dev` is an in-memory browser demo, not proof of native filesystem or audio behavior. The default development port is 1420; avoid starting two servers on it.
+For a UI tour, run `npm run dev` and select **Load demo workspace**. Both entry points default to port 1420. The browser demo has no audio output or filesystem writes.
 
-See the [local development guide](docs/development.md) for setup and branching. You can [report a bug or request a feature](https://github.com/ushio2026-alt/audiolabel/issues/new/choose). Please read the [contributing guide](CONTRIBUTING.md) before opening a pull request.
+The following guides are in Chinese.
 
-## Documentation
-
-- [Product layout](docs/product/workspace.md) · [Style](STYLE.md)
-- [Templates](docs/design/configurable-annotation-templates.md) · [Statistics](docs/design/annotation-statistics.md) · [Storage](docs/design/storage.md)
-- [Feature scope](docs/design/feature-parity.md) · [Implementation and validation](docs/design/implementation.md)
-- [Build/release rules](packaging/README.md) · [v0.0.14 notes](docs/releases/v0.0.14.md)
+- [Local development and checks](docs/development.md) · [Packaging and releases](packaging/README.md) · [Submitting a PR](CONTRIBUTING.md)
+- [Workspace guide](docs/product/workspace.md) · [Visual style](STYLE.md) · [Templates](docs/design/configurable-annotation-templates.md) · [Statistics](docs/design/annotation-statistics.md) · [Implementation and testing](docs/design/implementation.md)
 
 ## Star History
 
