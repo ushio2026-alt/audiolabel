@@ -22,7 +22,8 @@ try {
     }
     run(process.execPath, ["--test", ...readdirSync("packaging/tests").filter((name) => name.endsWith(".test.mjs")).sort().map((name) => join("packaging/tests", name))]);
   } else if (mode === "common") {
-    for (const name of ["check:packaging", "check:types", "check:schemas", "test", "check:shortcut-bundles"]) run("npm", ["run", name]);
+    run("npm", ["run", "check:packaging"]);
+    run("npm", ["run", "check:frontend"]);
   } else {
     for (const name of ["check:rust-static", "check:rust-all", "check:rust-doc"]) run("npm", ["run", name]);
   }
