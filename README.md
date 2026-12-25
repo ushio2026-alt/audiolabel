@@ -77,6 +77,10 @@ npm run desktop
 - [本地开发与检查](docs/development.md) · [打包与发布](packaging/README.md) · [提交 PR](CONTRIBUTING.md)
 - [产品与操作](docs/product/workspace.md) · [视觉规范](STYLE.md) · [模板契约](docs/design/configurable-annotation-templates.md) · [标注统计](docs/design/annotation-statistics.md) · [实现与验证](docs/design/implementation.md)
 
+## 许可证
+
+AudioLabel 采用 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`）。第三方组件保留各自的许可证，譬如 [Roseus 色图的 MIT 许可证](src/features/timeline/roseus.LICENSE)。
+
 ## Star History
 
 [![Star History](https://api.star-history.com/svg?repos=ushio2026-alt/audiolabel&type=Date)](https://www.star-history.com/#ushio2026-alt/audiolabel&Date)
