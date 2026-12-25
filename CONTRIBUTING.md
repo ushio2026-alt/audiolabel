@@ -18,7 +18,7 @@
 1. 没有仓库写入权限时，先 [Fork AudioLabel](https://github.com/ushio2026-alt/audiolabel/fork)，再克隆自己的 Fork。
 2. 从上游最新的 `main` 创建分支。功能和文档使用 `feature/codex-<topic>`，修复使用 `bugfix/<topic>`。环境准备和同步步骤见[本地开发指南](docs/development.md)。
 3. 每个 PR 聚焦一个目标，避免混入无关格式化、依赖升级或本机文件。行为变更请补充测试，修复缺陷时尽量让测试能复现修复前的问题。
-4. 提交前用 `git diff --cached` 检查暂存内容。按可独立审阅的改动拆分提交，遵循 Conventional Commits，格式为 `type(scope): description`，例如 `fix(playback): resume after switching devices`。
+4. 提交前用 `git diff --cached` 检查暂存内容，移除个人路径和凭据。扫描方法见[敏感信息检查](docs/development.md#敏感信息检查)。按可独立审阅的改动拆分提交，遵循 Conventional Commits，格式为 `type(scope): description`，例如 `fix(playback): resume after switching devices`。
 
 ## 验证改动
 

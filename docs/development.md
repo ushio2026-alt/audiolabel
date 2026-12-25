@@ -34,7 +34,7 @@ git switch --no-track -c bugfix/playback-device upstream/main
 
 ## 线性历史
 
-AudioLabel 是独立仓库，上一级 Utilities 仓库不属于本项目的修改范围。
+所有命令及提交均限定在 AudioLabel 仓库内。
 
 维护者使用项目提交身份，外部贡献者可使用自己的 GitHub noreply 邮箱。不要在仓库内记录个人邮箱、设备路径、令牌或本机配置。
 
@@ -73,14 +73,23 @@ cherry-pick 后重新运行相关检查。后续工作从更新后的 `main` 创
 - Rust 负责文件、数据校验、音频处理与持久化。React + TypeScript 负责交互和展示。
 - UI 通过设计变量、基础控件和工作区布局配置扩展，不散落硬编码样式。
 - 每项旧功能完成后更新[功能矩阵](design/feature-parity.md)并附相应验收证据，不能把“计划”标记为“已支持”。
-- 本机验证、截图、调研、参考脚本和废弃原型只保留本地，不纳入提交。维护文档不得依赖这些本地资料的链接。
+- 验证截图、原始日志、调研资料和废弃原型只保留在本地。README 展示用截图统一放在 `docs/assets/screenshots/`，使用演示数据，检查两种语言的文案和可读性，避免出现个人路径、真实录音或标注。
 
 ## 发布
 
-版本号固定为 `0.0.PATCH`，每次发版只递增补丁号。版本号同步 `package.json`、`package-lock.json`、`Cargo.toml` 与 `Cargo.lock`，并在 `docs/releases/v<版本>.md` 记录本版新增功能、修复与优化。发行说明不重复通用功能、安装方式或未变化的限制。只有本版引入的兼容性变化才单独说明。Tauri 从 package.json 读取版本。
+正式版本采用 `MAJOR.MINOR.PATCH`，对应标签为 `vMAJOR.MINOR.PATCH`。三个分量均为无前导零的非负整数，发布入口不接受预发布后缀。版本号同步 `package.json`、`package-lock.json`、`Cargo.toml` 与 `Cargo.lock`，并在 `docs/releases/v<版本>.md` 记录本版新增功能、修复与优化。发行说明不重复通用功能、安装方式或未变化的限制。只有本版引入的兼容性变化才单独说明。Tauri 从 package.json 读取版本。
 
 发布文案遵循[发行说明规范与模板](releases/README.md)，按新增功能、体验优化和问题修复分组，中英文共用平台下载与校验表。
 
-完成公共检查、各平台原生检查和 release 编译后，标签流水线将安装器、SHA-256 与构建元数据上传到草稿 Release。四个构建目标全部成功且资产校验通过后才发布。手动构建不发布 Release。详见[打包说明](../packaging/README.md)。
+标签流水线通过公共检查后创建草稿 Release。四个目标各自完成原生检查、编译和打包，在上传步骤签署更新包。最终任务核对安装器、SHA-256 清单和构建元数据，生成并上传含五项平台映射的 `latest.json`，校验通过后发布。手动构建只留存 Actions 产物。详见[打包说明](../packaging/README.md#应用内更新)。
 
-推送前检查整个待推送历史。从当前版本移除敏感文件并不能清除历史。敏感原始历史只能保留在本地，不得作为发布分支的祖先。
+## 敏感信息检查
+
+提交前检查暂存区，推送前检查分支的完整历史。安装 [Gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1后，在仓库根目录运行以下命令。
+
+```sh
+gitleaks git --staged --redact=100 .
+gitleaks git --log-opts="HEAD --full-history" --redact=100 .
+```
+
+如需检查本地归档分支和标签，把 `HEAD` 换成 `--all`。逐项确认来源，避免在 Issue、PR 或日志中重贴匹配内容。另行检查截图、诊断日志、个人邮箱与设备路径。发现真实凭据时先撤销或轮换，再协调处理受影响的提交。仅删除当前文件无法清除历史记录。

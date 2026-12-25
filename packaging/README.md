@@ -1,10 +1,10 @@
 # AudioLabel 打包
 
-本目录是本地与 GitHub Actions 共用的检查、编译、打包入口。Windows 生成 NSIS 安装向导，macOS 生成 DMG，Linux 生成 AppImage 和 DEB。版本标签触发时自动创建带功能介绍的草稿 GitHub Release，全部目标通过并核对资产后发布；手动触发只保留 Actions artifacts。
+本目录是本地与 GitHub Actions 共用的检查、编译、打包入口。Windows 生成 NSIS 安装向导，macOS 生成 DMG 和应用内更新用的 `.app.tar.gz`，Linux 生成 AppImage 和 DEB。版本标签触发时自动创建带功能介绍的草稿 GitHub Release，全部目标通过并核对资产后发布；手动触发只保留 Actions artifacts。
 
 ## 手动运行
 
-在对应操作系统安装 Node.js 22（22.12 或更新的 22.x）、Rust stable、Clippy 和平台工具链，然后执行：
+在对应操作系统安装 Node.js 22.12 或更高版本、Rust stable、Clippy 和平台工具链，然后执行：
 
 ```sh
 # Windows x64：在 Windows 上执行
@@ -109,13 +109,13 @@ package.yml：版本来源校验 → 公共检查（一次）
 
 修改 Rust 应用版本后也要更新并提交 `Cargo.lock` 中的工作区包版本；原生检查与编译使用 `--locked`，不会在 CI 中偷偷修复锁文件。
 
-发布步骤示例（先按仓库约定把代码纳入 main、同步上述版本文件并通过评审）：
+发布前请先将通过评审的代码纳入 main，同步版本文件并确认新标签尚未使用。以下命令适用于 Bash 和 Zsh。
 
 ```sh
 git switch main
 git push origin main
-git tag -a v0.0.1 -m "AudioLabel release v0.0.1"
-git push origin v0.0.1
+tag="v$(node -p 'require("./package.json").version')"
+git tag -a "$tag" -m "AudioLabel release $tag" && git push origin "refs/tags/$tag"
 ```
 
 示例不会由脚本自动执行。首次接入需要把本仓库推送到 GitHub、将 main 设为默认分支并启用 Actions；组织若限制第三方 Actions，还需允许工作流使用的 Rust 工具链和缓存 Actions。手动触发要求入口工作流已经存在于默认分支。
@@ -130,7 +130,7 @@ git push origin v0.0.1
 
 CI 直接使用 `target/<Rust target>/release/bundle/` 中的安装包，不复制到 packaging/out。SHA-256 清单和构建元数据写到 bundle 根目录，文件名包含 target，避免四个目标互相覆盖。每个目标上传安装器、更新包及两份元数据，不上传辅助脚本和临时文件。
 
-标签触发：公共检查成功后，读取 `docs/releases/v<版本>.md` 创建草稿 Release；各平台直接上传安装器和元数据，不再额外上传 Actions artifact。Windows、Linux、Apple Silicon、Intel 全部成功后，末尾任务核对四份构建元数据的版本/提交/目标、资产完整性、大小和服务端可用的 SHA-256，再公开 Release。失败时保留草稿，重跑失败任务可补齐当前目标资产；已发布版本禁止覆盖，修复需新版本。
+标签触发：公共检查成功后，读取 `docs/releases/v<版本>.md` 创建草稿 Release；各平台签署更新包并直接上传安装器、更新包、校验和及含签名的元数据。Windows、Linux、Apple Silicon、Intel 全部成功后，末尾任务核对四份构建元数据的版本/提交/目标、资产完整性、大小和服务端可用的 SHA-256，上传并核对 `latest.json` 后发布 Release。失败时保留草稿，重跑失败任务可补齐当前目标资产；已发布版本禁止覆盖，修复需新版本。
 
 手动触发：不创建或修改 Release，各目标上传 Actions artifacts，保留 7 天。成功目标可独立下载，不因另一个目标失败而消失；整体工作流仍报告失败。安装器已有压缩，artifact 上传不额外压缩。
 
@@ -152,9 +152,9 @@ Windows 当前未配置可信发行者签名，macOS 使用 ad-hoc 签名且未�
 
 限制对发布标签、工作流及打包脚本的写权限。能修改并运行受信任工作流的人可能访问其引用的 Secret。普通检查和手动打包无需私钥。调试构建只能检查更新。首个内置公钥的版本需要用户手动安装。
 
-标签上传使用 `tauri signer sign --app-version` 绑定版本，签名写入对应的 `build-info-<target>.json`。Windows 使用 NSIS，Linux 分别签署 AppImage 和 DEB，macOS 在 DMG 外额外生成以 AudioLabel.app 为根的分架构 .app.tar.gz。四个目标完成后生成一个包含五项平台映射、版本和双语发行说明的 `latest.json`，校验上传结果后公开 Release。缺少签名配置、客户端公钥不一致、缺少平台签名或版本不匹配都会停止发布。
+标签上传使用 `tauri signer sign --app-version` 绑定版本，签名写入对应的 `build-info-<target>.json`。Windows 使用 NSIS，Linux 分别签署 AppImage 和 DEB，macOS 在 DMG 外额外生成以 AudioLabel.app 为根的分架构 .app.tar.gz。四个目标完成后生成一个包含五项平台映射、版本和双语发行说明的 `latest.json`，校验上传结果后发布 Release。仓库访问权限保持不变。缺少签名配置、客户端公钥不一致、缺少平台签名或版本不匹配都会停止发布。
 
-默认源通过 GitHub 最新稳定版 API 读取版本。匿名请求不可用时，通过本机已登录的 GitHub CLI 读取固定仓库中的发行元数据和资产。仅支持标准安装位置。自定义更新源填入 HTTPS 清单的完整 URL，不含用户名、密码、查询参数或片段。可将 `latest.json` 与更新包放到同一站点，调整清单中的下载地址并保留版本和签名。也可保留公开的官方 GitHub Release 下载地址。自定义源不会收到 GitHub 登录信息。
+默认源通过 GitHub 最新稳定版 API 读取版本。匿名请求不可用时，通过本机已登录的 GitHub CLI 读取固定仓库中的发行元数据和资产。客户端从 GitHub CLI 的标准安装位置查找 `gh`。自定义更新源填入 HTTPS 清单的完整 URL，不含用户名、密码、查询参数或片段。可将 `latest.json` 与更新包放到同一站点，调整清单中的下载地址并保留版本和签名。也可保留公开的官方 GitHub Release 下载地址。自定义源不会收到 GitHub 登录信息。
 
 ## 打包工具下载
 
