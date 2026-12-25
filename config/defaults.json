@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "updates": { "source": "github", "customUrl": "", "startup": true, "intervalHours": 6 },
   "logging": {
     "level": "INFO",
     "retainedFiles": 7

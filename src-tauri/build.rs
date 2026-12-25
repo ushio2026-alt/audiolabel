@@ -25,6 +25,8 @@ fn main() {
     println!("cargo:rerun-if-changed=icons");
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[
+            "check_app_update",
+            "install_app_update",
             "bootstrap",
             "system_fonts",
             "update_native_menu",

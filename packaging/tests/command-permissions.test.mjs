@@ -6,7 +6,7 @@ import { root } from "../lib.mjs";
 
 test("desktop client commands are registered and allowed in the main window", () => {
   const read = path => readFileSync(join(root, path), "utf8");
-  const client = read("src/lib/desktop.ts");
+  const client = read("src/lib/desktop.ts") + read("src/features/updates/update-client.ts");
   const build = read("src-tauri/build.rs");
   const main = read("src-tauri/src/main.rs");
   const handlers = main.match(/generate_handler!\[([\s\S]*?)\]/)?.[1] ?? "";
