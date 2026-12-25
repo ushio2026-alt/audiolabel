@@ -79,6 +79,10 @@ The following guides are in Chinese.
 - [Local development and checks](docs/development.md) · [Packaging and releases](packaging/README.md) · [Submitting a PR](CONTRIBUTING.md)
 - [Workspace guide](docs/product/workspace.md) · [Visual style](STYLE.md) · [Templates](docs/design/configurable-annotation-templates.md) · [Statistics](docs/design/annotation-statistics.md) · [Implementation and testing](docs/design/implementation.md)
 
+## License
+
+AudioLabel is licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`). Third-party components retain their own licenses, including the [MIT license for the Roseus colormap](src/features/timeline/roseus.LICENSE).
+
 ## Star History
 
 [![Star History](https://api.star-history.com/svg?repos=ushio2026-alt/audiolabel&type=Date)](https://www.star-history.com/#ushio2026-alt/audiolabel&Date)
