@@ -8,7 +8,6 @@ import { getLocale, t } from "../../lib/i18n";
 import type { UpdateSession } from "./update-session";
 
 const errors: Record<string, string> = {
-  private: "无法访问私有发行版。请安装 GitHub CLI 并用有仓库权限的账号登录，或切换更新源。",
   invalidSource: "请填写不含凭据、查询参数或片段的 HTTPS 更新清单地址。",
   network: "无法连接更新源，请检查网络或切换更新源。",
   missing: "找不到更新文件，请检查更新源。",

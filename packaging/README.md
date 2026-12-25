@@ -154,7 +154,9 @@ Windows 当前未配置可信发行者签名，macOS 使用 ad-hoc 签名且未�
 
 标签上传使用 `tauri signer sign --app-version` 绑定版本，签名写入对应的 `build-info-<target>.json`。Windows 使用 NSIS，Linux 分别签署 AppImage 和 DEB，macOS 在 DMG 外额外生成以 AudioLabel.app 为根的分架构 .app.tar.gz。四个目标完成后生成一个包含五项平台映射、版本和双语发行说明的 `latest.json`，校验上传结果后发布 Release。仓库访问权限保持不变。缺少签名配置、客户端公钥不一致、缺少平台签名或版本不匹配都会停止发布。
 
-默认源通过 GitHub 最新稳定版 API 读取版本。匿名请求不可用时，通过本机已登录的 GitHub CLI 读取固定仓库中的发行元数据和资产。客户端从 GitHub CLI 的标准安装位置查找 `gh`。自定义更新源填入 HTTPS 清单的完整 URL，不含用户名、密码、查询参数或片段。可将 `latest.json` 与更新包放到同一站点，调整清单中的下载地址并保留版本和签名。也可保留公开的官方 GitHub Release 下载地址。自定义源不会收到 GitHub 登录信息。
+默认源匿名访问 [GitHub 最新正式版 API](https://api.github.com/repos/ushio2026-alt/audiolabel/releases/latest)。若该版本包含 `latest.json`，客户端从同一版本的发行附件读取清单和更新包。无需安装 GitHub CLI 或登录账号。遇到限流时请稍后重试或切换更新源。
+
+自定义更新源填入 HTTPS 清单的完整 URL，不含用户名、密码、查询参数或片段。可将 `latest.json` 与更新包放到同一站点，调整清单中的下载地址并保留版本和签名。也可保留公开的官方 GitHub Release 下载地址。
 
 ## 打包工具下载
 

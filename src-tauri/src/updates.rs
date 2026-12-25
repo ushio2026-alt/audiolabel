@@ -1,5 +1,4 @@
 //! The webview can choose a feed, never an installer, signature or public key.
-mod github;
 use reqwest::{Client, Url};
 use semver::Version;
 use serde::Serialize;
@@ -143,48 +142,33 @@ fn legacy_release(data: &Value, current: &Version) -> Result<Option<Release>> {
     }))
 }
 
-struct Package {
-    update: Update,
-    private_asset: Option<github::Asset>,
-}
-
 async fn resolve(
     app: &tauri::AppHandle,
     client: &Client,
     source: Option<&str>,
-) -> Result<Option<(Release, Option<Package>)>> {
-    let current = &app.package_info().version;
-    let (endpoint, data, private) = if let Some(url) = source {
-        let url = https(url)?;
-        (url.clone(), json(client, url).await?, None)
-    } else {
-        let (metadata, private) = match json(client, https(LATEST_API)?).await {
-            Err("missing" | "rateLimit") => (github::latest().await?, true),
-            other => (other?, false),
-        };
-        let Some(release) = legacy_release(&metadata, current)? else {
-            return Ok(None);
-        };
-        let feed = match github::asset(&metadata, "latest.json") {
-            Err("missing") => return Ok(Some((release, None))),
-            other => other?,
-        };
-        let url = https(&format!(
-            "{RELEASES}download/v{}/latest.json",
-            release.version
-        ))?;
-        let data = if private {
-            let bytes = github::request(Some(feed), MANIFEST_LIMIT, None).await?;
-            serde_json::from_slice(&bytes).map_err(|_| "invalidRelease")?
-        } else {
-            json(client, url.clone()).await?
-        };
-        if data["version"] != release.version {
-            return Err("changed");
-        }
-        (url, data, private.then_some(metadata))
+) -> Result<Option<(Release, Option<Update>)>> {
+    if let Some(source) = source {
+        let endpoint = https(source)?;
+        let data = json(client, endpoint.clone()).await?;
+        return select_package(app, endpoint, data, false);
+    }
+    let metadata = json(client, https(LATEST_API)?).await?;
+    let Some(release) = legacy_release(&metadata, &app.package_info().version)? else {
+        return Ok(None);
     };
-    select_package(app, endpoint, data, source.is_none(), private.as_ref())
+    let assets = metadata["assets"].as_array().ok_or("invalidRelease")?;
+    if !assets.iter().any(|asset| asset["name"] == "latest.json") {
+        return Ok(Some((release, None)));
+    }
+    let endpoint = https(&format!(
+        "{RELEASES}download/v{}/latest.json",
+        release.version
+    ))?;
+    let data = json(client, endpoint.clone()).await?;
+    if data["version"] != release.version {
+        return Err("changed");
+    }
+    select_package(app, endpoint, data, true)
 }
 
 fn select_package<R: tauri::Runtime>(
@@ -192,8 +176,7 @@ fn select_package<R: tauri::Runtime>(
     endpoint: Url,
     data: Value,
     github_only: bool,
-    private: Option<&Value>,
-) -> Result<Option<(Release, Option<Package>)>> {
+) -> Result<Option<(Release, Option<Update>)>> {
     let current = &app.package_info().version;
     let version = data["version"].as_str().ok_or("invalidRelease")?;
     if !newer(version, current)? {
@@ -224,18 +207,13 @@ fn select_package<R: tauri::Runtime>(
     if update.signature.trim().is_empty() {
         return Err("unsigned");
     }
-    let name = url.path().rsplit('/').next().ok_or("invalidRelease")?;
-    let private_asset = private.map(|data| github::asset(data, name)).transpose()?;
     Ok(Some((
         Release {
             version: update.version.clone(),
             notes: update.body.clone().unwrap_or_default(),
             unavailable: install_blocker(),
         },
-        Some(Package {
-            update,
-            private_asset,
-        }),
+        Some(update),
     )))
 }
 
@@ -285,21 +263,14 @@ pub async fn install_app_update(
     if release.version != version {
         return Err("changed");
     }
-    let Package {
-        update,
-        private_asset,
-    } = update.ok_or("unsigned")?;
-    let bytes = if let Some(asset) = private_asset {
-        github::request(Some(asset), PACKAGE_LIMIT, Some(&progress)).await?
-    } else {
-        fetch(
-            &client,
-            update.download_url.clone(),
-            PACKAGE_LIMIT,
-            Some(&progress),
-        )
-        .await?
-    };
+    let update = update.ok_or("unsigned")?;
+    let bytes = fetch(
+        &client,
+        update.download_url.clone(),
+        PACKAGE_LIMIT,
+        Some(&progress),
+    )
+    .await?;
     progress.send(100).map_err(|_| "cancelled")?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
@@ -341,21 +312,49 @@ mod tests {
             .build(context)
             .unwrap();
         let endpoint = https("https://example.org/latest.json").unwrap();
-        let select = |v: &str, url: &str| {
+        let select = |v: &str, url: &str, github_only| {
             let manifest = json!({"version":v, "notes":"notes", "platforms":{
                 (tauri_plugin_updater::target().unwrap()): {"signature":SIGNATURE,"url":url}
             }});
-            select_package(app.handle(), endpoint.clone(), manifest, false, None)
+            select_package(app.handle(), endpoint.clone(), manifest, github_only)
         };
         let url = "https://example.org/package";
-        let valid = select("1.2.3", url).unwrap().unwrap().1.unwrap().update;
+        let official = format!("{RELEASES}download/v1.2.3/package");
+        assert!(select("1.2.3", url, true).is_err());
+        assert!(select("1.2.4", &official, true).is_err());
+        let valid = select("1.2.3", &official, true)
+            .unwrap()
+            .unwrap()
+            .1
+            .unwrap();
+        valid.verify(b"test-update").unwrap();
+        let valid = select("1.2.3", url, false).unwrap().unwrap().1.unwrap();
         valid.verify(b"test-update").unwrap();
         assert!(valid.verify(b"incorrect bytes").is_err());
-        let wrong_version = select("1.2.4", url).unwrap().unwrap().1.unwrap().update;
+        let wrong_version = select("1.2.4", url, false).unwrap().unwrap().1.unwrap();
         assert!(wrong_version.verify(b"test-update").is_err());
-        assert!(select("1.2.3", "https://different.example/package").is_err());
-        assert!(select("0.0.1", url).unwrap().is_none());
+        assert!(select("1.2.3", "https://different.example/package", false).is_err());
+        assert!(select("0.0.1", url, false).unwrap().is_none());
     }
+    #[test]
+    #[ignore = "Requires network access to public GitHub Releases"]
+    fn public_release_and_checksum_are_readable_without_credentials() {
+        tauri::async_runtime::block_on(async {
+            let client = client().unwrap();
+            let data = json(&client, https(LATEST_API).unwrap()).await.unwrap();
+            let release = legacy_release(&data, &Version::new(0, 0, 0))
+                .unwrap()
+                .unwrap();
+            let url = https(&format!(
+                "{RELEASES}download/v{}/SHA256SUMS-aarch64-apple-darwin.txt",
+                release.version
+            ))
+            .unwrap();
+            let bytes = fetch(&client, url, MANIFEST_LIMIT, None).await.unwrap();
+            assert!(String::from_utf8(bytes).unwrap().contains(".dmg"));
+        });
+    }
+
     #[test]
     fn old_releases_are_read_only_and_compare_numeric_versions() {
         let current = Version::new(0, 0, 9);

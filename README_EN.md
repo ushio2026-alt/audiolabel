@@ -21,7 +21,7 @@ AudioLabel is a desktop tool for marking time ranges in speech recordings and wa
 
 ## Download
 
-Open the [latest GitHub release](https://github.com/ushio2026-alt/audiolabel/releases/latest) and choose an installer under **Assets**. For private releases, sign in to GitHub with an account that has repository access.
+Open the [latest GitHub release](https://github.com/ushio2026-alt/audiolabel/releases/latest) and choose an installer under **Assets**.
 
 | System | File | Installation |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ The current source includes in-app updates. Check the [release notes](https://gi
 
 - Choose **Settings menu → Check for updates**. Automatic checks run at startup and every six hours by default. The app downloads and verifies the package only after you select **Install and restart**.
 - Open the icon to the left of Search for release notes. **Later** keeps the icon visible. **Skip this version** silences reminders for that release. A manual check still shows it.
-- In **Settings → About AudioLabel → Software update**, disable checks, change the interval or choose a [custom HTTPS feed](packaging/README.md#应用内更新). The default source is GitHub Releases. Private releases require [GitHub CLI](https://cli.github.com/) signed in with repository access.
+- In **Settings → About AudioLabel → Software update**, disable checks, change the interval or choose a [custom HTTPS feed](packaging/README.md#应用内更新). The default source is GitHub Releases. No GitHub account or CLI is required.
 
 ## Development and contributing
 

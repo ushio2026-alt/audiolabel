@@ -40,7 +40,7 @@
 
 当前 Interface 执行 `FnOnce(Context) -> Result<T>`，适用于 CPU、文件处理和有界阻塞的 SDK/IPC 调用。阻塞网络/IPC 仍会占用该组配额和一个工作线程，Adapter 应给外部等待设置超时并处理自身连接/子进程清理；池不能安全强杀线程。已有音频实时路径继续独立。
 
-[应用更新](../../src-tauri/src/updates.rs) 通过 Tauri 异步运行时等待 HTTPS 响应或读取 GitHub CLI 输出，网络请求不占用业务调度池。下载完成后，签名校验和平台安装在 `spawn_blocking` 中执行。播放、导入与统计不使用更新任务的安装锁。远程标注任务仍未接入。
+[应用更新](../../src-tauri/src/updates.rs) 通过 Tauri 异步运行时等待 HTTPS 响应，网络请求不占用业务调度池。下载完成后，签名校验和平台安装在 `spawn_blocking` 中执行。播放、导入与统计不使用更新任务的安装锁。远程标注任务仍未接入。
 
 验收结果与原生平台验证边界见[实现说明](implementation.md)；复现脚本与性能原始证据只留本地。
 
