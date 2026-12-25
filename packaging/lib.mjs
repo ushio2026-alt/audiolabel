@@ -7,7 +7,7 @@ import { toolchainEnv } from "../scripts/toolchain.mjs";
 export const root = fileURLToPath(new URL("../", import.meta.url));
 export const platforms = {
   windows: { host: "win32", targets: ["x86_64-pc-windows-msvc"], bundles: ["nsis"], extensions: [".exe"] },
-  macos: { host: "darwin", targets: ["aarch64-apple-darwin", "x86_64-apple-darwin"], bundles: ["dmg"], extensions: [".dmg"] },
+  macos: { host: "darwin", targets: ["aarch64-apple-darwin", "x86_64-apple-darwin"], bundles: ["app", "dmg"], extensions: [".dmg", ".app.tar.gz"] },
   linux: { host: "linux", targets: ["x86_64-unknown-linux-gnu"], bundles: ["appimage", "deb"], extensions: [".AppImage", ".deb"] },
 };
 
