@@ -55,6 +55,12 @@ export async function packagePlatform(platform) {
     const options = ["--target", target, "--config", config, "--ci"];
     run(process.execPath, ["scripts/desktop.mjs", "build", ...options, "--no-bundle", "--", "--locked"]);
     await bundleWithRetry({ command: process.execPath, args: ["scripts/desktop.mjs", "bundle", ...options, "--bundles", spec.bundles.join(",")], bundleDir, binaryPath: join(process.env.CARGO_TARGET_DIR, target, "release", platform === "windows" ? "AudioLabel.exe" : "AudioLabel") });
+    if (platform === "macos") {
+      // Keep the .app directory as the archive root expected by Tauri's installer.
+      const appDir = join(bundleDir, "macos");
+      run("/usr/bin/tar", ["-czf", join(appDir, `AudioLabel_${version}_${target}.app.tar.gz`), "-C", appDir, "AudioLabel.app"],
+        { env: { ...process.env, COPYFILE_DISABLE: "1" } });
+    }
     const outputDir = join(root, "packaging/out", target);
     const artifacts = await collectArtifacts({ bundleDir, outputDir, extensions: spec.extensions, version, target, sha, dirty, inPlace: inCI });
     if (inCI && process.env.GITHUB_OUTPUT) {

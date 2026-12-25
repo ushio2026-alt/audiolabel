@@ -1,3 +1,4 @@
+import { signUpdates, updateManifest } from "./updater.mjs";
 import { createHash } from "node:crypto";
 import { createReadStream, readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";
@@ -83,6 +84,11 @@ async function main(mode) {
     if (manifest.sha !== sha || manifest.version !== version || manifest.dirty || !releaseTargets.includes(manifest.target)) throw new Error("Installer provenance does not match this release.");
     const expected = new Set([...manifest.assets.map((asset) => asset.name), `SHA256SUMS-${manifest.target}.txt`, `build-info-${manifest.target}.json`]);
     if (paths.length !== expected.size || new Set(paths.map((path) => basename(path))).size !== expected.size || paths.some((path) => !expected.has(basename(path)))) throw new Error("Upload list does not match the artifact manifest.");
+    if (process.env.AUDIOLABEL_UPDATER_PUBLIC_KEY || process.env.TAURI_SIGNING_PRIVATE_KEY) {
+      signUpdates(manifest, paths, process.env.ARTIFACT_MANIFEST);
+    } else {
+      console.warn("::warning::No updater signing keys configured. Only manual installation will be available.");
+    }
     for (const path of paths) {
       const name = basename(path);
       const recorded = manifest.assets.find((asset) => asset.name === name);
@@ -110,7 +116,28 @@ async function main(mode) {
       if (!asset) throw new Error(`Missing manifest for ${target}`);
       manifests.set(target, JSON.parse(await api(`/releases/assets/${asset.id}`, { accept: "application/octet-stream" })));
     }
+    // Retrying after a failed publish can leave the previous draft feed behind.
+    const previous = release.assets.find(asset => asset.name === "latest.json");
+    if (previous) {
+      await api(`/releases/assets/${previous.id}`, { method: "DELETE" });
+      release.assets = release.assets.filter(asset => asset.id !== previous.id);
+    }
     validateReleaseAssets(release, manifests, { version, sha });
+    if (process.env.AUDIOLABEL_UPDATER_PUBLIC_KEY || [...manifests.values()].some(m => m.assets.some(asset => asset.signature))) {
+      const data = updateManifest(manifests, repository, version, release.body);
+      const upload = new URL(release.upload_url.replace(/\{.*$/, ""));
+      if (upload.origin !== "https://uploads.github.com") throw new Error("Unexpected upload host.");
+      upload.searchParams.set("name", "latest.json");
+      const response = await fetch(upload, { method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+        body: data, signal: AbortSignal.timeout(120_000) });
+      if (!response.ok) throw new Error(`Update manifest upload failed: HTTP ${response.status}`);
+      const feed = await response.json();
+      if (feed.size !== Buffer.byteLength(data) || feed.name !== "latest.json" ||
+          (feed.digest && feed.digest !== `sha256:${createHash("sha256").update(data).digest("hex")}`)) {
+        throw new Error("Uploaded update manifest mismatch.");
+      }
+      release.assets.push(feed);
+    }
     await api(`/releases/${release.id}`, { method: "PATCH", body: { draft: false, make_latest: "true" } });
     console.log(`Published AudioLabel ${tag} with ${release.assets.length} verified assets.`);
   }

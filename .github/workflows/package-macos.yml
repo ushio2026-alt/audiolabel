@@ -2,6 +2,11 @@ name: Package macos
 
 on:
   workflow_call:
+    secrets:
+      TAURI_SIGNING_PRIVATE_KEY:
+        required: false
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+        required: false
     inputs:
       source-sha:
         description: Immutable commit that passed all shared checks
@@ -28,6 +33,7 @@ jobs:
           - runner: macos-15-intel
             target: x86_64-apple-darwin
     env:
+      AUDIOLABEL_UPDATER_PUBLIC_KEY: ${{ vars.AUDIOLABEL_UPDATER_PUBLIC_KEY }}
       AUDIOLABEL_COMMON_CHECKS_SHA: ${{ inputs.source-sha }}
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -55,6 +61,8 @@ jobs:
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           ARTIFACT_PATHS: ${{ steps.bundle.outputs.paths }}
           ARTIFACT_MANIFEST: ${{ steps.bundle.outputs.manifest }}
         run: node packaging/release.mjs upload
