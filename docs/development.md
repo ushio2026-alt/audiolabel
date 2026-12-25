@@ -32,6 +32,20 @@ git switch --no-track -c bugfix/playback-device upstream/main
 
 完整命令见 [package.json](../package.json)。请使用测试数据验证写入、迁移和恢复。
 
+## PR 自动检查
+
+[CI 工作流](../.github/workflows/ci.yml) 在面向 `main` 的 PR 和 `main` 更新时运行。向同一 PR 追加提交会取消旧检查。检查使用 Linux 环境，不签名或发布安装包。发布前仍须按目标系统完成原生验证。
+
+| Checks 中的任务 | 范围与复现方式 |
+| --- | --- |
+| `Frontend` | `npm run check:frontend` 运行类型检查、配置校验、前端测试和三平台快捷键构建。 |
+| `Packaging` | `npm run check:packaging` 校验版本、打包脚本和三平台 Tauri 配置，运行打包脚本测试。 |
+| `Rust` | `npm run check:native` 使用锁定的依赖运行 Clippy、工作区测试和文档测试。 |
+| `Gitleaks` | 扫描检出目录和 `HEAD` 可达的提交历史，日志脱敏。见[敏感信息检查](#敏感信息检查)。 |
+| `CodeQL` | 分别扫描 GitHub Actions、JavaScript/TypeScript、Rust 和 C/C++。在 GitHub 的代码扫描页面查看告警。 |
+
+本地执行 `npm run check:common` 可一次运行 Packaging 和 Frontend。修改工作流时，可在仓库根目录运行 [actionlint](https://github.com/rhysd/actionlint)。维护者可在 `main` 的 Ruleset 中按实际任务名选择必需检查，另用代码扫描规则指定 CodeQL 的告警阈值。
+
 ## 线性历史
 
 所有命令及提交均限定在 AudioLabel 仓库内。
@@ -85,7 +99,7 @@ cherry-pick 后重新运行相关检查。后续工作从更新后的 `main` 创
 
 ## 敏感信息检查
 
-提交前检查暂存区，推送前检查分支的完整历史。安装 [Gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1后，在仓库根目录运行以下命令。
+提交前检查暂存区，推送前检查分支的完整历史。安装 [Gitleaks](https://github.com/gitleaks/gitleaks) 8.30.1 后，在仓库根目录运行以下命令。
 
 ```sh
 gitleaks git --staged --redact=100 .

@@ -22,6 +22,7 @@
     "check:rust-static": "node scripts/rust.mjs clippy --workspace --all-targets --locked",
     "check:rust-all": "node scripts/rust.mjs test --workspace --all-targets --locked",
     "check:rust-doc": "node scripts/rust.mjs test --workspace --doc --locked",
+    "check:frontend": "npm run check:types && npm run check:schemas && npm test && npm run check:shortcut-bundles",
     "check:common": "node packaging/check.mjs common",
     "check:native": "node packaging/check.mjs native",
     "package:windows": "node packaging/windows.mjs",

@@ -89,7 +89,7 @@ Clippy 使用仓库当前默认 lint 级别；error 会失败，既有 warning �
 
 ## GitHub Actions
 
-只创建 `.github/workflows/`，不使用 `.github/actions/`：
+[PR 自动检查](../docs/development.md#pr-自动检查)由 `ci.yml` 独立运行，无需签名密钥。以下是 `.github/workflows/` 中的打包与发布流程。
 
 ```text
 package.yml：版本来源校验 → 公共检查（一次）

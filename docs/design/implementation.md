@@ -56,6 +56,12 @@ React 的 `UpdateSession` 管理计时、过期响应、提醒和弹窗状态。
 
 本轮文档检查覆盖仓库内链接与锚点、引用的 npm 脚本、模板 JSON 示例、发行说明中的提交与下载附件。历史版本说明保留当时的功能和限制。Gitleaks 8.30.1 扫描当前工作区、当前分支、远端跟踪分支与标签均无命中。扫描所有本地引用时，旧原型中的同一个第三方 JavaScript 方法名触发两次误报，核对后未发现凭据。外部徽章和 Star History 的显示取决于第三方服务对仓库的可见性。
 
+## PR 自动检查
+
+[CI](../../.github/workflows/ci.yml) 分开运行前端、打包、Rust、Gitleaks 和四种语言类别的 CodeQL 检查。使用 `pull_request` 事件和 GitHub 托管的 Linux 环境，只有 CodeQL 任务声明代码扫描结果写入权限。检查不读取签名密钥，也不运行发布脚本的上传步骤。配置和复现命令见[开发指南](../development.md#pr-自动检查)。
+
+本地 actionlint 1.7.12 校验全部工作流通过。拆分后的 `npm run check:common` 通过 884 项前端测试、47 项打包测试，跳过 1 项 Windows 专用测试。Gitleaks 8.30.1 检查当前分支历史未发现凭据。在线检查以具体提交的 Checks 结果为准，Linux CI 不覆盖其他操作系统的实机安装和音频设备行为。
+
 ## 发布检查与验证边界
 
 应用更新通过 `npm run check:common` 和 `npm run check:native`。101 个前端测试文件共 884 项通过，打包脚本 47 项通过、1 项 Windows 专用检查跳过，类型、配置、三平台快捷键构建及四份工作流 YAML 解析通过。Rust 常规测试 268 项通过、4 项默认忽略。macOS 调试版 `.app` 打包通过，包内 GPLv3 和 Roseus MIT 许可文件与仓库原文逐字节一致。签名脚本使用临时密钥覆盖五个平台与格式组合，正式密钥只用于无执行内容的签名验证样本。
