@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import Ajv from "ajv";
 import { root, run, readVersion } from "./lib.mjs";
 
 process.chdir(root);
@@ -9,6 +8,7 @@ try {
   if (!["common", "native", "scripts"].includes(mode)) throw new Error("Usage: node packaging/check.mjs common|native|scripts");
   readVersion();
   if (mode === "scripts") {
+    const { default: Ajv } = await import("ajv");
     for (const dir of ["packaging", "packaging/tests"]) {
       for (const name of readdirSync(dir).filter((name) => name.endsWith(".mjs"))) run(process.execPath, ["--check", join(dir, name)]);
     }

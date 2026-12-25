@@ -60,7 +60,7 @@ React 的 `UpdateSession` 管理计时、过期响应、提醒和弹窗状态。
 
 [CI](../../.github/workflows/ci.yml) 分开运行前端、打包、Rust、Gitleaks 和四种语言类别的 CodeQL 检查。使用 `pull_request` 事件和 GitHub 托管的 Linux 环境，只有 CodeQL 任务声明代码扫描结果写入权限。检查不读取签名密钥，也不运行发布脚本的上传步骤。配置和复现命令见[开发指南](../development.md#pr-自动检查)。
 
-本地 actionlint 1.7.12 校验全部工作流通过。拆分后的 `npm run check:common` 通过 884 项前端测试、47 项打包测试，跳过 1 项 Windows 专用测试。Gitleaks 8.30.1 检查当前分支历史未发现凭据。在线检查以具体提交的 Checks 结果为准，Linux CI 不覆盖其他操作系统的实机安装和音频设备行为。
+本地 actionlint 1.7.12 校验全部工作流通过。拆分后的 `npm run check:common` 通过 884 项前端测试、47 项打包测试，跳过 1 项 Windows 专用测试。首次 CI 发现原生任务启动时加载了打包校验依赖 Ajv。改为仅在打包检查时加载后，在没有 `node_modules` 的 macOS 源码目录运行 `npm run check:native`，268 项通过、4 项默认忽略。Gitleaks 8.30.1 检查当前分支历史未发现凭据。在线检查以具体提交的 Checks 结果为准，Linux CI 不覆盖其他操作系统的实机安装和音频设备行为。
 
 ## 发布检查与验证边界
 
