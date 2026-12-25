@@ -52,6 +52,13 @@ async function main(mode) {
   const tag = `v${version}`;
   if (GITHUB_ACTIONS !== "true" || ref !== `refs/tags/${tag}` || !/^[a-f0-9]{40}$/.test(sha ?? "")) throw new Error("Release writes require a verified GitHub Actions version tag.");
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository ?? "") || !token) throw new Error("Missing GitHub repository or token.");
+  if (mode !== "prepare") {
+    const config = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
+    const updater = config.plugins?.updater;
+    if (!updater?.requireSignedVersion || !updater.pubkey || updater.pubkey !== process.env.AUDIOLABEL_UPDATER_PUBLIC_KEY?.trim()) {
+      throw new Error("Client update verification key or signed version policy mismatch.");
+    }
+  }
   const base = `https://api.github.com/repos/${repository}`;
   const headers = { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" };
   async function api(path, { method = "GET", body, accept, optional = false } = {}) {
@@ -84,11 +91,7 @@ async function main(mode) {
     if (manifest.sha !== sha || manifest.version !== version || manifest.dirty || !releaseTargets.includes(manifest.target)) throw new Error("Installer provenance does not match this release.");
     const expected = new Set([...manifest.assets.map((asset) => asset.name), `SHA256SUMS-${manifest.target}.txt`, `build-info-${manifest.target}.json`]);
     if (paths.length !== expected.size || new Set(paths.map((path) => basename(path))).size !== expected.size || paths.some((path) => !expected.has(basename(path)))) throw new Error("Upload list does not match the artifact manifest.");
-    if (process.env.AUDIOLABEL_UPDATER_PUBLIC_KEY || process.env.TAURI_SIGNING_PRIVATE_KEY) {
-      signUpdates(manifest, paths, process.env.ARTIFACT_MANIFEST);
-    } else {
-      console.warn("::warning::No updater signing keys configured. Only manual installation will be available.");
-    }
+    signUpdates(manifest, paths, process.env.ARTIFACT_MANIFEST);
     for (const path of paths) {
       const name = basename(path);
       const recorded = manifest.assets.find((asset) => asset.name === name);
@@ -123,21 +126,19 @@ async function main(mode) {
       release.assets = release.assets.filter(asset => asset.id !== previous.id);
     }
     validateReleaseAssets(release, manifests, { version, sha });
-    if (process.env.AUDIOLABEL_UPDATER_PUBLIC_KEY || [...manifests.values()].some(m => m.assets.some(asset => asset.signature))) {
-      const data = updateManifest(manifests, repository, version, release.body);
-      const upload = new URL(release.upload_url.replace(/\{.*$/, ""));
-      if (upload.origin !== "https://uploads.github.com") throw new Error("Unexpected upload host.");
-      upload.searchParams.set("name", "latest.json");
-      const response = await fetch(upload, { method: "POST", headers: { ...headers, "Content-Type": "application/json" },
-        body: data, signal: AbortSignal.timeout(120_000) });
-      if (!response.ok) throw new Error(`Update manifest upload failed: HTTP ${response.status}`);
-      const feed = await response.json();
-      if (feed.size !== Buffer.byteLength(data) || feed.name !== "latest.json" ||
-          (feed.digest && feed.digest !== `sha256:${createHash("sha256").update(data).digest("hex")}`)) {
-        throw new Error("Uploaded update manifest mismatch.");
-      }
-      release.assets.push(feed);
+    const data = updateManifest(manifests, repository, version, release.body);
+    const upload = new URL(release.upload_url.replace(/\{.*$/, ""));
+    if (upload.origin !== "https://uploads.github.com") throw new Error("Unexpected upload host.");
+    upload.searchParams.set("name", "latest.json");
+    const response = await fetch(upload, { method: "POST", headers: { ...headers, "Content-Type": "application/json" },
+      body: data, signal: AbortSignal.timeout(120_000) });
+    if (!response.ok) throw new Error(`Update manifest upload failed: HTTP ${response.status}`);
+    const feed = await response.json();
+    if (feed.size !== Buffer.byteLength(data) || feed.name !== "latest.json" ||
+        (feed.digest && feed.digest !== `sha256:${createHash("sha256").update(data).digest("hex")}`)) {
+      throw new Error("Uploaded update manifest mismatch.");
     }
+    release.assets.push(feed);
     await api(`/releases/${release.id}`, { method: "PATCH", body: { draft: false, make_latest: "true" } });
     console.log(`Published AudioLabel ${tag} with ${release.assets.length} verified assets.`);
   }

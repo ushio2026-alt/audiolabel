@@ -140,19 +140,19 @@ Windows 当前未配置可信发行者签名，macOS 使用 ad-hoc 签名且未�
 
 ## 应用内更新
 
-发布前按 [Tauri 更新签名指南](https://v2.tauri.app/plugin/updater/) 在受限目录生成一对长期使用的专用密钥。使用项目锁定的 CLI 运行 `npm run tauri -- signer generate -w <仓库外的私钥路径>`，按提示设置密码。请加密备份密钥与密码。丢失私钥后，已安装的客户端无法信任另一对密钥签发的新包。不要把密钥内容写进工作流、提交、构建日志或发布附件。
+本仓库已经在 `src-tauri/tauri.conf.json` 中固定更新公钥。发布时沿用原密钥。独立发行的分支首次配置时，按 [Tauri 更新签名指南](https://v2.tauri.app/plugin/updater/) 在受限目录生成一对长期使用的专用密钥。使用项目锁定的 CLI 运行 `npm run tauri -- signer generate -w <仓库外的私钥路径>`，按提示设置密码。请加密备份密钥与密码。丢失私钥后，已安装的客户端无法信任另一对密钥签发的新包。不要把私钥或密码写进工作流、提交、构建日志或发布附件。
 
 在仓库 **Settings → Secrets and variables → Actions** 下设置以下项目。详见 [GitHub Actions Secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)。
 
 | 名称 | 存储位置 | 用途 |
 | --- | --- | --- |
-| `AUDIOLABEL_UPDATER_PUBLIC_KEY` | Variables | `.pub` 文件的完整内容。Rust 编译时内置到各平台客户端。 |
-| `TAURI_SIGNING_PRIVATE_KEY` | Secrets | 私钥文件的完整内容。仅在版本标签的签名上传步骤中注入。 |
-| `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Secrets | 解锁签名私钥。 |
+| `AUDIOLABEL_UPDATER_PUBLIC_KEY` | Variables | `.pub` 文件的完整内容，必须与客户端配置中的 `plugins.updater.pubkey` 一致。 |
+| `AUDIOLABEL_SIGNING_PRIVATE_KEY` | Secrets | 私钥文件的完整内容。仅在版本标签的签名上传步骤中注入。 |
+| `AUDIOLABEL_SIGNING_PRIVATE_KEY_PASSWORD` | Secrets | 解锁签名私钥。 |
 
-限制对发布标签、工作流及打包脚本的写权限。能修改并运行受信任工作流的人可能访问其引用的 Secret。普通检查和手动打包无需私钥。未经配置的本地构建只能检查更新。首个内置公钥的版本需要用户手动安装。
+限制对发布标签、工作流及打包脚本的写权限。能修改并运行受信任工作流的人可能访问其引用的 Secret。普通检查和手动打包无需私钥。调试构建只能检查更新。首个内置公钥的版本需要用户手动安装。
 
-标签上传使用 `tauri signer sign --app-version` 绑定版本，签名写入对应的 `build-info-<target>.json`。Windows 使用 NSIS，Linux 分别签署 AppImage 和 DEB，macOS 在 DMG 外额外生成以 AudioLabel.app 为根的分架构 .app.tar.gz。四个目标完成后生成一个包含五项平台映射、版本和双语发行说明的 `latest.json`，校验上传结果后公开 Release。同时未设置公私钥时，工作流发出警告并保留手动安装包发布，不生成更新清单。仅有一把密钥、缺少平台签名或版本不匹配会停止发布。
+标签上传使用 `tauri signer sign --app-version` 绑定版本，签名写入对应的 `build-info-<target>.json`。Windows 使用 NSIS，Linux 分别签署 AppImage 和 DEB，macOS 在 DMG 外额外生成以 AudioLabel.app 为根的分架构 .app.tar.gz。四个目标完成后生成一个包含五项平台映射、版本和双语发行说明的 `latest.json`，校验上传结果后公开 Release。缺少签名配置、客户端公钥不一致、缺少平台签名或版本不匹配都会停止发布。
 
 默认源通过 GitHub 最新稳定版 API 读取版本。匿名请求不可用时，通过本机已登录的 GitHub CLI 读取固定仓库中的发行元数据和资产。仅支持标准安装位置。自定义更新源填入 HTTPS 清单的完整 URL，不含用户名、密码、查询参数或片段。可将 `latest.json` 与更新包放到同一站点，调整清单中的下载地址并保留版本和签名。也可保留公开的官方 GitHub Release 下载地址。自定义源不会收到 GitHub 登录信息。
 
