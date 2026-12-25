@@ -40,6 +40,12 @@ export function notify(kind: NoticeKind, message: string, id = message) {
     }),
   });
 }
+export function dismissNotice(id: string) {
+  const notice = active.get(id);
+  if (!notice) return;
+  active.delete(id);
+  toast.dismiss(notice.toastId);
+}
 export function useNotice(
   message: string | undefined,
   kind: NoticeKind,

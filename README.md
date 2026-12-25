@@ -23,6 +23,12 @@
 
 Windows 缺少 WebView2 时安装器会联网安装；macOS 使用 ad-hoc 签名，尚无 Developer ID 公证，Windows 尚无可信发行者签名。Linux 构建基线为 Ubuntu 22.04，AppImage 可能需要执行 `chmod +x`。升级前保存工作并退出应用，保留用户数据；安装和打包细节见[构建说明](packaging/README.md)。
 
+### 应用更新
+
+桌面应用默认在启动时和运行期间每 6 小时检查一次 [GitHub Releases](https://github.com/ushio2026-alt/audiolabel/releases)。在「设置菜单 → 检查更新」手动检查，或在「设置 → 关于 AudioLabel → 软件更新」调整检查时间和默认更新源。私有发行版需要本机 [GitHub CLI](https://cli.github.com/) 已登录有权读取仓库的账号。自定义 HTTPS 清单的要求见[更新发布说明](packaging/README.md#应用内更新)。
+
+发现新版本后，点击标题栏搜索按钮左侧的更新图标查看发行说明。选择「稍后」保留入口，「跳过此版本」停止该版本的自动提醒。手动检查可以再次查看已跳过的版本。只有点击「安装并重启」才下载更新包并验签。旧版客户端需要先手动安装首个支持更新的正式版。
+
 ## 功能
 
 - [x] **文件工作区**：导入 WAV 文件、目录或拖放；独立工作区标签；搜索、状态与标注修改日期筛选；最近访问和最近标注定位。筛选保留原列表序号。

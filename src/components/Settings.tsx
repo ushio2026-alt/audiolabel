@@ -29,6 +29,7 @@ import { useTheme } from "../features/settings/use-theme";
 import { MarkerIconEditor, StatusIconEditor } from "../features/settings/StatusIconEditor";
 import { statusIconSize, statusIconSizes } from "../features/workbench/file-status";
 import { ThemeChoices } from "../features/settings/ThemeChoices";
+import { defaultUpdates, validFeed, type UpdatePreferences } from "../features/updates/update-session";
 import { AboutAudioLabel } from "../features/settings/AboutAudioLabel";
 import { DrawingViewSelect } from "../features/timeline/DrawingViewSelect";
 import { defaultCheckOptions, maxCheckIssues } from "../features/checks/checks-session";
@@ -71,8 +72,10 @@ export function Settings({
   onOpenChange,
   boot,
   onSave,
+  onCheckUpdates,
   initialPage = "general",
 }: {
+  onCheckUpdates?: (prefs: UpdatePreferences) => void;
   initialPage?: SettingsPage;
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -163,7 +166,15 @@ export function Settings({
   const searching = !!query.trim();
   const changeEditor = (patch: Partial<NonNullable<AppConfig["editor"]>>) =>
     setDraft((d) => ({ ...d, editor: { ...editorDefaults(d), ...patch } }));
-  const save = async () => {
+  const updates = draft.updates ?? defaultUpdates;
+  const changed = open && page === "about" && (language !== getLocale() || JSON.stringify(draft) !== JSON.stringify(boot.config));
+  const changeUpdates = (patch: Partial<UpdatePreferences>) =>
+    setDraft(current => ({ ...current, updates: { ...updates, ...patch } }));
+  const save = async (check = false) => {
+    if (updates.source === "custom" && !validFeed(updates.customUrl)) {
+      setError(t("请填写不含凭据、查询参数或片段的 HTTPS 更新清单地址。"));
+      return;
+    }
     if (conflict) {
       setError(conflict);
       return;
@@ -179,6 +190,7 @@ export function Settings({
       if (result.ok) {
         setLocale(language);
         onOpenChange(false);
+        if (check) onCheckUpdates?.(updates);
       } else setError(result.error.message);
     } finally {
       setSaving(false);
@@ -284,6 +296,19 @@ export function Settings({
     />
   );
   const controls: Record<SettingId, ReactNode> = {
+    checkUpdates: <Button variant="outline" disabled={!onCheckUpdates || autoSaving || exporting || saving} onClick={() => {
+      if (changed) void save(true);
+      else { onOpenChange(false); onCheckUpdates?.(updates); }
+    }}>{changed ? t("保存并检查更新") : t("立即检查")}</Button>,
+    updateSource: select("更新源", updates.source, [["github", "GitHub Releases"], ["custom", "自定义"]],
+      source => changeUpdates({ source: source === "custom" ? "custom" : "github",
+        customUrl: validFeed(updates.customUrl) ? updates.customUrl : "" })),
+    updateUrl: <Input aria-label={t("自定义更新清单地址")} placeholder="https://example.org/latest.json"
+      value={updates.customUrl} maxLength={2048} onChange={e => changeUpdates({ customUrl: e.target.value })} />,
+    checkOnStartup: <Switch label={t("启动时检查更新")} checked={updates.startup} onChange={startup => changeUpdates({ startup })} />,
+    updateInterval: select("定时检查更新", updates.intervalHours,
+      [[0, "关闭"], ...[1, 6, 12, 24].map(n => [n, t("每 {0} 小时", [n])] as const)],
+      value => changeUpdates({ intervalHours: Number(value) })),
     appInfo: <AboutAudioLabel platform={boot.platform} architecture={boot.architecture} debugBuild={boot.debugBuild} />,
     appearanceProfile: select(
       "编辑主题",
@@ -816,7 +841,7 @@ export function Settings({
                   >
                     <span>
                       <span>{t(label)}</span>
-                      <small>{t(pageLabels[targetPage])}{settingPrerequisite(id, draft) && ` · ${t((id === "annotationCountMode" || id === "annotationCountFormat") ? "先开启左右条数提示" : id === "autoSelectOrdinal" ? "先开启自动选中标注" : "先开启对应网格线")}`}</small>
+                      <small>{t(pageLabels[targetPage])}{settingPrerequisite(id, draft) && ` · ${t(id === "updateUrl" ? "先选择自定义更新源" : (id === "annotationCountMode" || id === "annotationCountFormat") ? "先开启左右条数提示" : id === "autoSelectOrdinal" ? "先开启自动选中标注" : "先开启对应网格线")}`}</small>
                     </span>
                     <ArrowRight size={16} aria-hidden="true" />
                   </Button>
@@ -848,12 +873,13 @@ export function Settings({
                         data-setting={id}
                         data-search-focus={focusedSetting === id || undefined}
                         tabIndex={-1}
-                        className={`settings-field ${["bindings", "paths", "annotationReadLocations", "annotationDirectory", "annotationExportDirectory", "appearancePreview", "fileStatusIcons", "markerIcon", "theme", "appInfo"].includes(id) ? "settings-field-wide" : ""}`}
+                        className={`settings-field ${["bindings", "paths", "annotationReadLocations", "annotationDirectory", "annotationExportDirectory", "appearancePreview", "fileStatusIcons", "markerIcon", "theme", "appInfo", "updateUrl"].includes(id) ? "settings-field-wide" : ""}`}
                         aria-label={t(label)}
                       >
                         {id !== "bindings" && id !== "theme" && id !== "appInfo" && (
                           <div className="settings-field-label">
                             {t(label)}
+                            {id === "checkUpdates" && <p className="setting-hint">{t("自动检查只提醒，安装前会验证更新包签名。")}</p>}
                             {id === "selectionArrowKeys" && <p className="setting-hint">{t("← / → 调整起点，Shift + ← / → 调整终点。无选区或关闭时，左右键移动播放头。聚焦抓手后，Shift 加速 10 倍。")}</p>}
                             {id === "wheelZoom" && <p className="setting-hint">{t("以鼠标所在时间为中心缩放；触摸板捏合缩放，横向滑动平移，纵向滑动浏览通道。Shift + 滚轮平移。")}</p>}
                             {id === "analysisThreads" && <p className="setting-hint">{t("0 为自动（本机 {0}）；1 为单线程。最多 16 且不超过本机逻辑核心数。增加线程可加速首次 FFT，同时增加 CPU、内存及磁盘占用；保存后下次分析生效。", [Math.max(1, Math.min(4, capabilities.logicalProcessors - 2))])}</p>}

@@ -83,6 +83,7 @@ export type QuickAnnotation = {
   fieldIdentities?: Record<string, string>;
 };
 export type AppConfig = {
+  updates?: import("../features/updates/update-session").UpdatePreferences;
   quickAnnotations?: QuickAnnotation[];
   fileStatusIcons?: import("../features/workbench/FileStatusIcon").FileStatusIcons;
   fileStatusIconSize?: number;

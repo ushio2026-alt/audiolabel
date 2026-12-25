@@ -19,6 +19,12 @@ Download published installers from [GitHub Releases](https://github.com/ushio202
 
 Windows downloads WebView2 if needed. Windows packages are not publisher-signed; macOS uses ad-hoc signing without Developer ID notarization. Linux uses an Ubuntu 22.04 build baseline; AppImages may need `chmod +x`. Save work and close the app before upgrading, retaining user data. See [packaging](packaging/README.md).
 
+### App updates
+
+The desktop app checks [GitHub Releases](https://github.com/ushio2026-alt/audiolabel/releases) at startup and every six hours by default. Use **Settings menu → Check for updates** to check manually. Change the schedule and source under **Settings → About AudioLabel → Software update**. Private releases require [GitHub CLI](https://cli.github.com/) signed in with repository access.
+
+Select the update icon before Search to read the release notes. **Later** keeps the icon available. **Skip this version** suppresses automatic reminders for that release. Manual checks still show skipped versions. Only **Install and restart** downloads and verifies the package. Install the first updater-enabled release manually.
+
 ## Features
 
 - [x] **Workspaces**: WAV files, folders and drag-and-drop; isolated tabs; search, status and annotation modification-date filters; recent sources and last-annotated navigation. Filtering preserves original list numbers.

@@ -1,3 +1,6 @@
+import { UpdateDialog } from "./features/updates/UpdateDialog";
+import { defaultUpdates, UpdateSession } from "./features/updates/update-session";
+import { automaticUpdates, updateClient } from "./features/updates/update-client";
 import { displayPath, numberedFileName } from "./lib/path-display";
 import { AnnotationTimingBar } from "./features/workbench/AnnotationTimingBar";
 import { WorkspaceImportProgress } from "./features/workbench/WorkspaceImportProgress";
@@ -92,7 +95,7 @@ import { Tabs, TabsContent } from "./components/ui/tabs";
 import { AlertDialog, AlertDialogCancel } from "./components/ui/alert-dialog";
 import { Toaster } from "./components/ui/sonner";
 import { Spinner } from "./components/ui/spinner";
-import { notify, useNotice } from "./features/notifications/notifications";
+import { dismissNotice, notify, useNotice } from "./features/notifications/notifications";
 import { Settings } from "./components/Settings";
 import { AnnotationSession } from "./features/session/annotation-session";
 import { AnnotationExportSession } from "./features/annotation-export/export-session";
@@ -206,7 +209,7 @@ export default function App() {
   const [templatesOpen,setTemplatesOpen]=useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
-  const [settingsPage, setSettingsPage] = useState<"general" | "audio">("general");
+  const [settingsPage, setSettingsPage] = useState<"general" | "audio" | "about">("general");
   const [settings, setSettings] = useState(false),
     [search, setSearch] = useState(false),
     [deleteConfirm, setDeleteConfirm] = useState(false);
@@ -375,7 +378,21 @@ export default function App() {
     onRemove: (file, neighborId) => workspace.removeFile(tabId, file.id, neighborId),
     onChange: value => workspace.updateTab(value),
   }) : undefined, [locale, navigateFile, tabId, workspace]);
-  const shortcutModal = search || settings || templatesOpen || previewOpen || deleteConfirm || closePomodoroIds.length > 0 || closingRightPages;
+  const [updates] = useState(() => new UpdateSession(updateClient, version =>
+    notify("info", t("发现新版本 {0}，点击标题栏的更新按钮查看详情。", [`v${version}`]), "app-update"), automaticUpdates));
+  const updateOpen = useSyncExternalStore(updates.subscribe, () => updates.getSnapshot().open);
+  useEffect(() => { if (updateOpen) dismissNotice("app-update"); }, [updateOpen]);
+  const updateBadge = useSyncExternalStore(updates.subscribe, () => updates.getSnapshot().badge);
+  const installing = useSyncExternalStore(updates.subscribe, () => updates.getSnapshot().phase === "installing");
+  const updatePrefs = boot?.config.updates ?? defaultUpdates;
+  const started = useRef(false);
+  useEffect(() => {
+    if (!boot) return;
+    updates.configure(updatePrefs, !started.current);
+    started.current = true;
+  }, [!!boot, updates, updatePrefs]);
+  useEffect(() => () => { started.current = false; updates.dispose(); }, [updates]);
+  const shortcutModal = updateOpen || search || settings || templatesOpen || previewOpen || deleteConfirm || closePomodoroIds.length > 0 || closingRightPages;
   useEffect(() => {
     if (!fileShortcutTarget || work.busy || state.phase === "loading") return;
     if (requestedPlayback.current && !timelineLocked && !shortcutModal && !work.error &&
@@ -525,7 +542,7 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
   useEffect(() => {
-    const pending = !!draft || state.phase === "saving";
+    const pending = installing || !!draft || state.phase === "saving";
     const before = (e: BeforeUnloadEvent) => {
       if (pending) {
         e.preventDefault();
@@ -540,7 +557,7 @@ export default function App() {
         .onCloseRequested((e) => {
           if (pending) {
             e.preventDefault();
-            setPickerError(t("请先保存或放弃当前标注编辑，再关闭窗口。"));
+            setPickerError(installing ? t("正在安装更新，请勿关闭窗口。") : t("请先保存或放弃当前标注编辑，再关闭窗口。"));
           }
         })
         .then((fn) => {
@@ -553,7 +570,7 @@ export default function App() {
       cleanup?.();
       window.removeEventListener("beforeunload", before);
     };
-  }, [draft, state.phase]);
+  }, [draft, state.phase, installing]);
   const neighbor = navigation?.tabId === tab?.id ? navigation?.neighbor : undefined;
   const previousFile = neighbor?.(active?.id, -1);
   const nextFile = neighbor?.(active?.id, 1);
@@ -1190,6 +1207,7 @@ export default function App() {
       <TooltipProvider delayDuration={300}>
         <div className="app-shell">
           <TitleBar
+            update={updateBadge && { version: updateBadge.version, open: updates.show }}
             platform={boot.platform ?? "browser"}
             menus={modalMenus}
             theme={theme}
@@ -1275,6 +1293,10 @@ export default function App() {
                     id: "right",
                     label: right ? t("关闭扩展侧栏") : t("显示扩展侧栏"),
                     action: () => setRight((v) => !v),
+                  },
+                  {
+                    label: t("检查更新"),
+                    action: () => void updates.manual(),
                   },
                   {
                     label: t("恢复默认布局"),
@@ -1913,7 +1935,15 @@ export default function App() {
             onSave={(value) => workspace.configure(value)}
             onUse={(preset) => session.beginQuickAnnotation(preset)} onClose={() => setQuickOpen(false)}
           />}
+          <UpdateDialog session={updates} customUrl={updatePrefs.customUrl}
+            configure={() => { setSettingsPage("about"); setSettings(true); }}
+            blocked={locked || exportingAnnotations || quickOpen || !!boot.migrationRecovery || savingPreference}
+            saveSkip={async skippedVersion => {
+              const config = session.getSnapshot().boot!.config;
+              return (await workspace.configure({ ...config, updates: { ...updatePrefs, skippedVersion } })).ok;
+            }} />
           <Settings
+            onCheckUpdates={prefs => { updates.configure(prefs, false); void updates.manual(); }}
             open={settings && !savingPreference}
             onOpenChange={(open) => { setSettings(open); if (!open) setSettingsPage("general"); }}
             initialPage={settingsPage}
