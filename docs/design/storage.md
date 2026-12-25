@@ -33,7 +33,7 @@ Linux 遵循 `XDG_CONFIG_HOME` / `XDG_DATA_HOME` 覆盖。目录来自 Tauri 的
 
 `settings.json` 的 `updates` 字段记录默认源、自定义清单地址、启动检查、定时间隔和跳过的版本。旧配置缺省时使用 [默认设置](../../config/defaults.json)。语言偏好与统计方案分别保存在 WebView 的本地存储中。
 
-更新检查向 GitHub Releases 或指定的 HTTPS 清单地址请求发行信息，不上传 WAV、标注或工作区路径。私有发行版通过本机 GitHub CLI 访问。自定义地址不能包含用户名、密码、查询参数或片段。签名私钥与密码不随客户端分发。详见[更新签名](../../packaging/README.md#应用内更新)。
+更新检查向 GitHub Releases 或指定的 HTTPS 清单地址请求发行信息，不上传 WAV、标注或工作区路径。默认源使用匿名 HTTPS 请求，不读取本机 GitHub 凭据。自定义地址不能包含用户名、密码、查询参数或片段。签名私钥与密码不随客户端分发。详见[更新签名](../../packaging/README.md#应用内更新)。
 
 分享诊断资料前，请检查日志、截图和历史记录中的路径、标注摘要及自定义地址。不要公开用户配置目录或索引数据库。
 

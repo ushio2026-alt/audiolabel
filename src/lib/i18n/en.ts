@@ -1,5 +1,4 @@
 export const english: Record<string, string> = {
-  "无法访问私有发行版。请安装 GitHub CLI 并用有仓库权限的账号登录，或切换更新源。": "Cannot access private releases. Install GitHub CLI and sign in with repository access, or change sources.",
   "先选择自定义更新源": "Select the custom update source first",
   "检查更新": "Check for updates",
   "立即检查": "Check now",

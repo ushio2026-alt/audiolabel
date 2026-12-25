@@ -21,7 +21,7 @@ AudioLabel 是一款本地音频标注工具，适合整理唤醒词、语音片
 
 ## 下载
 
-打开 [GitHub Releases 最新正式版](https://github.com/ushio2026-alt/audiolabel/releases/latest)，在 **Assets** 中选择安装包。私有仓库需要登录有访问权限的 GitHub 账号。
+打开 [GitHub Releases 最新正式版](https://github.com/ushio2026-alt/audiolabel/releases/latest)，在 **Assets** 中选择安装包。
 
 | 系统 | 选择的文件 | 安装提示 |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ AudioLabel 是一款本地音频标注工具，适合整理唤醒词、语音片
 
 - 点击左下角「设置菜单 → 检查更新」。默认启动时及每 6 小时检查一次，检查只提醒，点击「安装并重启」才下载并验证签名。
 - 有新版本时，从标题栏搜索按钮左侧打开更新说明。「稍后」保留入口，「跳过此版本」关闭该版提醒，手动检查仍可查看。
-- 在「设置 → 关于 AudioLabel → 软件更新」关闭自动检查、修改间隔或配置[自定义 HTTPS 更新源](packaging/README.md#应用内更新)。默认源为 GitHub Releases，读取私有发行版需在本机用 [GitHub CLI](https://cli.github.com/) 登录有权限的账号。
+- 在「设置 → 关于 AudioLabel → 软件更新」关闭自动检查、修改间隔或配置[自定义 HTTPS 更新源](packaging/README.md#应用内更新)。默认更新源为公开的 GitHub Releases，无需登录 GitHub 或安装 GitHub CLI。
 
 ## 开发与贡献
 
