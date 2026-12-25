@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod updates;
 mod file_actions;
 mod fonts;
 mod native_menu;
@@ -966,6 +967,9 @@ async fn save_configuration(state: tauri::State<'_, State>, value: Value) -> Res
     let groups = (state.catalog_tasks.clone(), state.check_tasks.clone(), state.repair_preflight_tasks.clone());
     job(&state, "save_configuration", move |r| {
         config::validate_config(&value)?;
+        if !updates::valid_preferences(&value) {
+            return Err(AppError::new("InvalidConfiguration", "请填写不含凭据、查询参数或片段的 HTTPS 更新清单地址。"));
+        }
         let policy = config::IoCapabilities::detect();
         policy.validate(&value)?;
         let limits = policy.resolve(&value)?;
@@ -1222,6 +1226,7 @@ fn main() {
             }
         })
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             #[cfg(target_os = "macos")]
             if let Some(window) = app.get_webview_window("main") {
@@ -1343,6 +1348,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            updates::check_app_update,
+            updates::install_app_update,
             update_native_menu,
             clear_native_menu,
             bootstrap,
