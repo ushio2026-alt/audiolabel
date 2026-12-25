@@ -3,9 +3,9 @@ name: Package windows
 on:
   workflow_call:
     secrets:
-      TAURI_SIGNING_PRIVATE_KEY:
+      AUDIOLABEL_SIGNING_PRIVATE_KEY:
         required: false
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD:
+      AUDIOLABEL_SIGNING_PRIVATE_KEY_PASSWORD:
         required: false
     inputs:
       source-sha:
@@ -59,8 +59,8 @@ jobs:
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          AUDIOLABEL_SIGNING_PRIVATE_KEY: ${{ secrets.AUDIOLABEL_SIGNING_PRIVATE_KEY }}
+          AUDIOLABEL_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.AUDIOLABEL_SIGNING_PRIVATE_KEY_PASSWORD }}
           ARTIFACT_PATHS: ${{ steps.bundle.outputs.paths }}
           ARTIFACT_MANIFEST: ${{ steps.bundle.outputs.manifest }}
         run: node packaging/release.mjs upload

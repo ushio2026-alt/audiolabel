@@ -55,8 +55,8 @@ jobs:
       contents: write
     uses: ./.github/workflows/package-windows.yml
     secrets:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      AUDIOLABEL_SIGNING_PRIVATE_KEY: ${{ secrets.AUDIOLABEL_SIGNING_PRIVATE_KEY }}
+      AUDIOLABEL_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.AUDIOLABEL_SIGNING_PRIVATE_KEY_PASSWORD }}
     with:
       source-sha: ${{ needs.common.outputs.sha }}
       version: ${{ needs.common.outputs.version }}
@@ -68,8 +68,8 @@ jobs:
       contents: write
     uses: ./.github/workflows/package-macos.yml
     secrets:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      AUDIOLABEL_SIGNING_PRIVATE_KEY: ${{ secrets.AUDIOLABEL_SIGNING_PRIVATE_KEY }}
+      AUDIOLABEL_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.AUDIOLABEL_SIGNING_PRIVATE_KEY_PASSWORD }}
     with:
       source-sha: ${{ needs.common.outputs.sha }}
       version: ${{ needs.common.outputs.version }}
@@ -81,8 +81,8 @@ jobs:
       contents: write
     uses: ./.github/workflows/package-linux.yml
     secrets:
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      AUDIOLABEL_SIGNING_PRIVATE_KEY: ${{ secrets.AUDIOLABEL_SIGNING_PRIVATE_KEY }}
+      AUDIOLABEL_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.AUDIOLABEL_SIGNING_PRIVATE_KEY_PASSWORD }}
     with:
       source-sha: ${{ needs.common.outputs.sha }}
       version: ${{ needs.common.outputs.version }}
