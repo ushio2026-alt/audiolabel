@@ -1,81 +1,81 @@
-<p align="center"><img src="src-tauri/icons/icon.png" alt="AudioLabel" width="112" /></p>
+<p align="center"><img src="src-tauri/icons/icon.png" alt="AudioLabel" width="88" /></p>
 <h1 align="center">AudioLabel</h1>
-<p align="center">本地音频标注工作台 · 浏览、精听、标注、检查与统计</p>
+<p align="center">在波形上框选、试听和标注 WAV，原始音频保持只读。</p>
 <p align="center">
   <a href="https://github.com/ushio2026-alt/audiolabel/releases"><img src="https://img.shields.io/github/v/release/ushio2026-alt/audiolabel?style=flat-square" alt="Release" /></a>
   <img src="https://img.shields.io/badge/Windows%20%7C%20macOS%20%7C%20Linux-Tauri%202-24c8db?style=flat-square" alt="Desktop platforms" />
   <a href="https://github.com/ushio2026-alt/audiolabel/stargazers"><img src="https://img.shields.io/github/stars/ushio2026-alt/audiolabel?style=flat-square" alt="Stars" /></a>
 </p>
 <p align="center"><b>简体中文</b> · <a href="README_EN.md">English</a></p>
-<p align="center"><a href="#下载">下载</a> · <a href="#功能">功能</a> · <a href="#开始使用">开始使用</a> · <a href="#开发与构建">开发与构建</a> · <a href="#文档">文档</a></p>
+<p align="center">
+  <a href="https://github.com/ushio2026-alt/audiolabel/releases/latest"><strong>下载最新版</strong></a> ·
+  <a href="#第一条标注">快速上手</a> ·
+  <a href="#工作区">工作区</a> ·
+  <a href="#开发与贡献">开发与贡献</a> ·
+  <a href="https://github.com/ushio2026-alt/audiolabel/issues/new/choose">反馈问题</a>
+</p>
 
-使用 React、TypeScript 与 Rust / Tauri 开发。音频解码、分析和标注保存均在本机执行；原音频只读，标注独立存储。以下说明对应当前源码，已发布安装包的功能以对应版本发行说明为准。
+![深色工作台。左侧为 WAV 清单，中央选中「你好小星」所在的波形区段，下方有两条标注，右侧按标注词统计。](docs/assets/screenshots/workspace-zh.png)
+
+AudioLabel 是一款本地音频标注工具，适合整理唤醒词、语音片段等带时间边界的数据。你可以在同一工作区反复试听一句话，记录说话人和声音环境，再从统计图回到对应文件核查。音频解码、分析和标注保存均在本机完成。
 
 ## 下载
 
-前往 [GitHub Releases](https://github.com/ushio2026-alt/audiolabel/releases) 下载已发布的安装包。草稿版本和失败的构建不代表可用发行版。
+打开 [GitHub Releases 最新正式版](https://github.com/ushio2026-alt/audiolabel/releases/latest)，在 **Assets** 中选择安装包。私有仓库需要登录有访问权限的 GitHub 账号。
 
-| 平台 | 架构 | 文件 |
+| 系统 | 选择的文件 | 安装提示 |
 | --- | --- | --- |
-| Windows | x64 | `.exe`（NSIS） |
-| macOS | Apple Silicon / Intel | 分别构建的 `.dmg` |
-| Linux | x64 | `.AppImage` / `.deb` |
+| Windows x64 | `*_x64-setup.exe` | 运行安装向导。缺少 WebView2 时需要联网下载。 |
+| macOS Apple Silicon | `*_aarch64.dmg` | 打开磁盘映像，将 AudioLabel 拖入「应用程序」。 |
+| macOS Intel | `*_x64.dmg` | 使用 Intel 构建。 |
+| Linux x86_64 | `*_amd64.AppImage` 或 `*_amd64.deb` | AppImage 需要执行权限。Debian / Ubuntu 可选 DEB。 |
 
-Windows 缺少 WebView2 时安装器会联网安装；macOS 使用 ad-hoc 签名，尚无 Developer ID 公证，Windows 尚无可信发行者签名。Linux 构建基线为 Ubuntu 22.04，AppImage 可能需要执行 `chmod +x`。升级前保存工作并退出应用，保留用户数据；安装和打包细节见[构建说明](packaging/README.md)。
+每个平台都有对应的 `SHA256SUMS-<target>.txt`。Windows 安装包尚无可信发行者签名，macOS 使用 ad-hoc 签名，尚未公证。详见[安装与构建说明](packaging/README.md)。
 
-### 应用更新
+## 第一条标注
 
-桌面应用默认在启动时和运行期间每 6 小时检查一次 [GitHub Releases](https://github.com/ushio2026-alt/audiolabel/releases)。在「设置菜单 → 检查更新」手动检查，或在「设置 → 关于 AudioLabel → 软件更新」调整检查时间和默认更新源。私有发行版需要本机 [GitHub CLI](https://cli.github.com/) 已登录有权读取仓库的账号。自定义 HTTPS 清单的要求见[更新发布说明](packaging/README.md#应用内更新)。
+1. **打开音频。** 选择「文件 → 打开 WAV 文件…」，或把目录拖入左侧文件栏。
+2. **应用模板。** 点击底部标注表的「选择模板」，选中「唤醒词标注」，点击「应用到工作区」。同一批录音可共用一个模板修订。
+3. **框选并试听。** 在波形上拖出一段时间，按 <kbd>Space</kbd> 试听。默认用 <kbd>←</kbd> / <kbd>→</kbd> 微调起点，按住 <kbd>Shift</kbd> 调整终点。
+4. **填写并保存。** 按 <kbd>B</kbd> 或点「添加」，填入标注词、说话人和声音环境，点击「保存标注」。选中已有记录后按 <kbd>E</kbd> 可再次编辑。
 
-发现新版本后，点击标题栏搜索按钮左侧的更新图标查看发行说明。选择「稍后」保留入口，「跳过此版本」停止该版本的自动提醒。手动检查可以再次查看已跳过的版本。只有点击「安装并重启」才下载更新包并验签。旧版客户端需要先手动安装首个支持更新的正式版。
+<p align="center"><img src="docs/assets/screenshots/annotation-zh.png" width="440" alt="浅色主题的标注表单，起点 1.21 秒，终点 2.87 秒，标注词为你好小星" /></p>
 
-## 功能
+图中「你好小星」从 **1.210 秒**到 **2.870 秒**，时长 **1.660 秒**。桌面版默认把这条记录写入 `wakeword_001.wav` 旁的 `wakeword_001.txt`，内容为带表头的 UTF-8 TSV。截图使用浏览器演示工作区和虚构标注，演示数据只保留在当前页面。
 
-- [x] **文件工作区**：导入 WAV 文件、目录或拖放；独立工作区标签；搜索、状态与标注修改日期筛选；最近访问和最近标注定位。筛选保留原列表序号。
-- [x] **多通道绘制**：波形、频谱、多视图；通道排序和独立视图；鼠标滚轮、组合键滚轮及触摸板捏合缩放；触摸板平移、纵向浏览与选区聚焦。
-- [x] **精听**：原生播放、输出设备选择、通道选择与 Solo / Mute、增益、声像、速度、循环和边界试听。
-- [x] **模板标注**：单／多通道新增、编辑、删除、撤销和重做；模板字段、分组、默认值、实时预览、修订、JSON 导入导出和快捷标注。
-- [x] **标注存储**：TXT / TSV、CSV、JSON；多个有序读取位置和读取深度；独立保存目录与可选父目录层级；未知列和旧空值保真、外部冲突检测与原子保存。
-- [x] **检查与统计**：时间边界与模板检查；确认后备份并修复；按日期和字段组合统计。
-- [x] **工作台**：中英文、深浅主题、字体、快捷键、侧栏宽度与标注底栏高度；操作历史、专注计时、分析资源预算和日志导出。
+## 工作区
 
-## 开始使用
+| 想做什么 | 从哪里开始 |
+| --- | --- |
+| 分辨多通道录音中的一句话 | 切换波形、频谱或多视图，独听或静音各通道，循环试听选区。多通道新增标注时，选区须包含指定通道，默认 CH1。 |
+| 给重复出现的片段打标签 | 在「标注模板」配置字段、选项与分组，用「快捷标注」保存常用组合并绑定快捷键。 |
+| 查找需要复核的文件 | 按标记、状态或标注文件修改日期筛选。右栏点「＋ → 标注统计」，按字段分组，点击图表中的组合定位文件。 |
+| 检查时间和列结构 | 在「＋ → 标注检查」中扫描。格式转换可能删除模板外的列，确认前请查看差异，执行时会备份原文件。 |
+| 交付标注或选定录音 | 「文件 → 导出」可复制新增或编辑过的标注、所有标注，或已标记的音频及匹配标注。统计筛选不会缩小导出范围。 |
 
-1. **打开音频**：选择 WAV 或目录，或拖放到文件侧栏。
-2. **应用模板**：打开“标注模板”，选择或编辑模板并应用到当前工作区。未应用模板时可以浏览和播放，不能新增或修改标注。
-3. **选区与试听**：框选时间范围，选择参与试听的通道。多通道新增标注时，选区必须包含设置指定的标注通道，默认 CH1。
-4. **保存标注**：填写字段并保存。默认 `audio.wav` → 同目录 `audio.txt`，内容为带表头的 UTF-8 TSV。标注是文件级时间区段，不另加通道列。
-5. **检查与整理**：右侧添加检查或统计页。日期筛选使用标注文件最后修改日期；文件 → 导出可复制当前工作区中新增或编辑过的标注文件，也可导出全部，原文件保留。
+在「设置 → 标注」中可选 TXT / TSV、CSV、JSON，分别设置读取位置和输出目录。普通保存保留未知列和历史空值，外部文件变化会触发冲突提示。详见[数据与备份](docs/design/storage.md)和[功能范围](docs/design/feature-parity.md)。
 
-“设置 → 标注”管理读取、保存和文件导出；读取按配置顺序查找，已保存输出优先，同一位置出现多个同名候选会提示冲突。导出默认保留最近一层父目录，可配置层级；同名目标提示冲突，每次建立独立批次。新增导出包含本应用历史成功保存过的文件；同一条 Toast 显示实际复制进度及最终结果。路径、配置和备份规则见[存储说明](docs/design/storage.md)。
+## 应用更新
 
-## 开发与构建
+当前源码已支持应用内更新。已发布版本的功能见[发行说明](https://github.com/ushio2026-alt/audiolabel/releases)。旧版用户需先手动安装首个支持更新的版本。
 
-依赖 Node.js 22.12+、Rust stable 和 [Tauri 平台依赖](https://v2.tauri.app/start/prerequisites/)。
+- 点击左下角「设置菜单 → 检查更新」。默认启动时及每 6 小时检查一次，检查只提醒，点击「安装并重启」才下载并验证签名。
+- 有新版本时，从标题栏搜索按钮左侧打开更新说明。「稍后」保留入口，「跳过此版本」关闭该版提醒，手动检查仍可查看。
+- 在「设置 → 关于 AudioLabel → 软件更新」关闭自动检查、修改间隔或配置[自定义 HTTPS 更新源](packaging/README.md#应用内更新)。默认源为 GitHub Releases，读取私有发行版需在本机用 [GitHub CLI](https://cli.github.com/) 登录有权限的账号。
+
+## 开发与贡献
+
+项目使用 React、TypeScript、Vite 和 Tauri 2 / Rust。准备 Node.js 22.12+、Rust stable、Clippy 和 [Tauri 系统依赖](https://v2.tauri.app/start/prerequisites/) 后，在仓库根目录运行以下命令。
 
 ```sh
 npm ci
 npm run desktop
 ```
 
-`npm run dev` 仅提供浏览器内存演示，不提供真实磁盘保存或音频播放验收。开发默认使用 1420 端口，避免同时启动占用该端口的两个开发服务。
+只想浏览界面时，运行 `npm run dev` 并选择「加载演示工作区」。两个入口默认共用 1420 端口。浏览器演示不提供真实音频输出和磁盘保存。
 
-```sh
-npm run check:common   # 类型、schema、前端测试、打包规则、快捷键构建
-npm run check:native   # Clippy、Rust 测试和文档测试
-npm run package:windows
-# macOS / Linux：npm run package:macos / npm run package:linux
-```
-
-在目标平台执行对应打包命令。版本与标签、四个构建目标、草稿 Release 及发布校验遵循[打包规则](packaging/README.md)。
-
-开发环境和分支操作见[本地开发指南](docs/development.md)。欢迎[报告问题或建议功能](https://github.com/ushio2026-alt/audiolabel/issues/new/choose)，提交 PR 前请阅读[贡献指南](CONTRIBUTING.md)。
-
-## 文档
-
-- [产品结构与操作](docs/product/workspace.md) · [视觉规范](STYLE.md)
-- [模板契约](docs/design/configurable-annotation-templates.md) · [标注统计](docs/design/annotation-statistics.md) · [存储位置](docs/design/storage.md)
-- [功能范围](docs/design/feature-parity.md) · [实现与验证记录](docs/design/implementation.md) · [v0.0.14 发行说明](docs/releases/v0.0.14.md)
+- [本地开发与检查](docs/development.md) · [打包与发布](packaging/README.md) · [提交 PR](CONTRIBUTING.md)
+- [产品与操作](docs/product/workspace.md) · [视觉规范](STYLE.md) · [模板契约](docs/design/configurable-annotation-templates.md) · [标注统计](docs/design/annotation-statistics.md) · [实现与验证](docs/design/implementation.md)
 
 ## Star History
 
