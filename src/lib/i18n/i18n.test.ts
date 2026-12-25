@@ -17,9 +17,8 @@ it("changes display language without modifying parameters or stored annotation v
 });
 it("provides English translations for all statically referenced UI messages", () => {
   const missing = new Set<string>();
-  for (const file of readdirSync("src", { recursive: true })
-    .map(String)
-    .filter((f) => f.endsWith(".tsx"))) {
+  for (const file of readdirSync("src", { recursive: true, encoding: "utf8" })) {
+    if (!file.endsWith(".tsx")) continue;
     const sf = ts.createSourceFile(
       file,
       readFileSync(`src/${file}`, "utf8"),

@@ -100,6 +100,11 @@ export const settingItems = [
   ["exportLogs", "advanced", "导出运行日志"],
   ["paths", "advanced", "配置与标注模板"],
   ["appInfo", "about", "版本与构建信息"],
+  ["checkUpdates", "about", "检查更新"],
+  ["updateSource", "about", "更新源"],
+  ["updateUrl", "about", "自定义更新清单地址"],
+  ["checkOnStartup", "about", "启动时检查更新"],
+  ["updateInterval", "about", "定时检查更新"],
 ] as const;
 export type SettingId = (typeof settingItems)[number][0];
 export type SettingsPage = (typeof settingItems)[number][1];
@@ -181,6 +186,7 @@ export const settingGroupStarts: Partial<Record<SettingId, string>> = {
   exportLogs: "诊断",
   paths: "配置位置",
   appInfo: "应用信息",
+  checkUpdates: "软件更新",
 };
 
 /** Groups own their fields so only adjacent rows inside one group share a divider. */
@@ -201,6 +207,7 @@ export function settingsGroups(page: SettingsPage) {
 
 /** Dependent controls remain searchable; navigation targets their enabling setting. */
 export function settingPrerequisite(id: SettingId, config: AppConfig): SettingId | undefined {
+  if (id === "updateUrl" && config.updates?.source !== "custom") return "updateSource";
   if (id === "autoSelectOrdinal" && !config.annotation?.autoSelectAnnotation) return "autoSelectAnnotation";
   if ((id === "annotationCountMode" || id === "annotationCountFormat") && config.editor?.showOffscreenAnnotations === false) return "showOffscreenAnnotations";
   const display = editorDefaults(config).display;

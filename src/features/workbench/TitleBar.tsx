@@ -12,6 +12,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Search,
+  CircleArrowUp,
   Sun,
   Moon,
 } from "lucide-react";
@@ -32,6 +33,7 @@ export function TitleBar({
   onRight,
   onBack,
   onForward,
+  update,
   onSearch,
   onTheme,
   onError,
@@ -47,6 +49,7 @@ export function TitleBar({
   onRight: () => void;
   onBack: () => void;
   onForward: () => void;
+  update?: { version: string; open: () => void };
   onSearch: () => void;
   onTheme: () => void;
   onError: (m: string) => void;
@@ -96,6 +99,9 @@ export function TitleBar({
         </>
       )}
       <div className="titlebar-drag" data-tauri-drag-region />
+      {update && <IconButton className="update-action" label={t("查看更新 {0}", [`v${update.version}`])} onClick={update.open}>
+        <CircleArrowUp />
+      </IconButton>}
       <IconButton
         shortcutId="search"
         label={t("搜索文件与命令…")}
